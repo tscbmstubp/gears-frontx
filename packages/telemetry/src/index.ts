@@ -31,4 +31,5 @@ export type {
   TelemetryPluginOption,
 } from './utils/types';
 
-export type { TelemetryConnector } from './connectors/types';
+export type { TelemetryConnector, TelemetryConsentState } from './connectors/types';
+export type { TelemetryConsentOptions } from './utils/types';
