@@ -25,7 +25,7 @@ export function setOwn(target: Record<string, unknown>, key: string, value: unkn
 // and plain objects. It follows JSON's rules except that no `toJSON` method is called, since that
 // would run application code inside the gate. Data with no JSON form throws. `path` holds the
 // objects being converted, so a cycle throws while the same object reached twice is copied twice.
-function toJsonLike(value: unknown, path: Set<object>): unknown {
+export function toJsonLike(value: unknown, path: Set<object>): unknown {
   switch (typeof value) {
     case 'string':
     case 'boolean':

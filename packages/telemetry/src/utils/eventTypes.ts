@@ -49,6 +49,10 @@ export type TelemetryEventRecord = {
   context_language?: string;
   context_timezone_name?: string;
   context_timezone_utc_offset?: number;
+
+  context_mfe_namespace?: string;
+  context_mfe_produced_time?: number;
+  context_mfe_attribution?: 'declared';
 };
 
 export type TelemetryApiRecord = {

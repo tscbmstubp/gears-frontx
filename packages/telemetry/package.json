@@ -26,6 +26,16 @@
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
       }
+    },
+    "./reporter": {
+      "import": {
+        "types": "./dist/reporter.d.ts",
+        "default": "./dist/reporter.js"
+      },
+      "require": {
+        "types": "./dist/reporter.d.cts",
+        "default": "./dist/reporter.cjs"
+      }
     }
   },
   "files": [
@@ -35,7 +45,7 @@
     "NOTICE"
   ],
   "scripts": {
-    "build": "tsup && tsup --config tsup.development.config.ts && node scripts/check-builds.mjs",
+    "build": "tsup && tsup --config tsup.development.config.ts && node scripts/check-builds.mjs && node scripts/check-reporter-size.mjs",
     "type-check": "tsc --noEmit",
     "type-check:test": "tsc -p tsconfig.test.json",
     "type-check:demo": "tsc -p demo/tsconfig.json",
@@ -43,7 +53,8 @@
     "demo": "vite demo",
     "test": "npm run test:unit",
     "test:unit": "vitest --run --passWithNoTests=false",
-    "test:unit:watch": "vitest --watch"
+    "test:unit:watch": "vitest --watch",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "bowser": "2.11.0"
@@ -51,6 +62,9 @@
   "devDependencies": {
     "@types/node": "^25.5.0",
     "@vitest/coverage-v8": "4.1.4",
+    "@playwright/test": "1.60.0",
+    "ajv": "8.18.0",
+    "esbuild": "0.25.12",
     "happy-dom": "20.10.6",
     "tsup": "^8.0.0",
     "typescript": "^5.4.2",

@@ -4,7 +4,7 @@ description: "Feature specification of microfrontend reporting: the reporter in 
 
 # Feature: Microfrontend Reporting
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-microfrontend-reporting`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-microfrontend-reporting`
 
 <!-- toc -->
 
@@ -135,7 +135,7 @@ This feature attaches the microfrontend limit to the consent-gate feature's hold
 
 ### Microfrontend Reports Its Events
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-microfrontend-reporting-report-events`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-microfrontend-reporting-report-events`
 
 **Actor**: `cpt-frontx-telemetry-actor-microfrontend`
 
@@ -153,17 +153,17 @@ This feature attaches the microfrontend limit to the consent-gate feature's hold
 - A call after dispose: it is ignored.
 
 **Steps**:
-1. [ ] - `p1` - Template wiring creates the reporter with `createTelemetryReporter`, giving the namespace, the entry identity, a send function bound to its transport, and the accepts-reports source - `inst-rep-create`
-2. [ ] - `p1` - System starts the reporter with no answer, subscribes to the source with `cpt-frontx-telemetry-algo-microfrontend-reporting-answer`, and, where `window` exists, adds one listener for the page becoming hidden and one for pagehide; each runs `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over`. A subscribe call that throws is discarded and leaves the reporter with no answer: it holds up to 100 records, drops them at dispose, and prints nothing - `inst-rep-init`
-3. [ ] - `p1` - Developer writes the microfrontend's catalog and records a declared event through `record(name, data)`. The type checker applies `cpt-frontx-telemetry-algo-declared-events-catalog-rules` with the reporter's namespace, and `cpt-frontx-telemetry-algo-declared-events-typed-call-check` to the call - `inst-rep-record-call`
-4. [ ] - `p1` - **IF** the catalog, the namespace or the call breaks a rule, **RETURN** a type error before the microfrontend is built - `inst-rep-type-error`
-5. [ ] - `p1` - At runtime, system runs `cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record` - `inst-rep-run-record`
-6. [ ] - `p1` - System hands buffered records over by `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over` on each trigger it names; the template's transport carries each payload to the shell's handler, which calls `receiveReport` - `inst-rep-hand-over`
-7. [ ] - `p1` - **RETURN** nothing to the caller: no value, no promise and no thrown error - `inst-rep-return`
+1. [x] - `p1` - Template wiring creates the reporter with `createTelemetryReporter`, giving the namespace, the entry identity, a send function bound to its transport, and the accepts-reports source - `inst-rep-create`
+2. [x] - `p1` - System starts the reporter with no answer, subscribes to the source with `cpt-frontx-telemetry-algo-microfrontend-reporting-answer`, and, where `window` exists, adds one listener for the page becoming hidden and one for pagehide; each runs `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over`. A subscribe call that throws is discarded and leaves the reporter with no answer: it holds up to 100 records, drops them at dispose, and prints nothing - `inst-rep-init`
+3. [x] - `p1` - Developer writes the microfrontend's catalog and records a declared event through `record(name, data)`. The type checker applies `cpt-frontx-telemetry-algo-declared-events-catalog-rules` with the reporter's namespace, and `cpt-frontx-telemetry-algo-declared-events-typed-call-check` to the call - `inst-rep-record-call`
+4. [x] - `p1` - **IF** the catalog, the namespace or the call breaks a rule, **RETURN** a type error before the microfrontend is built - `inst-rep-type-error`
+5. [x] - `p1` - At runtime, system runs `cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record` - `inst-rep-run-record`
+6. [x] - `p1` - System hands buffered records over by `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over` on each trigger it names; the template's transport carries each payload to the shell's handler, which calls `receiveReport` - `inst-rep-hand-over`
+7. [x] - `p1` - **RETURN** nothing to the caller: no value, no promise and no thrown error - `inst-rep-return`
 
 ### Shell Receives A Report
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report`
 
 **Actor**: `cpt-frontx-telemetry-actor-shell`
 
@@ -180,16 +180,16 @@ This feature attaches the microfrontend limit to the consent-gate feature's hold
 - The client has not started: each accepted record goes through the record hand-off as the shell's own records do before start, so it is queued for the collector where the collector is on and reaches no connector. The namespace claim is still made.
 
 **Steps**:
-1. [ ] - `p1` - Shell creates its client with its namespace and connectors, and sets the accepts-reports signal from `acceptsReports()`, as the connector-delivery feature specifies - `inst-rcv-create-client`
-2. [ ] - `p1` - Shell starts the client. At step `inst-sp-hint-notice` of `cpt-frontx-telemetry-algo-consent-gate-start-pass`, with unknown and holding on, the development notice names both limits: up to 1000 of the shell's own records and up to 500 microfrontend records. Its other cases stay as they are - `inst-rcv-start-notice`
-3. [ ] - `p1` - Template wiring registers `telemetryReportPayloadSchema` with its transport and a handler that calls `receiveReport(payload)` - `inst-rcv-register`
-4. [ ] - `p1` - Handler calls `receiveReport(payload)`; system runs `cpt-frontx-telemetry-algo-microfrontend-reporting-receipt` - `inst-rcv-call`
-5. [ ] - `p1` - Consent gate and connector dispatch handle each accepted record as the consent-gate and connector-delivery features specify, with the microfrontend limit of `cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit` while consent is unknown - `inst-rcv-deliver`
-6. [ ] - `p1` - **RETURN** nothing to the handler; `receiveReport` never throws - `inst-rcv-return`
+1. [x] - `p1` - Shell creates its client with its namespace and connectors, and sets the accepts-reports signal from `acceptsReports()`, as the connector-delivery feature specifies - `inst-rcv-create-client`
+2. [x] - `p1` - Shell starts the client. At step `inst-sp-hint-notice` of `cpt-frontx-telemetry-algo-consent-gate-start-pass`, with unknown and holding on, the development notice names both limits: up to 1000 of the shell's own records and up to 500 microfrontend records. Its other cases stay as they are - `inst-rcv-start-notice`
+3. [x] - `p1` - Template wiring registers `telemetryReportPayloadSchema` with its transport and a handler that calls `receiveReport(payload)` - `inst-rcv-register`
+4. [x] - `p1` - Handler calls `receiveReport(payload)`; system runs `cpt-frontx-telemetry-algo-microfrontend-reporting-receipt` - `inst-rcv-call`
+5. [x] - `p1` - Consent gate and connector dispatch handle each accepted record as the consent-gate and connector-delivery features specify, with the microfrontend limit of `cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit` while consent is unknown - `inst-rcv-deliver`
+6. [x] - `p1` - **RETURN** nothing to the handler; `receiveReport` never throws - `inst-rcv-return`
 
 ### Microfrontend Leaves The Page
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-microfrontend-reporting-leave-page`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-microfrontend-reporting-leave-page`
 
 **Actor**: `cpt-frontx-telemetry-actor-microfrontend`
 
@@ -204,178 +204,178 @@ This feature attaches the microfrontend limit to the consent-gate feature's hold
 - The browser ends the page before a request leaves: the page-close hand-over is best effort.
 
 **Steps**:
-1. [ ] - `p1` - Runtime calls the microfrontend's unmount; inside it, the wiring calls `flush()`, which runs `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over` synchronously - `inst-lv-flush`
-2. [ ] - `p1` - Wiring then calls `dispose()`, which runs `cpt-frontx-telemetry-algo-microfrontend-reporting-dispose` - `inst-lv-dispose`
-3. [ ] - `p1` - **IF** the page becomes hidden or closes while the microfrontend is mounted, the reporter's listener runs `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over` synchronously inside the event, and the receipt asks for another flush and an immediate drain, as `cpt-frontx-telemetry-algo-microfrontend-reporting-receipt` says - `inst-lv-page-close`
-4. [ ] - `p1` - **RETURN** nothing - `inst-lv-return`
+1. [x] - `p1` - Runtime calls the microfrontend's unmount; inside it, the wiring calls `flush()`, which runs `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over` synchronously - `inst-lv-flush`
+2. [x] - `p1` - Wiring then calls `dispose()`, which runs `cpt-frontx-telemetry-algo-microfrontend-reporting-dispose` - `inst-lv-dispose`
+3. [x] - `p1` - **IF** the page becomes hidden or closes while the microfrontend is mounted, the reporter's listener runs `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over` synchronously inside the event, and the receipt asks for another flush and an immediate drain, as `cpt-frontx-telemetry-algo-microfrontend-reporting-receipt` says - `inst-lv-page-close`
+4. [x] - `p1` - **RETURN** nothing - `inst-lv-return`
 
 ## 3. Processes / Business Logic (CDSL)
 
 ### Reporter Record
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record`
 
 **Input**: A declared name and its data, already accepted by the type check, and the reporter's state
 
 **Output**: One entry added to the buffer, dropped, or handed over with the buffer; nothing returned
 
 **Steps**:
-1. [ ] - `p1` - **IF** the reporter is disposed, **RETURN** nothing; the call is ignored - `inst-rr-check-disposed`
-2. [ ] - `p1` - **TRY** the steps below - `inst-rr-try`
-   1. [ ] - `p1` - **IF** the reporter is silent, because the last answer was false, **RETURN** nothing; the record is dropped at once - `inst-rr-check-silent`
-   2. [ ] - `p1` - Make an entry with `kind` `'declared'`, the name, the data, and `time_produced` set to the current time - `inst-rr-make-entry`
-   3. [ ] - `p1` - **IF** the buffer already holds 100 entries, which can happen only while there is no answer, drop the oldest entry - `inst-rr-evict-oldest`
-   4. [ ] - `p1` - Add the entry at the end of the buffer, so entries keep the order they were made in - `inst-rr-add`
-   5. [ ] - `p1` - **IF** the reporter is sending - `inst-rr-check-sending`
-      1. [ ] - `p1` - **IF** the buffer holds 100 entries after the add, hand over at once, using `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over` - `inst-rr-full-hand-over`
-      2. [ ] - `p1` - **ELSE IF** no timer is running, start a timer of one second that runs the hand-over. Later records do not restart it, so no entry waits longer than one second - `inst-rr-start-timer`
-3. [ ] - `p1` - **CATCH** any failure: discard it; nothing is printed and nothing reaches the caller - `inst-rr-catch`
-4. [ ] - `p1` - **RETURN** nothing - `inst-rr-return`
+1. [x] - `p1` - **IF** the reporter is disposed, **RETURN** nothing; the call is ignored - `inst-rr-check-disposed`
+2. [x] - `p1` - **TRY** the steps below - `inst-rr-try`
+   1. [x] - `p1` - **IF** the reporter is silent, because the last answer was false, **RETURN** nothing; the record is dropped at once - `inst-rr-check-silent`
+   2. [x] - `p1` - Make an entry with `kind` `'declared'`, the name, the data, and `time_produced` set to the current time - `inst-rr-make-entry`
+   3. [x] - `p1` - **IF** the buffer already holds 100 entries, which can happen only while there is no answer, drop the oldest entry - `inst-rr-evict-oldest`
+   4. [x] - `p1` - Add the entry at the end of the buffer, so entries keep the order they were made in - `inst-rr-add`
+   5. [x] - `p1` - **IF** the reporter is sending - `inst-rr-check-sending`
+      1. [x] - `p1` - **IF** the buffer holds 100 entries after the add, hand over at once, using `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over` - `inst-rr-full-hand-over`
+      2. [x] - `p1` - **ELSE IF** no timer is running, start a timer of one second that runs the hand-over. Later records do not restart it, so no entry waits longer than one second - `inst-rr-start-timer`
+3. [x] - `p1` - **CATCH** any failure: discard it; nothing is printed and nothing reaches the caller - `inst-rr-catch`
+4. [x] - `p1` - **RETURN** nothing - `inst-rr-return`
 
 ### Reporter Hand-Over
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over`
 
 **Input**: One trigger: the timer, a full buffer, a call to `flush()`, the page becoming hidden, pagehide, or a true answer
 
 **Output**: At most one payload passed to the send function, synchronously; an empty buffer when one was passed
 
 **Steps**:
-1. [ ] - `p1` - **IF** the reporter is disposed or is not sending, **RETURN** nothing. With no answer yet, the buffer stays as it is - `inst-ho-check-sending`
-2. [ ] - `p1` - **IF** the trigger is a visibility change and the page is not hidden, **RETURN** nothing - `inst-ho-check-hidden`
-3. [ ] - `p1` - Stop the timer if it is running - `inst-ho-stop-timer`
-4. [ ] - `p1` - **IF** the buffer is empty, **RETURN** nothing - `inst-ho-check-empty`
-5. [ ] - `p1` - Take every entry out of the buffer and clear it, then build one payload: `namespace`, `mfe_entry_id` and `entries` in the order made. The buffer never holds more than 100 entries, so one payload carries them all - `inst-ho-build`
-6. [ ] - `p1` - **TRY** call the send function with the payload, synchronously, so a hand-over inside unmount or inside a page event happens before it returns. **IF** it returns a promise, attach a rejection handler that discards the rejection, and do not wait for it - `inst-ho-send`
-7. [ ] - `p1` - **CATCH** a thrown value: discard it; the batch is lost and nothing is printed - `inst-ho-catch`
-8. [ ] - `p1` - **RETURN** nothing - `inst-ho-return`
+1. [x] - `p1` - **IF** the reporter is disposed or is not sending, **RETURN** nothing. With no answer yet, the buffer stays as it is - `inst-ho-check-sending`
+2. [x] - `p1` - **IF** the trigger is a visibility change and the page is not hidden, **RETURN** nothing - `inst-ho-check-hidden`
+3. [x] - `p1` - Stop the timer if it is running - `inst-ho-stop-timer`
+4. [x] - `p1` - **IF** the buffer is empty, **RETURN** nothing - `inst-ho-check-empty`
+5. [x] - `p1` - Take every entry out of the buffer and clear it, then build one payload: `namespace`, `mfe_entry_id` and `entries` in the order made. The buffer never holds more than 100 entries, so one payload carries them all - `inst-ho-build`
+6. [x] - `p1` - **TRY** call the send function with the payload, synchronously, so a hand-over inside unmount or inside a page event happens before it returns. **IF** it returns a promise, attach a rejection handler that discards the rejection, and do not wait for it - `inst-ho-send`
+7. [x] - `p1` - **CATCH** a thrown value: discard it; the batch is lost and nothing is printed - `inst-ho-catch`
+8. [x] - `p1` - **RETURN** nothing - `inst-ho-return`
 
 ### Accepts-Reports Answer
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-answer`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-answer`
 
 **Input**: One answer from the accepts-reports source
 
 **Output**: The reporter's state set from the answer; held entries handed over or dropped
 
 **Steps**:
-1. [ ] - `p1` - **IF** the reporter is disposed, **RETURN** nothing - `inst-ans-check-disposed`
-2. [ ] - `p1` - **IF** the answer is `true` - `inst-ans-check-true`
-   1. [ ] - `p1` - Set the state to sending, using `cpt-frontx-telemetry-state-microfrontend-reporting-reporter` - `inst-ans-set-sending`
-   2. [ ] - `p1` - Hand over what the buffer holds at once, using `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over` - `inst-ans-release`
-3. [ ] - `p1` - **ELSE IF** the answer is `false` - `inst-ans-check-false`
-   1. [ ] - `p1` - Set the state to silent, drop every entry in the buffer and stop the timer. Nothing is sent and nothing is printed - `inst-ans-drop`
-4. [ ] - `p1` - **ELSE** the value is neither: ignore it, and keep the state - `inst-ans-ignore`
-5. [ ] - `p1` - **RETURN** nothing - `inst-ans-return`
+1. [x] - `p1` - **IF** the reporter is disposed, **RETURN** nothing - `inst-ans-check-disposed`
+2. [x] - `p1` - **IF** the answer is `true` - `inst-ans-check-true`
+   1. [x] - `p1` - Set the state to sending, using `cpt-frontx-telemetry-state-microfrontend-reporting-reporter` - `inst-ans-set-sending`
+   2. [x] - `p1` - Hand over what the buffer holds at once, using `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over` - `inst-ans-release`
+3. [x] - `p1` - **ELSE IF** the answer is `false` - `inst-ans-check-false`
+   1. [x] - `p1` - Set the state to silent, drop every entry in the buffer and stop the timer. Nothing is sent and nothing is printed - `inst-ans-drop`
+4. [x] - `p1` - **ELSE** the value is neither: ignore it, and keep the state - `inst-ans-ignore`
+5. [x] - `p1` - **RETURN** nothing - `inst-ans-return`
 
 ### Reporter Dispose
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-dispose`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-dispose`
 
 **Input**: A call to `dispose()`, which the wiring makes inside unmount after `flush()`
 
 **Output**: A reporter with no listener, no timer and no subscription, which ignores later calls
 
 **Steps**:
-1. [ ] - `p1` - **IF** the reporter is already disposed, **RETURN** nothing - `inst-dsp-check-disposed`
-2. [ ] - `p1` - Set the state to disposed first, so later `record`, `flush` and `dispose` calls and later answers are ignored, even if a step below fails - `inst-dsp-set-disposed`
-3. [ ] - `p1` - **TRY** the steps below - `inst-dsp-try`
-   1. [ ] - `p1` - Remove the listener for the page becoming hidden and the pagehide listener - `inst-dsp-remove-listeners`
-   2. [ ] - `p1` - Stop the timer, and remove the listener from the accepts-reports source if the subscribe call returned a remove function - `inst-dsp-stop`
-   3. [ ] - `p1` - Drop whatever the buffer still holds. After `flush()` while sending, the buffer is already empty. With no answer yet, the records are dropped, as `cpt-frontx-telemetry-component-mfe-reporter` states. This happens only when the microfrontend unmounts before the shell sets the accepts-reports signal, or when the source threw at subscribe - `inst-dsp-drop`
-4. [ ] - `p1` - **CATCH** any failure: discard it; nothing is printed - `inst-dsp-catch`
-5. [ ] - `p1` - **RETURN** nothing - `inst-dsp-return`
+1. [x] - `p1` - **IF** the reporter is already disposed, **RETURN** nothing - `inst-dsp-check-disposed`
+2. [x] - `p1` - Set the state to disposed first, so later `record`, `flush` and `dispose` calls and later answers are ignored, even if a step below fails - `inst-dsp-set-disposed`
+3. [x] - `p1` - **TRY** the steps below - `inst-dsp-try`
+   1. [x] - `p1` - Remove the listener for the page becoming hidden and the pagehide listener - `inst-dsp-remove-listeners`
+   2. [x] - `p1` - Stop the timer, and remove the listener from the accepts-reports source if the subscribe call returned a remove function - `inst-dsp-stop`
+   3. [x] - `p1` - Drop whatever the buffer still holds. After `flush()` while sending, the buffer is already empty. With no answer yet, the records are dropped, as `cpt-frontx-telemetry-component-mfe-reporter` states. This happens only when the microfrontend unmounts before the shell sets the accepts-reports signal, or when the source threw at subscribe - `inst-dsp-drop`
+4. [x] - `p1` - **CATCH** any failure: discard it; nothing is printed - `inst-dsp-catch`
+5. [x] - `p1` - **RETURN** nothing - `inst-dsp-return`
 
 ### Payload Check
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check`
 
 **Input**: The value the handler passed to `receiveReport`
 
 **Output**: The payload accepted for its entries to be checked, or refused as a whole
 
 **Steps**:
-1. [ ] - `p1` - **IF** the value is not a plain object, refuse it - `inst-pc-check-object`
-2. [ ] - `p1` - **IF** `namespace` is not a non-empty string of one segment, with no dot, is longer than 64 characters, or is reserved (`frontx`, `page_view`, `session_start`, or starting with `autocapture_`), refuse the payload - `inst-pc-check-namespace`
-   1. [ ] - `p1` - **IF** the namespace is a string longer than 64 characters, raise a development notice that names it, at most once for each namespace, within the 100-key limit of `cpt-frontx-telemetry-dod-microfrontend-reporting-dev-notices` - `inst-pc-long-namespace-notice`
-3. [ ] - `p1` - **IF** `mfe_entry_id` is not a non-empty string of at most 256 characters, refuse the payload - `inst-pc-check-entry-id`
-   1. [ ] - `p1` - **IF** the entry identity is a string longer than 256 characters, raise a development notice that names the namespace, at most once for each entry identity, within the 100-key limit of `cpt-frontx-telemetry-dod-microfrontend-reporting-dev-notices` - `inst-pc-long-entry-id-notice`
-4. [ ] - `p1` - **IF** `entries` is not an array of 1 to 100 items, refuse the payload - `inst-pc-check-entries`
-5. [ ] - `p1` - Ignore every other field of the payload, so a payload from a newer reporter passes - `inst-pc-ignore-unknown`
-6. [ ] - `p1` - **IF** the payload was refused, report it through the shipped logger, which prints only when verbose logging is on, and **RETURN** refused - `inst-pc-refuse`
-7. [ ] - `p1` - **RETURN** accepted - `inst-pc-return`
+1. [x] - `p1` - **IF** the value is not a plain object, refuse it - `inst-pc-check-object`
+2. [x] - `p1` - **IF** `namespace` is not a non-empty string of one segment, with no dot, is longer than 64 characters, or is reserved (`frontx`, `page_view`, `session_start`, or starting with `autocapture_`), refuse the payload - `inst-pc-check-namespace`
+   1. [x] - `p1` - **IF** the namespace is a string longer than 64 characters, raise a development notice that names it, at most once for each namespace, within the 100-key limit of `cpt-frontx-telemetry-dod-microfrontend-reporting-dev-notices` - `inst-pc-long-namespace-notice`
+3. [x] - `p1` - **IF** `mfe_entry_id` is not a non-empty string of at most 256 characters, refuse the payload - `inst-pc-check-entry-id`
+   1. [x] - `p1` - **IF** the entry identity is a string longer than 256 characters, raise a development notice that names the namespace, at most once for each entry identity, within the 100-key limit of `cpt-frontx-telemetry-dod-microfrontend-reporting-dev-notices` - `inst-pc-long-entry-id-notice`
+4. [x] - `p1` - **IF** `entries` is not an array of 1 to 100 items, refuse the payload - `inst-pc-check-entries`
+5. [x] - `p1` - Ignore every other field of the payload, so a payload from a newer reporter passes - `inst-pc-ignore-unknown`
+6. [x] - `p1` - **IF** the payload was refused, report it through the shipped logger, which prints only when verbose logging is on, and **RETURN** refused - `inst-pc-refuse`
+7. [x] - `p1` - **RETURN** accepted - `inst-pc-return`
 
 ### Namespace Claim
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-namespace-claim`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-namespace-claim`
 
 **Input**: An accepted payload's namespace and entry identity, the shell's namespace option, and the claims made so far on this client
 
 **Output**: The payload allowed, or refused as a whole
 
 **Steps**:
-1. [ ] - `p1` - **IF** the namespace equals the shell's namespace option - `inst-nc-check-shell`
-   1. [ ] - `p1` - Raise a development notice that a microfrontend payload claimed the shell's namespace, at most once for each pair of namespace and entry identity - `inst-nc-shell-notice`
-   2. [ ] - `p1` - **RETURN** refused; the namespace is not claimed - `inst-nc-refuse-shell`
-2. [ ] - `p1` - **IF** the namespace has no claim yet and the client already holds 64 claims - `inst-nc-check-claim-limit`
-   1. [ ] - `p1` - Raise a development notice that the client's limit of 64 claimed namespaces is reached, naming the namespace and the entry refused, at most once for each pair of namespace and entry identity - `inst-nc-limit-notice`
-   2. [ ] - `p1` - **RETURN** refused; the namespace is not claimed - `inst-nc-refuse-limit`
-3. [ ] - `p1` - **IF** the namespace has no claim yet, record a claim for this entry identity and **RETURN** allowed. A claim lasts for the client's life - `inst-nc-first-claim`
-4. [ ] - `p1` - **IF** the claim holds this same entry identity, **RETURN** allowed; a remount sends the same identity - `inst-nc-same-entry`
-5. [ ] - `p1` - **ELSE** the claim holds a different entry identity - `inst-nc-taken`
-   1. [ ] - `p1` - Raise a development notice that names the namespace, the entry that holds it and the entry refused, at most once for each pair of namespace and refused entry identity - `inst-nc-taken-notice`
-   2. [ ] - `p1` - **RETURN** refused - `inst-nc-refuse-taken`
+1. [x] - `p1` - **IF** the namespace equals the shell's namespace option - `inst-nc-check-shell`
+   1. [x] - `p1` - Raise a development notice that a microfrontend payload claimed the shell's namespace, at most once for each pair of namespace and entry identity - `inst-nc-shell-notice`
+   2. [x] - `p1` - **RETURN** refused; the namespace is not claimed - `inst-nc-refuse-shell`
+2. [x] - `p1` - **IF** the namespace has no claim yet and the client already holds 64 claims - `inst-nc-check-claim-limit`
+   1. [x] - `p1` - Raise a development notice that the client's limit of 64 claimed namespaces is reached, naming the namespace and the entry refused, at most once for each pair of namespace and entry identity - `inst-nc-limit-notice`
+   2. [x] - `p1` - **RETURN** refused; the namespace is not claimed - `inst-nc-refuse-limit`
+3. [x] - `p1` - **IF** the namespace has no claim yet, record a claim for this entry identity and **RETURN** allowed. A claim lasts for the client's life - `inst-nc-first-claim`
+4. [x] - `p1` - **IF** the claim holds this same entry identity, **RETURN** allowed; a remount sends the same identity - `inst-nc-same-entry`
+5. [x] - `p1` - **ELSE** the claim holds a different entry identity - `inst-nc-taken`
+   1. [x] - `p1` - Raise a development notice that names the namespace, the entry that holds it and the entry refused, at most once for each pair of namespace and refused entry identity - `inst-nc-taken-notice`
+   2. [x] - `p1` - **RETURN** refused - `inst-nc-refuse-taken`
 
 ### Entry Check
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`
 
 **Input**: One entry from an allowed payload, and the payload's namespace
 
 **Output**: The entry's name, data and production time accepted, or the entry dropped on its own
 
 **Steps**:
-1. [ ] - `p1` - **IF** the entry is not a plain object, `name` is not a string, `time_produced` is not a finite number, or `data` is present and is not a plain object, drop the entry - `inst-ec-check-shape`
-2. [ ] - `p1` - Ignore every other field of the entry - `inst-ec-ignore-unknown`
-3. [ ] - `p1` - **IF** `kind` is `'package'` - `inst-ec-check-package`
-   1. [ ] - `p1` - **IF** the name is not in the fixed list of package-defined names, drop the entry. The list is empty in this feature; the features that bring flows, dialogs, actions and error capture add their names to it, and the rebuild of each kind from its field allowlist after this step - `inst-ec-drop-unknown-package`
-4. [ ] - `p1` - **ELSE IF** `kind` is `'declared'` - `inst-ec-check-declared`
-   1. [ ] - `p1` - **IF** the name's first segment is `frontx`, drop the entry - `inst-ec-drop-frontx`
-   2. [ ] - `p1` - **IF** the name is `page_view` or `session_start`, or starts with `autocapture_`, drop the entry - `inst-ec-drop-shipped-name`
-   3. [ ] - `p1` - **IF** the name does not start with the payload's namespace followed by a dot and at least one more character, drop the entry - `inst-ec-drop-outside-namespace`
-   4. [ ] - `p1` - **IF** the name is longer than 128 characters, drop the entry - `inst-ec-drop-long-name`
-      1. [ ] - `p1` - Raise a development notice that names the namespace and the event name, at most once for each event name, within the 100-key limit of `cpt-frontx-telemetry-dod-microfrontend-reporting-dev-notices` - `inst-ec-long-name-notice`
-   5. [ ] - `p1` - **IF** data is present, make its JSON-like copy by the copy rules of step `inst-deep-copy` of `cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through`, which the consent gate uses for records, so no `toJSON` method is called. **IF** the copy fails, drop the entry. Otherwise use the copy as the record's data, serialize it as JSON and measure it in UTF-8 bytes. Absent data measures 0 bytes - `inst-ec-measure`
-   6. [ ] - `p1` - **IF** the data is larger than 2048 bytes, drop the entry, and raise a development notice that names the namespace and the event name, at most once for each event name - `inst-ec-drop-oversize`
-5. [ ] - `p1` - **ELSE** the kind is unknown: drop the entry - `inst-ec-drop-unknown-kind`
-6. [ ] - `p1` - **RETURN** the accepted name, data and production time; a dropped entry is reported through the shipped logger only - `inst-ec-return`
+1. [x] - `p1` - **IF** the entry is not a plain object, `name` is not a string, `time_produced` is not a finite number, or `data` is present and is not a plain object, drop the entry - `inst-ec-check-shape`
+2. [x] - `p1` - Ignore every other field of the entry - `inst-ec-ignore-unknown`
+3. [x] - `p1` - **IF** `kind` is `'package'` - `inst-ec-check-package`
+   1. [x] - `p1` - **IF** the name is not in the fixed list of package-defined names, drop the entry. The list is empty in this feature; the features that bring flows, dialogs, actions and error capture add their names to it, and the rebuild of each kind from its field allowlist after this step - `inst-ec-drop-unknown-package`
+4. [x] - `p1` - **ELSE IF** `kind` is `'declared'` - `inst-ec-check-declared`
+   1. [x] - `p1` - **IF** the name's first segment is `frontx`, drop the entry - `inst-ec-drop-frontx`
+   2. [x] - `p1` - **IF** the name is `page_view` or `session_start`, or starts with `autocapture_`, drop the entry - `inst-ec-drop-shipped-name`
+   3. [x] - `p1` - **IF** the name does not start with the payload's namespace followed by a dot and at least one more character, drop the entry - `inst-ec-drop-outside-namespace`
+   4. [x] - `p1` - **IF** the name is longer than 128 characters, drop the entry - `inst-ec-drop-long-name`
+      1. [x] - `p1` - Raise a development notice that names the namespace and the event name, at most once for each event name, within the 100-key limit of `cpt-frontx-telemetry-dod-microfrontend-reporting-dev-notices` - `inst-ec-long-name-notice`
+   5. [x] - `p1` - **IF** data is present, make its JSON-like copy by the copy rules of step `inst-deep-copy` of `cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through`, which the consent gate uses for records, so no `toJSON` method is called. **IF** the copy fails, drop the entry. Otherwise use the copy as the record's data, serialize it as JSON and measure it in UTF-8 bytes. Absent data measures 0 bytes - `inst-ec-measure`
+   6. [x] - `p1` - **IF** the data is larger than 2048 bytes, drop the entry, and raise a development notice that names the namespace and the event name, at most once for each event name - `inst-ec-drop-oversize`
+5. [x] - `p1` - **ELSE** the kind is unknown: drop the entry - `inst-ec-drop-unknown-kind`
+6. [x] - `p1` - **RETURN** the accepted name, data and production time; a dropped entry is reported through the shipped logger only - `inst-ec-return`
 
 ### Report Receipt
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-receipt`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-receipt`
 
 **Input**: A call to `receiveReport(payload)` on the shell's client
 
 **Output**: Each accepted entry recorded through the client with the microfrontend mark; nothing returned
 
 **Steps**:
-1. [ ] - `p1` - **IF** the client is destroyed, **RETURN** nothing at once; the payload is dropped silently - `inst-rc-check-destroyed`
-2. [ ] - `p1` - **TRY** the steps below - `inst-rc-try`
-   1. [ ] - `p1` - Check the payload, using `cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check`. **IF** it is refused, **RETURN** nothing - `inst-rc-check-payload`
-   2. [ ] - `p1` - Check the namespace claim, using `cpt-frontx-telemetry-algo-microfrontend-reporting-namespace-claim`. **IF** it is refused, **RETURN** nothing - `inst-rc-check-claim`
-   3. [ ] - `p1` - **FOR EACH** entry, in payload order - `inst-rc-each-entry`
-      1. [ ] - `p1` - **IF** the client was destroyed during this loop, stop - `inst-rc-stop-destroyed`
-      2. [ ] - `p1` - **TRY** check the entry, using `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`, and record an accepted one, using `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record` - `inst-rc-record-entry`
-      3. [ ] - `p1` - **CATCH** a failure for that entry: report it through the shipped logger and go on to the next entry - `inst-rc-catch-entry`
-   4. [ ] - `p1` - **IF** at least one entry was recorded, the client is not destroyed, and the page is hidden - `inst-rc-check-hidden`
-      1. [ ] - `p1` - Ask connector dispatch for another flush, through its flush-request entry, step `inst-flush-on-request` of `cpt-frontx-telemetry-algo-connector-delivery-page-flush` - `inst-rc-request-flush`
-      2. [ ] - `p1` - Ask the events manager for an immediate collector drain, as step `inst-exec-drain` of `cpt-frontx-telemetry-algo-event-collection-forced-drain` runs; with the collector off, its queue is empty and nothing is posted - `inst-rc-request-drain`
-3. [ ] - `p1` - **CATCH** any other failure: report it through the shipped logger; nothing reaches the handler - `inst-rc-catch`
-4. [ ] - `p1` - **RETURN** nothing - `inst-rc-return`
+1. [x] - `p1` - **IF** the client is destroyed, **RETURN** nothing at once; the payload is dropped silently - `inst-rc-check-destroyed`
+2. [x] - `p1` - **TRY** the steps below - `inst-rc-try`
+   1. [x] - `p1` - Check the payload, using `cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check`. **IF** it is refused, **RETURN** nothing - `inst-rc-check-payload`
+   2. [x] - `p1` - Check the namespace claim, using `cpt-frontx-telemetry-algo-microfrontend-reporting-namespace-claim`. **IF** it is refused, **RETURN** nothing - `inst-rc-check-claim`
+   3. [x] - `p1` - **FOR EACH** entry, in payload order - `inst-rc-each-entry`
+      1. [x] - `p1` - **IF** the client was destroyed during this loop, stop - `inst-rc-stop-destroyed`
+      2. [x] - `p1` - **TRY** check the entry, using `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`, and record an accepted one, using `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record` - `inst-rc-record-entry`
+      3. [x] - `p1` - **CATCH** a failure for that entry: report it through the shipped logger and go on to the next entry - `inst-rc-catch-entry`
+   4. [x] - `p1` - **IF** at least one entry was recorded, the client is not destroyed, and the page is hidden - `inst-rc-check-hidden`
+      1. [x] - `p1` - Ask connector dispatch for another flush, through its flush-request entry, step `inst-flush-on-request` of `cpt-frontx-telemetry-algo-connector-delivery-page-flush` - `inst-rc-request-flush`
+      2. [x] - `p1` - Ask the events manager for an immediate collector drain, as step `inst-exec-drain` of `cpt-frontx-telemetry-algo-event-collection-forced-drain` runs; with the collector off, its queue is empty and nothing is posted - `inst-rc-request-drain`
+3. [x] - `p1` - **CATCH** any other failure: report it through the shipped logger; nothing reaches the handler - `inst-rc-catch`
+4. [x] - `p1` - **RETURN** nothing - `inst-rc-return`
 
 ### Marked Record Path
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record`
 
 The client's internal record path for the receiver. No public client method offers it, so nothing outside the receiver can set or clear the mark.
 
@@ -384,16 +384,16 @@ The client's internal record path for the receiver. No public client method offe
 **Output**: One record built, enriched and handed on as any record from a surface this design adds, with the mark beside it until the consent gate
 
 **Steps**:
-1. [ ] - `p1` - Build the record call from the name, the data, `context_mfe_namespace` set to the payload's namespace, `context_mfe_produced_time` set to the entry's production time, and `context_mfe_attribution` set to `'declared'`. Nothing else from the entry or the payload reaches the record - `inst-mr-build-call`
-2. [ ] - `p1` - Pass the call and the mark to the events manager as a call from a surface this design adds. The record path assigns the record identifier and the trigger time after these fields, as steps `inst-normalize-params` to `inst-apply-identity-last` of `cpt-frontx-telemetry-algo-event-collection-record-build` say, so the reported time never replaces the trigger time - `inst-mr-pass`
-3. [ ] - `p1` - Run `cpt-frontx-telemetry-algo-connector-delivery-record-handoff`. Enrichment is contained, using `cpt-frontx-telemetry-algo-declared-events-contained-enrichment`. The collector queue and the dev inspector receive the record without the mark - `inst-mr-handoff`
-4. [ ] - `p1` - At step `inst-hand-toward-connectors` of that hand-off, pass the mark with the record to the gate's stage. Its step `inst-pass-at-once` passes the mark to `cpt-frontx-telemetry-algo-consent-gate-apply-rules` - `inst-mr-carry-mark`
-5. [ ] - `p1` - The consent rules treat the record as any record: they drop it, pass its frozen copy to dispatch without the mark, or at step `inst-rules-hold` hold the copy with its mark, using `cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit` - `inst-mr-rules`
-6. [ ] - `p1` - **RETURN** nothing - `inst-mr-return`
+1. [x] - `p1` - Build the record call from the name, the data, `context_mfe_namespace` set to the payload's namespace, `context_mfe_produced_time` set to the entry's production time, and `context_mfe_attribution` set to `'declared'`. Nothing else from the entry or the payload reaches the record - `inst-mr-build-call`
+2. [x] - `p1` - Pass the call and the mark to the events manager as a call from a surface this design adds. The record path assigns the record identifier and the trigger time after these fields, as steps `inst-normalize-params` to `inst-apply-identity-last` of `cpt-frontx-telemetry-algo-event-collection-record-build` say, so the reported time never replaces the trigger time - `inst-mr-pass`
+3. [x] - `p1` - Run `cpt-frontx-telemetry-algo-connector-delivery-record-handoff`. Enrichment is contained, using `cpt-frontx-telemetry-algo-declared-events-contained-enrichment`. The collector queue and the dev inspector receive the record without the mark - `inst-mr-handoff`
+4. [x] - `p1` - At step `inst-hand-toward-connectors` of that hand-off, pass the mark with the record to the gate's stage. Its step `inst-pass-at-once` passes the mark to `cpt-frontx-telemetry-algo-consent-gate-apply-rules` - `inst-mr-carry-mark`
+5. [x] - `p1` - The consent rules treat the record as any record: they drop it, pass its frozen copy to dispatch without the mark, or at step `inst-rules-hold` hold the copy with its mark, using `cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit` - `inst-mr-rules`
+6. [x] - `p1` - **RETURN** nothing - `inst-mr-return`
 
 ### Microfrontend Limit
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit`
 
 This attaches to `cpt-frontx-telemetry-algo-consent-gate-hold` and runs at its start, before step `inst-hold-check-full`. A copy without the mark skips this algorithm and goes on to that step, which counts only the shell's own records against the shell limit. Records the shell's own listeners make from a microfrontend's activity, for example through autocapture, carry no mark and count against the shell limit. The consent-gate feature's other rules apply to both limits as they are. A grant releases every held record, from both limits, in the order the records arrived at the gate (steps `inst-chg-snapshot` and `inst-chg-each-held`). A denial drops them all (`inst-chg-drop-held`). The destroy drop empties both (`inst-dd-drop-all`). With `holdWhileUnknown` off, step `inst-rules-check-drop` drops a marked record before it reaches the hold. A microfrontend record's reported time never orders, drops or releases anything.
 
@@ -402,37 +402,37 @@ This attaches to `cpt-frontx-telemetry-algo-consent-gate-hold` and runs at its s
 **Output**: The copy at the end of the hold; at most 500 marked records held, the oldest marked record evicted first; no held shell record touched
 
 **Steps**:
-1. [ ] - `p1` - **IF** the microfrontend limit is full, with 500 marked records already held - `inst-ml-check-full`
-   1. [ ] - `p1` - Drop the oldest held marked record. Held shell records stay where they are - `inst-ml-evict-oldest`
-   2. [ ] - `p1` - **IF** the build is the development build and the notice state of `cpt-frontx-telemetry-state-microfrontend-reporting-limit-notice` allows it - `inst-ml-check-notice`
-      1. [ ] - `p1` - Show one development notice that the consent hold's microfrontend limit of 500 records is full and the oldest microfrontend records are being dropped - `inst-ml-notice`
-2. [ ] - `p1` - Add the copy at the end of the hold, keeping one arrival order across both limits, with its mark kept inside the gate so the limit can count it - `inst-ml-add`
-3. [ ] - `p1` - **RETURN** nothing; the hold algorithm's shell steps are skipped for this copy, and the production build shows no notice - `inst-ml-return`
+1. [x] - `p1` - **IF** the microfrontend limit is full, with 500 marked records already held - `inst-ml-check-full`
+   1. [x] - `p1` - Drop the oldest held marked record. Held shell records stay where they are - `inst-ml-evict-oldest`
+   2. [x] - `p1` - **IF** the build is the development build and the notice state of `cpt-frontx-telemetry-state-microfrontend-reporting-limit-notice` allows it - `inst-ml-check-notice`
+      1. [x] - `p1` - Show one development notice that the consent hold's microfrontend limit of 500 records is full and the oldest microfrontend records are being dropped - `inst-ml-notice`
+2. [x] - `p1` - Add the copy at the end of the hold, keeping one arrival order across both limits, with its mark kept inside the gate so the limit can count it - `inst-ml-add`
+3. [x] - `p1` - **RETURN** nothing; the hold algorithm's shell steps are skipped for this copy, and the production build shows no notice - `inst-ml-return`
 
 ## 4. States (CDSL)
 
 ### Reporter State Machine
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-state-microfrontend-reporting-reporter`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-state-microfrontend-reporting-reporter`
 
 **States**: NO_ANSWER, SENDING, SILENT, DISPOSED
 
 **Initial State**: NO_ANSWER
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** NO_ANSWER **TO** NO_ANSWER **WHEN** a record is made; it is held, at most 100 entries with the oldest dropped first, and nothing is sent - `inst-rs-hold`
-2. [ ] - `p1` - **FROM** NO_ANSWER **TO** SENDING **WHEN** the source answers `true`; what is held is handed over at once as one payload - `inst-rs-no-answer-sending`
-3. [ ] - `p1` - **FROM** NO_ANSWER **TO** SILENT **WHEN** the source answers `false`; what is held is dropped - `inst-rs-no-answer-silent`
-4. [ ] - `p1` - **FROM** SENDING **TO** SENDING **WHEN** a record is made or a hand-over trigger fires; payloads go to the send function - `inst-rs-sending`
-5. [ ] - `p1` - **FROM** SENDING **TO** SILENT **WHEN** the source answers `false`; the buffer is dropped and the timer stopped - `inst-rs-sending-silent`
-6. [ ] - `p1` - **FROM** SILENT **TO** SILENT **WHEN** a record is made; it is dropped at once, and nothing is sent or printed - `inst-rs-silent`
-7. [ ] - `p1` - **FROM** SILENT **TO** SENDING **WHEN** the source answers `true`; records made from then on are sent - `inst-rs-silent-sending`
-8. [ ] - `p1` - **FROM** NO_ANSWER, SENDING or SILENT **TO** DISPOSED **WHEN** `dispose()` is called - `inst-rs-dispose`
-9. [ ] - `p1` - **FROM** DISPOSED **TO** DISPOSED **WHEN** any call or answer arrives; it is ignored - `inst-rs-disposed`
+1. [x] - `p1` - **FROM** NO_ANSWER **TO** NO_ANSWER **WHEN** a record is made; it is held, at most 100 entries with the oldest dropped first, and nothing is sent - `inst-rs-hold`
+2. [x] - `p1` - **FROM** NO_ANSWER **TO** SENDING **WHEN** the source answers `true`; what is held is handed over at once as one payload - `inst-rs-no-answer-sending`
+3. [x] - `p1` - **FROM** NO_ANSWER **TO** SILENT **WHEN** the source answers `false`; what is held is dropped - `inst-rs-no-answer-silent`
+4. [x] - `p1` - **FROM** SENDING **TO** SENDING **WHEN** a record is made or a hand-over trigger fires; payloads go to the send function - `inst-rs-sending`
+5. [x] - `p1` - **FROM** SENDING **TO** SILENT **WHEN** the source answers `false`; the buffer is dropped and the timer stopped - `inst-rs-sending-silent`
+6. [x] - `p1` - **FROM** SILENT **TO** SILENT **WHEN** a record is made; it is dropped at once, and nothing is sent or printed - `inst-rs-silent`
+7. [x] - `p1` - **FROM** SILENT **TO** SENDING **WHEN** the source answers `true`; records made from then on are sent - `inst-rs-silent-sending`
+8. [x] - `p1` - **FROM** NO_ANSWER, SENDING or SILENT **TO** DISPOSED **WHEN** `dispose()` is called - `inst-rs-dispose`
+9. [x] - `p1` - **FROM** DISPOSED **TO** DISPOSED **WHEN** any call or answer arrives; it is ignored - `inst-rs-disposed`
 
 ### Microfrontend Limit Notice State Machine
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-state-microfrontend-reporting-limit-notice`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-state-microfrontend-reporting-limit-notice`
 
 One machine per consent gate. A period in which consent is unknown starts when the gate is built with an unknown effective state, or when the effective state changes to unknown. It ends when the effective state changes to granted or denied. Only the development build shows the notice.
 
@@ -441,9 +441,9 @@ One machine per consent gate. A period in which consent is unknown starts when t
 **Initial State**: ARMED
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** ARMED **TO** SHOWN **WHEN** a marked record is dropped because the microfrontend limit is full; one notice is shown - `inst-ln-show`
-2. [ ] - `p1` - **FROM** SHOWN **TO** SHOWN **WHEN** another marked record is dropped in the same period; no notice is shown - `inst-ln-quiet`
-3. [ ] - `p1` - **FROM** SHOWN **TO** ARMED **WHEN** the effective state changes from unknown to granted or denied, which ends the period; a later period can show one notice again - `inst-ln-rearm`
+1. [x] - `p1` - **FROM** ARMED **TO** SHOWN **WHEN** a marked record is dropped because the microfrontend limit is full; one notice is shown - `inst-ln-show`
+2. [x] - `p1` - **FROM** SHOWN **TO** SHOWN **WHEN** another marked record is dropped in the same period; no notice is shown - `inst-ln-quiet`
+3. [x] - `p1` - **FROM** SHOWN **TO** ARMED **WHEN** the effective state changes from unknown to granted or denied, which ends the period; a later period can show one notice again - `inst-ln-rearm`
 
 ## 5. Definitions of Done
 
@@ -451,7 +451,7 @@ Unit tests that need to see what a connector cannot, such as the size of each li
 
 ### The Second Entry Point
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-second-entry`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-second-entry`
 
 The package **MUST** add the export `./reporter` to its manifest, with declarations and a build in each module format, and **MUST** build that entry from its own source module. The entry **MUST** export `createTelemetryReporter` and the reporter's types, and nothing else. It **MUST NOT** import any module the client is built from; it may share type-only modules, such as the catalog types and the payload type. The entry has no development build, because it has no development-only code. The package **MUST NOT** import the microfrontend runtime, in either entry.
 
@@ -467,7 +467,7 @@ The package **MUST** add the export `./reporter` to its manifest, with declarati
 
 ### The Reporter's Size
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-size`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-size`
 
 The reporter entry **MUST** stay small. Its budget targets 2 kB minified and gzipped. The package build **MUST** include a size check that minifies and gzips the reporter's module build and fails when it exceeds the limit. The limit **MUST** be the first measured size rounded up to a multiple of 100 bytes; a size that is already a multiple stays as it is. The DESIGN's 2 kB is a target: if the first measured size is above 2048 bytes, the implementing change records that in the DESIGN before it sets the limit. The size check runs in the package build after the reporter bundle is built, beside the existing post-build check, and fails the build above the limit. The implementing change records the limit in the DESIGN's reporter entry interface.
 
@@ -483,7 +483,7 @@ The reporter entry **MUST** stay small. Its budget targets 2 kB minified and gzi
 
 ### Declared Events In A Microfrontend
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-declared-events`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-declared-events`
 
 The reporter **MUST** take the microfrontend's catalog as a type parameter, through the exported catalog-check type, with its namespace option typed from the catalog. Every declared name **MUST** start with that namespace. `record(name, data)` **MUST** accept only declared names and their data shapes. Each entry **MUST** carry the time it was produced.
 
@@ -498,7 +498,7 @@ The reporter **MUST** take the microfrontend's catalog as a type parameter, thro
 
 ### Reporter Buffer And Hand-Over
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-buffer`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-buffer`
 
 The reporter **MUST** buffer at most 100 entries and hand them over as one payload per batch: one second after the first buffered entry, at once when the buffer reaches 100, synchronously on `flush()`, when the page becomes hidden, and on pagehide. Entries **MUST** keep the order they were made in, within a payload and across payloads.
 
@@ -514,7 +514,7 @@ The reporter **MUST** buffer at most 100 entries and hand them over as one paylo
 
 ### Silent Without Shell Telemetry
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-accepts-reports`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-accepts-reports`
 
 While the accepts-reports source has no answer, the reporter **MUST** hold at most 100 entries, dropping the oldest first, and send nothing. On a `true` answer it **MUST** hand over what it holds and send from then on. On a `false` answer it **MUST** drop what it holds, send nothing and print nothing. This DoD covers the reporter's half of `cpt-frontx-telemetry-nfr-unused-cost`.
 
@@ -531,7 +531,7 @@ While the accepts-reports source has no answer, the reporter **MUST** hold at mo
 
 ### What The Reporter Cannot Do
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-reporter-scope`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-reporter-scope`
 
 The reporter **MUST NOT** offer an identify, reset or consent operation, **MUST NOT** install a window error listener, and **MUST NOT** print anything. Its only listeners are for the page becoming hidden and for pagehide. `record`, `flush` and `dispose` **MUST** return nothing awaitable and **MUST NOT** throw, even when the send function throws or rejects.
 
@@ -548,7 +548,7 @@ The reporter **MUST NOT** offer an identify, reset or consent operation, **MUST 
 
 ### Dispose Removes Listeners And Timer
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-dispose`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-dispose`
 
 `dispose()` **MUST** remove the reporter's two page listeners, stop its timer, remove its listener from the accepts-reports source, and drop what it still holds. Later calls **MUST** be ignored.
 
@@ -563,7 +563,7 @@ The reporter **MUST NOT** offer an identify, reset or consent operation, **MUST 
 
 ### The Payload Schema
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-payload-schema`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-payload-schema`
 
 The main entry **MUST** export `telemetryReportPayloadSchema`, the payload's JSON Schema as plain data, and the type `TelemetryReportPayload`. The schema **MUST** use JSON Schema draft 2020-12, with `$schema` set to `https://json-schema.org/draft/2020-12/schema`, the draft the runtime's type system uses. It **MUST** require `namespace`, `mfe_entry_id` and `entries` with 1 to 100 items, and each entry's `kind`, `name` and `time_produced`. It **MUST** allow additional properties at payload and entry level. The schema **MUST NOT** restrict a field's value more than the receiver's own checks do:
 - `namespace`, `mfe_entry_id`, `kind` and `name` are any string, with no enum, pattern or length rule;
@@ -585,7 +585,7 @@ The receiver, not the schema, enforces values and lengths. The payload **MUST** 
 
 ### The Payload Check
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-payload-check`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-payload-check`
 
 The receiver **MUST** refuse, as a whole, a payload that is not an object. It **MUST** refuse, as a whole, a payload whose namespace is empty, holds a dot, is longer than 64 characters or is reserved. It **MUST** refuse, as a whole, a payload that has no entry identity or one longer than 256 characters, or that has no entries or more than 100. It **MUST** ignore fields it does not know, at payload and entry level, and **MUST NOT** copy them into a record.
 
@@ -600,7 +600,7 @@ The receiver **MUST** refuse, as a whole, a payload that is not an object. It **
 
 ### Names A Microfrontend May Report
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-names`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-names`
 
 The receiver **MUST** accept a `frontx` name only on a package-defined entry and only from the fixed list, which is empty in this feature. It **MUST** drop, each on its own, a package-defined entry with any other name and an entry of unknown kind. It **MUST** also drop, each on its own, a declared entry whose name is in `frontx`, is `page_view` or `session_start`, starts with `autocapture_`, is outside the payload's namespace or is longer than 128 characters.
 
@@ -614,7 +614,7 @@ The receiver **MUST** accept a `frontx` name only on a package-defined entry and
 
 ### The Declared Data Cap
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-data-cap`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-data-cap`
 
 The receiver **MUST** make the JSON-like copy of a declared entry's data by the copy rules of step `inst-deep-copy` of `cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through`, without calling `toJSON`, and use that copy as the record's data. It **MUST** drop the entry when the copy fails, or when the copy, serialized as JSON, is larger than 2048 bytes in UTF-8. Absent data measures 0 bytes. The development build **MUST** show at most one notice for each event name dropped for its size, within the 100-key limit of `cpt-frontx-telemetry-dod-microfrontend-reporting-dev-notices`.
 
@@ -628,7 +628,7 @@ The receiver **MUST** make the JSON-like copy of a declared entry's data by the 
 
 ### Namespace Ownership
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-namespace-owner`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-namespace-owner`
 
 The receiver **MUST** refuse a payload whose namespace equals the shell's namespace option. It **MUST** keep one entry identity per namespace for the client's life. A payload from a different entry identity for a taken namespace **MUST** be refused, with a development notice. A payload from the same entry identity, as after a remount, **MUST** be accepted. In the development build, a payload claiming the shell's namespace **MUST** show at most one notice for each pair of namespace and entry identity, within the 100-key limit of `cpt-frontx-telemetry-dod-microfrontend-reporting-dev-notices`. A client **MUST** hold at most 64 claimed namespaces: a payload that would claim a new namespace beyond that **MUST** be refused, with a development notice.
 
@@ -642,7 +642,7 @@ The receiver **MUST** refuse a payload whose namespace equals the shell's namesp
 
 ### Declared Attribution
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-attribution`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-attribution`
 
 Every record the receiver accepts **MUST** carry `context_mfe_namespace` with the payload's namespace, `context_mfe_produced_time` with the entry's production time, and `context_mfe_attribution` set to `'declared'`. The shell **MUST** assign its record identifier and trigger time on receipt, and neither the payload nor the reported time can replace them. These fields are additions to the external record schema and change no existing field.
 
@@ -658,7 +658,7 @@ Every record the receiver accepts **MUST** carry `context_mfe_namespace` with th
 
 ### The Microfrontend Mark
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-mark`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-mark`
 
 Every record that arrives through the receiver **MUST** reach the consent gate with the microfrontend mark, whatever the payload carries. The mark **MUST NOT** be a record field, and plugins, the collector queue, the dev inspector and connectors **MUST NOT** see it. A public client method **MUST NOT** offer a way to set or clear it.
 
@@ -672,7 +672,7 @@ Every record that arrives through the receiver **MUST** reach the consent gate w
 
 ### One Entry Never Stops The Rest
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-entry-isolation`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-entry-isolation`
 
 One entry that fails its checks, its enrichment or its recording **MUST NOT** stop the rest of the payload. `receiveReport` **MUST NOT** throw and **MUST** return nothing awaitable. A plugin hook that throws **MUST** be contained as on every surface this design adds.
 
@@ -686,7 +686,7 @@ One entry that fails its checks, its enrichment or its recording **MUST NOT** st
 
 ### A Report While The Page Is Hidden
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-hidden-page`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-hidden-page`
 
 After recording at least one entry of a payload while the page is hidden, the receiver **MUST** ask dispatch for another flush and the events manager for an immediate collector drain. It **MUST NOT** do either while the page is visible.
 
@@ -701,7 +701,7 @@ After recording at least one entry of a payload while the page is hidden, the re
 
 ### Reports After Destroy
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-after-destroy`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-after-destroy`
 
 After the client is destroyed, the receiver **MUST** drop every payload silently, with no record, no notice and no logger output. Before the client starts, each accepted record **MUST** go through the record hand-off as the shell's own records do before start, so it is queued for the collector where the collector is on and reaches no connector. The namespace claim is still made.
 
@@ -715,7 +715,7 @@ After the client is destroyed, the receiver **MUST** drop every payload silently
 
 ### The Microfrontend Limit
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-mfe-limit`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-mfe-limit`
 
 While consent is unknown, the consent gate **MUST** hold at most 500 marked records, first in, first out by arrival at the gate. A full microfrontend limit **MUST** drop its own oldest record and **MUST NOT** drop a shell record, and a full shell limit **MUST NOT** drop a marked record. A grant **MUST** release both limits together in arrival order; a denial and a destroy **MUST** each empty both; with `holdWhileUnknown` off, neither limit keeps anything.
 
@@ -730,7 +730,7 @@ While consent is unknown, the consent gate **MUST** hold at most 500 marked reco
 
 ### The Microfrontend Limit Notice
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-limit-notice`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-limit-notice`
 
 In the development build, a marked record dropped because the microfrontend limit is full **MUST** raise a notice at most once for each period in which consent is unknown. The production build **MUST** show none.
 
@@ -745,7 +745,7 @@ In the development build, a marked record dropped because the microfrontend limi
 
 ### Development Notices
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-dev-notices`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-dev-notices`
 
 The dev inspector **MUST** show these notices, in the development build only:
 - the receiver's notice for a refused namespace claim;
@@ -771,7 +771,7 @@ The four length limits and their notices are those `cpt-frontx-telemetry-compone
 
 ### Forwarding Through The Runtime
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-runtime-forwarding`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-runtime-forwarding`
 
 The reporter and the receiver **MUST** work end to end through the real microfrontend runtime and type system, with the test standing in for the template wiring. This proves `cpt-frontx-telemetry-fr-mfe-reporting` across the real boundary, and `cpt-frontx-telemetry-fr-mfe-no-loss-on-removal` for a reporter that has its answer.
 
@@ -791,7 +791,7 @@ The test lives in the repository's `scripts/` directory and runs in the repo-scr
 
 ### The Page-Close Hand-Over
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-page-close`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-page-close`
 
 The page-close hand-over is best effort, and unit tests cannot show browser timing, so the package's browser end-to-end test **MUST** measure it. This feature brings that test. It runs outside the unit test run, in a real browser, from its own package script.
 
@@ -808,20 +808,20 @@ The test uses Playwright (`@playwright/test`) with Chromium, a development depen
 
 ## 6. Acceptance Criteria
 
-- [ ] `@gears-frontx/telemetry/reporter` is built to both module formats with declarations, imports no client module, and passes a size check whose limit is the first measured size rounded up to a multiple of 100 bytes. A first size above the 2 kB target is recorded in the DESIGN before the limit is set.
-- [ ] A microfrontend's catalog whose names do not start with its namespace fails to compile, and each entry carries its production time.
-- [ ] The reporter hands over one payload of at most 100 entries after one second, at 100 entries, on `flush()`, when the page becomes hidden, and on pagehide.
-- [ ] With no answer, the reporter holds at most 100 entries and drops the oldest; on `true` it sends them; on `false` it drops them, sends nothing and prints nothing.
-- [ ] The reporter has no identify, reset or consent operation, installs no error listener, never prints and never throws; `dispose()` removes its listeners and timer.
-- [ ] The main entry exports the payload's JSON Schema as plain data, which allows additional properties at payload and entry level.
-- [ ] The receiver refuses a malformed payload, a payload over 100 entries, a payload in the shell's namespace, and a second entry identity for a taken namespace, and accepts a remount.
-- [ ] The receiver drops, each on its own, every package-defined entry, a declared entry with a reserved or shipped name or outside its namespace, and declared data over 2048 bytes.
-- [ ] An accepted record carries the declared namespace, the reported time and `'declared'` attribution, with a shell-assigned identifier and trigger time.
-- [ ] Every accepted record reaches the consent gate with the microfrontend mark, which no plugin, collector, inspector or connector sees.
-- [ ] One failing entry does not stop the rest of its payload, and `receiveReport` never throws.
-- [ ] A payload handled while the page is hidden is followed by another connector flush and an immediate collector drain.
-- [ ] After destroy, every payload is dropped silently.
-- [ ] While consent is unknown, the gate holds at most 500 marked records, and never displaces a shell record for them or them for a shell record. It releases both limits together in arrival order on a grant, and empties both on a denial and on destroy.
-- [ ] A development build shows the microfrontend limit notice at most once for each period in which consent is unknown, and the receiver's notices; a production build shows none.
-- [ ] An integration test through the real runtime and type system shows a declared event reaching a shell connector, pending records delivered by the flush inside unmount, and a silent reporter when the shell does not accept reports.
-- [ ] A browser end-to-end test measures the page-close hand-over.
+- [x] `@gears-frontx/telemetry/reporter` is built to both module formats with declarations, imports no client module, and passes a size check whose limit is the first measured size rounded up to a multiple of 100 bytes. A first size above the 2 kB target is recorded in the DESIGN before the limit is set.
+- [x] A microfrontend's catalog whose names do not start with its namespace fails to compile, and each entry carries its production time.
+- [x] The reporter hands over one payload of at most 100 entries after one second, at 100 entries, on `flush()`, when the page becomes hidden, and on pagehide.
+- [x] With no answer, the reporter holds at most 100 entries and drops the oldest; on `true` it sends them; on `false` it drops them, sends nothing and prints nothing.
+- [x] The reporter has no identify, reset or consent operation, installs no error listener, never prints and never throws; `dispose()` removes its listeners and timer.
+- [x] The main entry exports the payload's JSON Schema as plain data, which allows additional properties at payload and entry level.
+- [x] The receiver refuses a malformed payload, a payload over 100 entries, a payload in the shell's namespace, and a second entry identity for a taken namespace, and accepts a remount.
+- [x] The receiver drops, each on its own, every package-defined entry, a declared entry with a reserved or shipped name or outside its namespace, and declared data over 2048 bytes.
+- [x] An accepted record carries the declared namespace, the reported time and `'declared'` attribution, with a shell-assigned identifier and trigger time.
+- [x] Every accepted record reaches the consent gate with the microfrontend mark, which no plugin, collector, inspector or connector sees.
+- [x] One failing entry does not stop the rest of its payload, and `receiveReport` never throws.
+- [x] A payload handled while the page is hidden is followed by another connector flush and an immediate collector drain.
+- [x] After destroy, every payload is dropped silently.
+- [x] While consent is unknown, the gate holds at most 500 marked records, and never displaces a shell record for them or them for a shell record. It releases both limits together in arrival order on a grant, and empties both on a denial and on destroy.
+- [x] A development build shows the microfrontend limit notice at most once for each period in which consent is unknown, and the receiver's notices; a production build shows none.
+- [x] An integration test through the real runtime and type system shows a declared event reaching a shell connector, pending records delivered by the flush inside unmount, and a silent reporter when the shell does not accept reports.
+- [x] A browser end-to-end test measures the page-close hand-over.

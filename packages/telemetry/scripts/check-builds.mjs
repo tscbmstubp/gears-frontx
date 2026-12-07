@@ -41,6 +41,36 @@ if (development?.require?.default !== './dist/development/index.cjs' || developm
   failures.push('package.json exports["."].development.require is not ./dist/development/index.cjs');
 }
 
+// The reporter entry: files, declarations, the manifest export, and no client code. The client
+// strings are asserted present in dist/index.js first, so the absence check cannot pass vacuously.
+const CLIENT_MARKERS = ['telemetry/element-hook', 'matchMedia'];
+const indexCode = read('dist/index.js');
+for (const marker of CLIENT_MARKERS) {
+  if (indexCode && !indexCode.includes(marker)) {
+    failures.push(`dist/index.js lacks the client string "${marker}", so the reporter check would be vacuous`);
+  }
+}
+for (const file of ['dist/reporter.js', 'dist/reporter.cjs']) {
+  const code = read(file);
+  for (const marker of CLIENT_MARKERS) {
+    if (code.includes(marker)) failures.push(`${file} contains client code "${marker}"`);
+  }
+}
+for (const file of ['dist/reporter.d.ts', 'dist/reporter.d.cts']) read(file);
+for (const file of ['dist/development/reporter.js', 'dist/development/reporter.cjs']) {
+  if (existsSync(join(root, file))) failures.push(`${file} exists; the reporter has no development build`);
+}
+const reporterExport = JSON.parse(read('package.json')).exports?.['./reporter'];
+if (
+  reporterExport?.import?.types !== './dist/reporter.d.ts' ||
+  reporterExport?.import?.default !== './dist/reporter.js' ||
+  reporterExport?.require?.types !== './dist/reporter.d.cts' ||
+  reporterExport?.require?.default !== './dist/reporter.cjs' ||
+  reporterExport?.development !== undefined
+) {
+  failures.push('package.json exports["./reporter"] does not point at the reporter build');
+}
+
 if (failures.length > 0) {
   console.error(`check-builds: ${failures.length} problem(s):\n  - ${failures.join('\n  - ')}`);
   process.exit(1);

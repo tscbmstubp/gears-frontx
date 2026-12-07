@@ -404,7 +404,7 @@ describe('destroy drop (gate level)', () => {
       gate.destroyDrop();
     });
 
-    expect(gate.accessor.holdSize()).toBe(0);
+    expect(gate.accessor.shellLimitSize()).toBe(0);
     expect(gate.accessor.heldIdentity()).toBeUndefined();
     expect(gate.accessor.keptIdentity()).toBeUndefined();
     expect(gate.accessor.queueSize()).toBe(0);

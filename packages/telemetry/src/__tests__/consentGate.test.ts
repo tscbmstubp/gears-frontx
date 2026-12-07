@@ -44,7 +44,7 @@ describe('consent gate: hold', () => {
   it('keeps FIFO order and bounds at 1000, dropping the oldest', () => {
     const { gate } = make();
     for (let i = 0; i < 1001; i++) gate.testHooks.holdAdd(rec(i));
-    expect(gate.accessor.holdSize()).toBe(1000);
+    expect(gate.accessor.shellLimitSize()).toBe(1000);
     const held = gate.testHooks.heldRecords();
     expect(held[0]).toMatchObject({ name: 'r1' });
     expect(held[999]).toMatchObject({ name: 'r1000' });
@@ -62,7 +62,7 @@ describe('consent gate: hold', () => {
   it('shows no notice in a production build', () => {
     const { gate, notice } = make('production');
     for (let i = 0; i < 2000; i++) gate.testHooks.holdAdd(rec(i));
-    expect(gate.accessor.holdSize()).toBe(1000);
+    expect(gate.accessor.shellLimitSize()).toBe(1000);
     expect(notice).not.toHaveBeenCalled();
   });
 });
@@ -144,7 +144,7 @@ describe('consent gate: apply rules', () => {
     stage(plain());
     stage(plain());
     expect(received).toHaveLength(0);
-    expect(gate.accessor.holdSize()).toBe(2);
+    expect(gate.accessor.shellLimitSize()).toBe(2);
   });
 
   it.each([
@@ -157,7 +157,7 @@ describe('consent gate: apply rules', () => {
     stage(plain());
     expect(logger.logError).not.toHaveBeenCalled();
     expect(received).toHaveLength(0);
-    expect(gate.accessor.holdSize()).toBe(0);
+    expect(gate.accessor.shellLimitSize()).toBe(0);
   });
 
   it('granted passes exactly one deeply frozen copy', () => {
@@ -171,7 +171,7 @@ describe('consent gate: apply rules', () => {
     expect(copy).toEqual(original);
     expect(Object.isFrozen(copy)).toBe(true);
     expect(Object.isFrozen(copy.data.a[1])).toBe(true);
-    expect(gate.accessor.holdSize()).toBe(0);
+    expect(gate.accessor.shellLimitSize()).toBe(0);
   });
 
   it.each(['granted', 'unknown'] as const)('%s: an uncopyable record logs once and reaches no one', (s) => {
@@ -180,7 +180,7 @@ describe('consent gate: apply rules', () => {
     stage(uncopyable());
     expect(logger.logError).toHaveBeenCalledTimes(1);
     expect(received).toHaveLength(0);
-    expect(gate.accessor.holdSize()).toBe(0);
+    expect(gate.accessor.shellLimitSize()).toBe(0);
   });
 
   it('marker raised: passed and held copies have no user fields', () => {
@@ -212,7 +212,7 @@ describe('consent gate: apply rules', () => {
     stage(plain());
     expect(received).toHaveLength(0);
     expect(logger.logError).not.toHaveBeenCalled();
-    expect(gate.accessor.holdSize()).toBe(0);
+    expect(gate.accessor.shellLimitSize()).toBe(0);
   });
 
   it('skips without copying when no connector has a record handler', () => {
@@ -259,7 +259,7 @@ describe('consent gate: queue and consent change', () => {
     w.gate.testHooks.holdIdentity({ id: 'u1' as never });
     w.setConsent('granted');
     expect(log).toEqual(['consent:granted', 'id:u1', 'rec:a', 'rec:b']);
-    expect(w.gate.accessor.holdSize()).toBe(0);
+    expect(w.gate.accessor.shellLimitSize()).toBe(0);
     expect(w.gate.accessor.heldIdentity()).toBeUndefined();
   });
 
@@ -270,7 +270,7 @@ describe('consent gate: queue and consent change', () => {
     w.gate.testHooks.holdIdentity({ id: 'u1' as never });
     w.setConsent('denied');
     expect(log).toEqual(['consent:denied']);
-    expect(w.gate.accessor.holdSize()).toBe(0);
+    expect(w.gate.accessor.shellLimitSize()).toBe(0);
     expect(w.gate.accessor.heldIdentity()).toBeUndefined();
     expect(w.gate.accessor.marker()).toBe(true);
   });
@@ -820,7 +820,7 @@ describe('consent gate: consent options are strict', () => {
       logger: { logError: vi.fn() },
       isDestroyed: () => false,
     });
-    expect(gate.accessor.holdSize()).toBe(1);
+    expect(gate.accessor.shellLimitSize()).toBe(1);
   });
 });
 
