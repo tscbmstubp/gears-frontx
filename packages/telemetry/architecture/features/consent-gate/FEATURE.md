@@ -67,7 +67,7 @@ Covers how the end user's consent decides what the application's connectors rece
 A few terms used throughout:
 - The consent state is one value, `TelemetryConsentState`: `'unknown'`, `'granted'` or `'denied'`. It starts as unknown.
 - The effective state is the set state, except that unknown counts as granted when the option `unsetCountsAsGranted` is on. Every rule below reads the effective state. With that option on, the gate has no unknown state and holds nothing.
-- The hold is the gate's one first-in-first-out store of records that wait for an answer. A held identity is the identity the application supplied while consent was unknown, or a cleared identity that a reset left there. It waits beside the hold. A kept identity is the latest identity the application supplied before the client started.
+- The hold is the gate's store of the shell's own records that wait for an answer. It is first in, first out by arrival at the gate, within the shell limit of 1000 records. A held identity is the identity the application supplied while consent was unknown, or a cleared identity that a reset left there. It waits beside the hold. A kept identity is the latest identity the application supplied before the client started.
 - A frozen copy is the JSON-like deep copy of a record, locked against change, that the connector-delivery stage makes. Connector dispatch is the part that calls every connector's handlers.
 - The user fields are the top-level record keys `context_user_id`, `context_user_distinct_id`, `context_user_email`, `context_user_username`, `context_user_first_name` and `context_user_last_name`. The key `context_user_data` is not one of them.
 - A development notice is a console message that only the development build shows.
@@ -80,7 +80,7 @@ The client gains two methods, `setConsent(state)` and `resetIdentity()`. The shi
 
 Out of scope, and touched only where a step meets them:
 - The collector path. The gate applies only to connectors the application supplies. The shipped collector delivery is unchanged, including for an application that sets no consent.
-- The microfrontend reporter and receiver. A microfrontend has no path to consent or identity. There is nothing to build for this now.
+- The microfrontend reporter and receiver. A microfrontend has no path to consent or identity. The receiver feature brings the microfrontend limit of 500 records, the receiver's microfrontend mark, and the gate's development notice for a microfrontend record dropped because that limit is full. It extends the gate's hold with that second limit, which never displaces the shell's records. Until then, every record the gate receives is the shell's own.
 - Keeping identifiers in memory only, with no stored device id or session. That is a later reversal under the decision record, not part of this feature.
 - Measurements. Nothing calls a connector's handler for a measurement.
 - Persisting or asking for consent. The application does both.
@@ -129,7 +129,7 @@ This feature replaces the step `inst-pass-at-once` of `cpt-frontx-telemetry-algo
 **Realizes**: `cpt-frontx-telemetry-seq-connector-delivery-under-consent`
 
 **Success Scenarios**:
-- The application creates the client with the default options. Records made before the user answers wait in the hold. When the application calls `setConsent('granted')`, connectors receive the consent change, the identity if one was held, and then the held records in the order they were made.
+- The application creates the client with the default options. Records made before the user answers wait in the hold. When the application calls `setConsent('granted')`, connectors receive the consent change, the identity if one was held, and then the held records in the order they arrived at the gate.
 - The application calls `setConsent('denied')`. Connectors receive the consent change, the held records and the held identity are dropped, and later records are dropped.
 - The application sets `unsetCountsAsGranted` on. Records and identity reach connectors at once and nothing is held.
 - The application sets `holdWhileUnknown` off. Records made before an answer are dropped. A grant then passes the consent change and any held identity, but none of the records made before the answer.
@@ -246,14 +246,14 @@ This replaces step `inst-pass-at-once` of `cpt-frontx-telemetry-algo-connector-d
 
 **Input**: One frozen copy to hold
 
-**Output**: The copy at the end of the hold; at most 1000 records held, the oldest evicted first
+**Output**: The copy at the end of the hold; at most 1000 records held within the shell limit, the oldest evicted first
 
 **Steps**:
-1. [x] - `p1` - **IF** the hold already holds 1000 records - `inst-hold-check-full`
-   1. [x] - `p1` - Drop the oldest held record - `inst-hold-evict-oldest`
+1. [x] - `p1` - **IF** the shell limit is full, with 1000 shell records already held - `inst-hold-check-full`
+   1. [x] - `p1` - Drop the oldest held shell record - `inst-hold-evict-oldest`
    2. [x] - `p1` - **IF** the build is the development build and no such notice has been shown yet - `inst-hold-check-notice`
-      1. [x] - `p1` - Show one development notice that the hold is full and the oldest records are being dropped - `inst-hold-notice`
-2. [x] - `p1` - Add the copy at the end of the hold, so the hold keeps the order the records were made in - `inst-hold-add`
+      1. [x] - `p1` - Show one development notice that the consent hold is full at its shell limit of 1000 records and the oldest held records are being dropped - `inst-hold-notice`
+2. [x] - `p1` - Add the copy at the end of the hold, so the hold keeps the records in the order they arrived at the gate - `inst-hold-add`
 3. [x] - `p1` - **RETURN** nothing; the production build shows no notice - `inst-hold-return`
 
 ### Gate Operation Queue
@@ -297,7 +297,7 @@ Applying the rules to a record and the start pass mark the gate busy in the same
 6. [x] - `p1` - **IF** the effective state is now granted - `inst-chg-check-granted`
    1. [x] - `p1` - Take the held records and the held identity out of the gate, and clear both in the gate, before releasing any of them, so the release cannot pass an item twice whatever happens during it - `inst-chg-snapshot`
    2. [x] - `p1` - **IF** an identity was held, set or cleared, pass it as an identity change, using `cpt-frontx-telemetry-algo-consent-gate-identity-through-gate` - `inst-chg-release-identity`
-   3. [x] - `p1` - **FOR EACH** held record taken out, in the order the records were made - `inst-chg-each-held`
+   3. [x] - `p1` - **FOR EACH** held record taken out, in the order the records arrived at the gate - `inst-chg-each-held`
       1. [x] - `p1` - **IF** the client was destroyed during this release, stop at once and pass no more - `inst-chg-stop-destroyed`
       2. [x] - `p1` - Pass the record to dispatch as it was held, using `cpt-frontx-telemetry-algo-connector-delivery-dispatch-record`. The re-grant decision was made when the gate received it, and is not made again - `inst-chg-pass-held`
 7. [x] - `p1` - **ELSE IF** the effective state is now denied - `inst-chg-check-denied`
@@ -462,7 +462,7 @@ While the effective state is unknown or denied, the gate **MUST NOT** pass any r
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-gate-grant-releases-in-order`
 
-On a change of the effective state to granted, the gate **MUST** pass the consent change first, then the held identity if there is one, then the held records in the order they were made. Records made after the grant **MUST** follow them.
+On a change of the effective state to granted, the gate **MUST** pass the consent change first, then the held identity if there is one, then the held records in the order they arrived at the gate. Records made after the grant **MUST** follow them.
 
 **Verification**: A unit test records several events and calls `identify` while consent is unknown, then sets consent to granted. It asserts the test connector receives the records made before the answer, once each and in order, after the consent change and the identity, and that a later record follows them. A second identify before the grant is asserted to replace the first, so only the latest identity is passed.
 
@@ -506,7 +506,7 @@ The gate **MUST** apply only to connectors the application supplies. An applicat
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-gate-hold-bound`
 
-The hold **MUST** keep at most 1000 records, first in first out. When it is full, adding a record **MUST** drop the oldest. In a development build, the first such drop **MUST** show one development notice, and no later drop shows another. The production build **MUST** show none.
+The hold **MUST** keep at most 1000 of the shell's own records, first in, first out by arrival at the gate; this is the shell limit. When the shell limit is full, adding a shell record **MUST** drop the oldest held shell record. In a development build, the first such drop **MUST** show one development notice, and no later drop shows another. The production build **MUST** show none.
 
 **Verification**: A unit test records 1005 events while consent is unknown, then grants consent. It asserts the test connector receives the newest 1000 in order and that the first five are gone. A unit test on the gate module asserts the hold size never exceeds 1000. Under the development build it asserts one notice; under the production build it asserts none.
 
@@ -742,7 +742,7 @@ The gate **MUST** read the effective state before it copies a record. A record t
 - [x] Once consent is granted, the test connector receives the records made before the answer, in order, after the consent change and the identity.
 - [x] With `unsetCountsAsGranted` on, the test connector receives records and the identity at once, and the gate holds nothing.
 - [x] An application that uses only the shipped collector and sets no consent delivers as before.
-- [x] The hold keeps at most 1000 records, drops the oldest first, and a development build shows one notice at the first drop.
+- [x] The hold's shell limit keeps at most 1000 records, drops the oldest first, and a development build shows one notice at the first drop.
 - [x] With `holdWhileUnknown` off, records made while consent is unknown are dropped, and a grant passes the consent change and any held identity but none of those records.
 - [x] A denial passes the consent change and drops the held records and the held identity.
 - [x] At start, every connector receives the effective state once, and a development build hints at what happens to records when consent is not granted and a connector has a record handler.
