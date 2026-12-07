@@ -5,6 +5,9 @@ import Ajv2020 from 'ajv/dist/2020';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BuildKind } from '../build/kind';
 import type { TelemetryConnector } from '../connectors/types';
+import { createReceiverChecksState } from '../receiver/checks';
+import { createReceiver } from '../receiver/receiver';
+import { createInspector } from '../inspector/inspector';
 import { telemetryReportPayloadSchema } from '../reporting/payloadSchema';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryRecord } from '../utils/eventTypes';
@@ -398,5 +401,73 @@ describe.each<BuildKind>(['development', 'production'])('dev-notices (%s)', (kin
     telemetry.receiveReport(value);
     telemetry.receiveReport(value);
     expect(info).toHaveBeenCalledTimes(expected);
+  });
+});
+
+describe('hidden-page, counted by records', () => {
+  function receiverWith(record: () => unknown) {
+    const logError = vi.fn();
+    const requestFlush = vi.fn();
+    const drainNow = vi.fn();
+    const receive = createReceiver({
+      checks: createReceiverChecksState({
+        shellNamespace: 'shell',
+        inspector: createInspector('production'),
+        logger: { logError },
+        buildKind: 'production',
+      }),
+      logger: { logError },
+      isDestroyed: () => false,
+      record: record as never,
+      requestFlush,
+      drainNow,
+    });
+    return { receive, requestFlush, drainNow };
+  }
+
+  it('makes no flush or drain call when no entry produced a record', () => {
+    spies();
+    setHidden();
+    const { receive, requestFlush, drainNow } = receiverWith(() => undefined);
+    receive(payload());
+    expect(requestFlush).not.toHaveBeenCalled();
+    expect(drainNow).not.toHaveBeenCalled();
+  });
+
+  it('makes one flush and one drain call when an entry produced a record', () => {
+    spies();
+    setHidden();
+    const { receive, requestFlush, drainNow } = receiverWith(() => ({ id: 'r' }));
+    receive(payload());
+    expect(requestFlush).toHaveBeenCalledTimes(1);
+    expect(drainNow).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('logEvent and the microfrontend fields', () => {
+  it('removes context_mfe_* from caller-supplied overrides', () => {
+    spies();
+    const { telemetry, records } = client();
+    telemetry.logEvent({
+      name: 'shell.thing',
+      context_mfe_namespace: 'billing',
+      context_mfe_produced_time: 5,
+      context_mfe_attribution: 'declared',
+    } as never);
+    const record = records.find((r) => r.name === 'shell.thing');
+    expect(record).toBeDefined();
+    expect(record).not.toHaveProperty('context_mfe_namespace');
+    expect(record).not.toHaveProperty('context_mfe_produced_time');
+    expect(record).not.toHaveProperty('context_mfe_attribution');
+  });
+
+  it('still stamps a record that came through the receiver', () => {
+    spies();
+    const { telemetry, records } = client();
+    telemetry.receiveReport(payload());
+    expect(records.find((r) => r.name === 'billing.paid')).toMatchObject({
+      context_mfe_namespace: 'billing',
+      context_mfe_attribution: 'declared',
+    });
   });
 });

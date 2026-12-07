@@ -1,5 +1,6 @@
+// @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-payload-schema:p1
+
 // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-register
-// @cpt-flow:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1
 export const telemetryReportPayloadSchema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   type: 'object',

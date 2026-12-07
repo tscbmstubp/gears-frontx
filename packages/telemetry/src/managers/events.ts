@@ -5,6 +5,7 @@ import type {
   TelemetryRecordId,
   TelemetryEventRecord,
   TelemetryLogEventParams,
+  TelemetryRecordCallParams,
 } from '../utils/eventTypes';
 import { callEventHooksContained, type TelemetryHooks } from '../utils/hooks';
 import { createScheduler } from '../utils/scheduler';
@@ -27,7 +28,7 @@ export type EventsManager = {
   logEvent: (...args: TelemetryLogEventParams) => TelemetryRecord | undefined;
   /** The record path for any surface; returns `undefined` when no record is built. */
   record: (
-    args: TelemetryLogEventParams,
+    args: TelemetryRecordCallParams,
     surface?: RecordSurface,
     /** Internal: the microfrontend mark, passed beside the record to the gate stage; never a record field. */
     marked?: boolean,
@@ -109,7 +110,7 @@ export function createEventsManager({
 
   // @cpt-begin:cpt-frontx-telemetry-flow-event-collection-instrument:p1:inst-collect-record
   function recordFromSurface(
-    args: TelemetryLogEventParams,
+    args: TelemetryRecordCallParams,
     surface: RecordSurface = 'shipped',
     marked = false,
   ): TelemetryRecord | undefined {
@@ -280,10 +281,25 @@ export function createEventsManager({
   // @cpt-end:cpt-frontx-telemetry-flow-event-collection-instrument:p1:inst-collect-record
 
   function logEvent(...args: TelemetryLogEventParams): TelemetryRecord | undefined {
-    return recordFromSurface(args, 'shipped');
+    return recordFromSurface(withoutMarkFields(args), 'shipped');
   }
 
-  function normalizeParams(params: TelemetryLogEventParams): TelemetryEventRecord {
+  // The record's microfrontend fields come only from the receiver's internal path; they are
+  // removed from what a caller of `logEvent` supplies.
+  function withoutMarkFields(args: TelemetryLogEventParams): TelemetryLogEventParams {
+    if (typeof args[0] === 'string') {
+      return args;
+    }
+    const {
+      context_mfe_namespace: _namespace,
+      context_mfe_produced_time: _producedTime,
+      context_mfe_attribution: _attribution,
+      ...rest
+    } = args[0] as TelemetryEventRecord;
+    return [rest];
+  }
+
+  function normalizeParams(params: TelemetryRecordCallParams): TelemetryEventRecord {
     if (typeof params[0] === 'string') {
       return { name: params[0], data: params[1] };
     }

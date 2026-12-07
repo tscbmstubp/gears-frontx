@@ -1,6 +1,6 @@
 // Size check for the reporter entry: minifies the module build with esbuild, gzips it and fails
 // when the result is above LIMIT.
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -20,7 +20,14 @@ export function checkSize(path, limit) {
 }
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// Compared by real path, so running the script through a symlink still runs the check.
+let isEntry = false;
+try {
+  isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+} catch {
+  // A missing or non-path argv[1] is not the entry.
+}
+if (isEntry) {
   const { size, limit, ok } = checkSize(join(root, 'dist/reporter.js'), LIMIT);
   console.log(`check-reporter-size: dist/reporter.js is ${size} bytes minified and gzipped; limit ${limit}.`);
   if (!ok) {

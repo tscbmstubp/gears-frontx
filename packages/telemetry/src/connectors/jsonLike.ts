@@ -21,11 +21,32 @@ export function setOwn(target: Record<string, unknown>, key: string, value: unkn
   Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
 }
 
+/** Thrown by `toJsonLike` when it visits more values than the budget it was given. */
+export class JsonLikeBudgetError extends Error {
+  constructor() {
+    super('Telemetry: the data has more values than the copy budget allows');
+    this.name = 'JsonLikeBudgetError';
+  }
+}
+
 // Builds a fresh JSON-like copy of a value: only strings, finite numbers, booleans, null, arrays
 // and plain objects. It follows JSON's rules except that no `toJSON` method is called, since that
 // would run application code inside the gate. Data with no JSON form throws. `path` holds the
 // objects being converted, so a cycle throws while the same object reached twice is copied twice.
-export function toJsonLike(value: unknown, path: Set<object>): unknown {
+// With `budget` the copy throws a `JsonLikeBudgetError` as soon as it has visited more values than
+// the budget: every visited value counts, array holes and each visit of a shared object included.
+// Without it there is no limit.
+export function toJsonLike(value: unknown, path: Set<object>, budget?: number): unknown {
+  return convert(value, path, budget === undefined ? undefined : { left: budget });
+}
+
+function convert(value: unknown, path: Set<object>, counter: { left: number } | undefined): unknown {
+  if (counter !== undefined) {
+    counter.left -= 1;
+    if (counter.left < 0) {
+      throw new JsonLikeBudgetError();
+    }
+  }
   switch (typeof value) {
     case 'string':
     case 'boolean':
@@ -59,7 +80,7 @@ export function toJsonLike(value: unknown, path: Set<object>): unknown {
     if (source instanceof Map) {
       const object: Record<string, unknown> = {};
       for (const [key, item] of source) {
-        const converted = toJsonLike(item, path);
+        const converted = convert(item, path, counter);
         const name = String(key);
         if (converted === undefined) {
           delete object[name];
@@ -87,7 +108,7 @@ export function toJsonLike(value: unknown, path: Set<object>): unknown {
     if (items) {
       const list: unknown[] = [];
       for (const item of items) {
-        list.push(toJsonLike(item, path) ?? null);
+        list.push(convert(item, path, counter) ?? null);
       }
       return list;
     }
@@ -95,7 +116,7 @@ export function toJsonLike(value: unknown, path: Set<object>): unknown {
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through:p1:inst-copy-json-rules
     const object: Record<string, unknown> = {};
     for (const key of Object.keys(source)) {
-      const converted = toJsonLike((source as Record<string, unknown>)[key], path);
+      const converted = convert((source as Record<string, unknown>)[key], path, counter);
       if (converted !== undefined) {
         setOwn(object, key, converted);
       }
