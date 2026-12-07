@@ -645,7 +645,7 @@ Makes instrumentation observable while it is being written and testable while it
 - Shows each enriched record in the browser console, one grouped entry per record, in every mode, including the shipped delivery-suppression mode, and whatever the consent state, including a microfrontend's records, which a development build's client accepts in every mode.
 - Keeps a bounded in-memory list of the records produced, at most 1000, dropping the oldest first, which tests read through the record-list method.
 - In the state without a connector, shows a notice that no connector is configured. When the collector and application connectors are both active, shows a notice that says so.
-- Shows the development notices the events manager and the receiver raise: a hook that threw during enrichment, once per hook; a record made inside a connector handler; a refused namespace claim; and a declared entry over its size cap.
+- Shows the development notices the events manager and the receiver raise: a hook that threw during enrichment, once per hook; a record made inside a connector handler; a refused namespace claim; a declared entry over its size cap; a namespace, entry identity or event name over its length limit; and a claim beyond the limit on claimed namespaces.
 - Shows the consent gate's development notices: one at client start, when a connector handles records and consent is not granted, that says whether records for connectors wait in the hold or are dropped; one at the first drop from the full shell limit, with no notice for later drops; one the first time the gate drops calls to change consent or identity because connector handlers keep making them; and, for a microfrontend record dropped because the microfrontend limit is full, at most one for each period in which consent is unknown.
 
 ##### Responsibility boundaries — Dev Inspector
@@ -793,7 +793,7 @@ Gives microfrontend records one way into the shell's client, where every check r
 ##### Responsibility scope — Microfrontend Receiver
 
 - Is exposed on the shell's client; the template's handler calls it with each payload.
-- Checks the payload against `cpt-frontx-telemetry-interface-mfe-report-payload`, including its limit of 100 records, and ignores fields it does not know.
+- Checks the payload against `cpt-frontx-telemetry-interface-mfe-report-payload`, including its limit of 100 records, and ignores fields it does not know. It refuses a payload whose namespace is longer than 64 characters or whose entry identity is longer than 256, drops a declared entry whose name is longer than 128 characters, and refuses a payload that would claim a namespace beyond 64 claimed namespaces, each with a development notice.
 - Drops entries outside what a microfrontend may report, each on its own.
 - Accepts names in the reserved `frontx` segment only for entries the payload marks as package-defined records, and only from a fixed list: the flow, dialog, action and error events. Drops an entry with an unknown package-defined name on its own, not the whole payload. Refuses a declared event whose name is in `frontx`, is outside the payload's namespace, or is a name the shipped package records itself: `page_view`, `session_start`, or any name starting with `autocapture_`.
 - Rebuilds each package-defined entry, a flow, dialog, action or error event, from an allowlist of the fields that event kind has, and drops everything else.
