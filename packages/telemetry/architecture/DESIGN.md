@@ -894,7 +894,7 @@ Declared capture and connector delivery add one public surface the PRD specifies
 - **Technology**: TypeScript module, a second package entry point built to both module formats with declarations
 - **Location**: a second entry point beside the main one; it has no source file yet
 
-The second entry point exposes the microfrontend reporter and nothing else. It is realized by `cpt-frontx-telemetry-component-mfe-reporter`, together with the flow tracker and the interaction recorders it records through. It imports nothing from the client, so a microfrontend bundles only this part. Its budget targets 2 kB minified and gzipped. The limit a size check in the package build enforces is set from the first measured build, as `cpt-frontx-telemetry-nfr-unused-cost` asks.
+The second entry point exposes the microfrontend reporter and nothing else. It is realized by `cpt-frontx-telemetry-component-mfe-reporter`, together with the flow tracker and the interaction recorders it records through. It imports nothing from the client, so a microfrontend bundles only this part. Its budget targets 2 kB minified and gzipped. A size check in the package build enforces a limit of 700 bytes minified and gzipped: the first measured build, 663 bytes, rounded up to a multiple of 100 bytes, as `cpt-frontx-telemetry-nfr-unused-cost` asks.
 
 The reporter's operations are: record flow progress, dialogs, key actions and errors the microfrontend's code reports; record the microfrontend's declared events; flush; and dispose, which the template wiring calls inside unmount after flush and which removes the reporter's page-lifecycle listeners and its timer. It has no identify, reset or consent operation. All of them are `unstable`.
 
