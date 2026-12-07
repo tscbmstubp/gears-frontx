@@ -47,7 +47,7 @@ The design adds a second delivery path beside the collector without changing the
 
 Requirements that significantly influence architecture decisions.
 
-**ADRs**: [ADR/0001-declared-capture-connector-delivery.md](./ADR/0001-declared-capture-connector-delivery.md)
+**ADRs**: [ADR/0001-declared-capture-connector-delivery.md](./ADR/0001-declared-capture-connector-delivery.md), [ADR/0007-action-dispatch-and-chaining.md](../../../architecture/ADR/0007-action-dispatch-and-chaining.md) (root)
 
 #### Functional Drivers
 
@@ -69,7 +69,7 @@ Requirements that significantly influence architecture decisions.
 | `cpt-frontx-telemetry-fr-capture-opt-out` | The walk tests for presence of the opt-out attribute on every ancestor and abandons the event on the first one found, without reading the attribute's value. |
 | `cpt-frontx-telemetry-fr-redaction` | The walk consults element-sensitivity and value-safety predicates before recording anything: a sensitive element abandons the whole event, while a value-safety rejection suppresses only the offending field and lets the rest of the event proceed. |
 | `cpt-frontx-telemetry-fr-independent-publication` | The package declares its own version, a single entry point built to both module formats, and a published-file allowlist that admits the distribution, readme, license and notice while excluding the demo. The microfrontend reporter adds a second entry point, also built to both module formats. The main entry is also built twice: a `development` export condition resolves to a build with the dev inspector and the development notices, and the default condition resolves to a build without them. |
-| `cpt-frontx-telemetry-fr-connectors` | `cpt-frontx-telemetry-component-connector-dispatch` holds the connectors supplied at client construction and calls each of them for every record the consent gate passes, synchronously. Every record carries the time it was produced, so a backend can order records whatever order they arrive in. A shell record's trigger time is set when the record is made. A microfrontend record carries the time the reporter assigned, as the reported time beside the trigger time set on receipt. As the design's own choice, and not as a requirement, dispatch hands records over in the order they reach the shell's client, and held records in the order they were produced. A microfrontend's records stay in their own order within and across its payloads. What happens after the call returns is the connector's business, which is what makes delivery best effort. Verified by a unit test that every record a test connector receives, from the shell and from a microfrontend, carries its production time. |
+| `cpt-frontx-telemetry-fr-connectors` | `cpt-frontx-telemetry-component-connector-dispatch` holds the connectors supplied at client construction and calls each of them for every record the consent gate passes, synchronously. Every record carries the time it was produced, so a backend can order records whatever order they arrive in. A shell record's trigger time is set when the record is made. A microfrontend record carries the time the reporter assigned, as the reported time beside the trigger time set on receipt. As the design's own choice, and not as a requirement, dispatch hands records over in the order they reach the shell's client, and held records in the order they arrived at the consent gate. A microfrontend's records stay in their own order within and across its payloads. What happens after the call returns is the connector's business, which is what makes delivery best effort. Verified by a unit test that every record a test connector receives, from the shell and from a microfrontend, carries its production time. |
 | `cpt-frontx-telemetry-fr-connector-mapping` | The connector contract, `cpt-frontx-telemetry-interface-connector`, is a set of optional handlers: one for a record, a measurement, an identity change (set or cleared), a consent change, a flush request and a shutdown request. Nothing calls the measurement handler until performance measurement, a p2 requirement, is designed. The package hands over its own typed records and never shapes them for a backend, so mapping, batching and transport all live in the connector, as `cpt-frontx-telemetry-constraint-no-backend-knowledge` requires. |
 | `cpt-frontx-telemetry-fr-telemetry-states` | `cpt-frontx-telemetry-component-client` fixes the state at construction. The collector counts as a configured connector unless it is switched off. A new, additive configuration option switches it on or off. By default it is on only when the application supplies no connector, so shipped clients, which supply none, keep it on. When the application supplies connectors, the collector is off unless the application turns it on, and when the collector and application connectors are both active, a development notice says so. With the collector off, a record is not queued, drained or posted, whether or not connectors exist. The state comes from three exclusive cases. With no application connector and the collector off, the client is in the state without a connector. With the collector as the only connector and the delivery flag off, the client is outside the three states, in the shipped delivery-suppression mode. In every other case it is in the state with a connector. No telemetry means the shell creates no client, which is template wiring. In the state without a connector, a production build's start registers no plugins, installs no listeners and writes nothing to storage, so nothing is captured or stored, and recording calls return at once. The client exposes one value for microfrontends, accepts reports, by one rule: true in the state with a connector, in the delivery-suppression mode, and in development builds, and false otherwise. The shell sets the accepts-reports signal from that value, and a shell with no client sets it to false. The collector counts as a configured connector for these three states and for nothing else. The shipped delivery flag stays outside them. In the delivery-suppression mode the client behaves as shipped, so plugins register, records are enriched and the queue drains, but nothing is posted, and the development no-connector notice is not shown. Accepts reports is true in that mode too, because collection continues. With connectors the application supplies, the flag silences only the collector, and the client is in the state with a connector. The mode is verified by a unit test with the collector as the only connector and the flag off, asserting that records are enriched and drained, nothing is posted, accepts reports is true and no notice is shown. |
 | `cpt-frontx-telemetry-fr-dev-visibility` | `cpt-frontx-telemetry-component-dev-inspector` shows each enriched record in the browser console, one grouped entry per record, keeps a bounded in-memory list that tests read through the record-list method, and in the state without a connector shows a notice that none is configured. The main entry is built twice. A `development` export condition resolves to a build with the dev inspector and the development notices, and the default condition resolves to a build without them. Bundlers that resolve the `development` condition in development get the first build: Vite does, so Vitest test runs count as development, and webpack 5 does too. Node and other resolvers get the production build. In the production build the record-list method still exists and returns an empty list, so the typed surface is the same in both builds. Verification: a production bundle of a sample consumer contains no inspector code, and a development build of that consumer shows the no-connector notice. |
@@ -86,7 +86,7 @@ Requirements that significantly influence architecture decisions.
 | `cpt-frontx-telemetry-fr-mfe-report-scope` | The reporter offers flow, dialog, action and error recording and the microfrontend's declared events, and has no identify, reset or consent operation. The receiver drops any record outside that scope, so a hand-built payload cannot produce one either. |
 | `cpt-frontx-telemetry-fr-mfe-declared-attribution` | The receiver stamps the payload's namespace on every record it accepts, as declared attribution marked as not verified. |
 | `cpt-frontx-telemetry-fr-mfe-no-loss-on-removal` | The reporter hands over what it holds synchronously when the template wiring calls its flush inside the microfrontend's unmount, before its dispose, when the page becomes hidden, and on pagehide. The runtime spike showed that a hand-over made synchronously inside unmount arrives, while one scheduled on a timer during unmount is dropped. A payload the shell handles while the page is hidden is followed by another connector flush and by the collector's forced drain, so records handed over after the shell's own page-hide flush and drain still get one and don't wait for the debounce. The page-close hand-over is best effort. Unit tests verify that the reporter hands over when the page becomes hidden, and that a payload handled while the page is hidden is followed by a flush request to every connector and a forced collector drain. Unit tests cannot show browser timing, so the package's browser end-to-end test measures the page-close hand-over. |
-| `cpt-frontx-telemetry-fr-consent-gate` | `cpt-frontx-telemetry-component-consent-gate` sits between enrichment and connector dispatch. It keeps the one consent state the application sets, unknown, granted or denied, which applies to every record kind alike, error events included. It works from the effective state: when the application configures that an unset state counts as granted, an unknown state is effectively granted, so the gate has no unknown state and holds nothing. It passes a record to dispatch at once while consent is effectively granted. While consent is effectively unknown, it holds records in one bounded first-in-first-out hold of at most 1000 records, dropping the oldest first. On a grant it passes the held records to dispatch in the order they were produced; on a denial it drops them. The application can switch the hold off, so nothing produced before an answer is kept. The gate passes every change of the effective state to connectors at once. At start, it passes every connector the effective consent state once, so connectors learn it even when it never changes. Neither the reporter nor the receiver has a path to it. Verified by a unit test that, with that configuration and no consent set, a test connector receives records and the identity at once and nothing is held. |
+| `cpt-frontx-telemetry-fr-consent-gate` | `cpt-frontx-telemetry-component-consent-gate` sits between enrichment and connector dispatch. It keeps the one consent state the application sets, unknown, granted or denied, which applies to every record kind alike, error events included. It works from the effective state: when the application configures that an unset state counts as granted, an unknown state is effectively granted, so the gate has no unknown state and holds nothing. It passes a record to dispatch at once while consent is effectively granted. While consent is effectively unknown, it holds records within two separate limits, each first in, first out by arrival at the gate: the shell limit, at most 1000 of the shell's own records, and the microfrontend limit, at most 500 records the receiver marked as microfrontend records. A full limit drops its own oldest record, so the shell's own records and microfrontend records never displace each other. On a grant it passes the records held in both limits to dispatch together, in arrival order; on a denial it empties both. The application can switch the hold off, so nothing produced before an answer is kept. The gate passes every change of the effective state to connectors at once. At start, it passes every connector the effective consent state once, so connectors learn it even when it never changes. Neither the reporter nor the receiver can change consent or identity. Verified by a unit test that, with that configuration and no consent set, a test connector receives records and the identity at once and nothing is held. |
 | `cpt-frontx-telemetry-fr-identity-consent` | The consent gate follows the effective consent state: it holds an identity the application supplies while consent is unknown, passes it to connectors as an identity change on grant, and drops it on denial. With an unset state configured to count as granted, it passes the identity at once. The client's identity reset goes through the gate under the same rule: the gate passes a cleared identity change to connectors, and while consent is unknown it replaces any held identity with a held cleared identity, which a grant passes after the consent change and a denial drops. After a denial and then a new grant, the gate keeps removing the user fields from the records it passes to connectors until the application supplies an identity again and the gate has passed it, because the shipped user-info path may still stamp the earlier identifier. This applies to connectors the application supplies; the collector path is unchanged. |
 
 #### NFR Allocation
@@ -98,7 +98,7 @@ Requirements that significantly influence architecture decisions.
 | `cpt-frontx-telemetry-nfr-hook-compatibility` | Element-hook contract evolves additively only | `cpt-frontx-telemetry-component-autocapture` | The contract is keyed by a registry symbol whose string is part of the contract, so a semantic change takes a new key rather than a new meaning; permitted attribution fields are allowlisted and reserved-prefix keys are stripped, so the honoured surface is explicit | Inspection at review. No test can observe a future version reinterpreting a current field, which is why this is a review obligation rather than a gate. |
 | `cpt-frontx-telemetry-nfr-server-import-safety` | No throw without `window` | `cpt-frontx-telemetry-component-client` | Start, plugin registration and teardown each return early when `window` is undefined, before any manager is touched | Unit tests exercise the lifecycle in the absence of `window` |
 | `cpt-frontx-telemetry-nfr-connector-isolation` | A failing, stalled or blocked connector affects neither the application nor other connectors | `cpt-frontx-telemetry-component-connector-dispatch` | Each handler call is isolated: a thrown error is caught, and a returned promise gets a rejection handler and is never awaited. Dispatch moves on to the next connector whatever the previous one did, so a stalled request holds nothing up. Every connector receives the same frozen deep copy of a record, so no connector can change what another connector or the collector receives. A record made while dispatch is synchronously running a connector handler is dropped, with a development notice, so a handler cannot start a loop through record, gate and dispatch | Unit tests with a connector that throws on every call and one that rejects on every call, asserting zero application errors and every record reaching the other connectors. The isolation test also has one connector try to change a record and asserts that the next connector receives it unchanged |
-| `cpt-frontx-telemetry-nfr-non-blocking-emission` | Recording never throws, returns nothing to wait on, and holds a bounded number of records | `cpt-frontx-telemetry-component-client`, `cpt-frontx-telemetry-component-events-manager`, `cpt-frontx-telemetry-component-consent-gate`, `cpt-frontx-telemetry-component-mfe-reporter` | Every recording surface returns nothing awaitable, under `cpt-frontx-telemetry-principle-recording-never-fails-caller`. On every recording surface this design adds (the typed record, the flow tracker, the interaction recorders, error capture and the microfrontend receiver), a plugin or hook that throws during enrichment does not stop the record: the events manager still queues it for the collector, where the collector is on, and passes it to the consent gate. The failure is reported once per hook, as a development notice in development builds, and is silent in production. In the receiver, one failing entry does not stop the rest of the payload. The consent hold keeps at most 1000 records, oldest dropped first; a record measures about 1.0 to 1.1 KB serialized, so the hold is about 1.1 MB. The reporter keeps at most 100 records. Records handed to connectors are no longer held by the package; a connector's own buffering is the application's. Two shipped behaviours are exceptions until they are retired under the decision record: the shipped recording call rethrows an error thrown by a plugin's event hook, and the shipped collector queue has no bound (with the collector switched off, nothing enters that queue). This design changes neither. Everything this design adds is held to the bound and to never throwing | Unit tests asserting that recording never throws with failing connectors, and that the hold and the reporter buffer stop at their limits and drop the oldest record first. A unit test with a plugin that throws asserts that a typed record still reaches the collector queue and a test connector, and that nothing reaches the caller |
+| `cpt-frontx-telemetry-nfr-non-blocking-emission` | Recording never throws, returns nothing to wait on, and holds a bounded number of records | `cpt-frontx-telemetry-component-client`, `cpt-frontx-telemetry-component-events-manager`, `cpt-frontx-telemetry-component-consent-gate`, `cpt-frontx-telemetry-component-mfe-reporter` | Every recording surface returns nothing awaitable, under `cpt-frontx-telemetry-principle-recording-never-fails-caller`. On every recording surface this design adds (the typed record, the flow tracker, the interaction recorders, error capture and the microfrontend receiver), a plugin or hook that throws during enrichment does not stop the record: the events manager still queues it for the collector, where the collector is on, and passes it to the consent gate. The failure is reported once per hook, as a development notice in development builds, and is silent in production. In the receiver, one failing entry does not stop the rest of the payload. The consent hold keeps at most 1000 of the shell's own records in the shell limit and, separately, at most 500 microfrontend records in the microfrontend limit; each limit drops its own oldest record by arrival. A typical record measures about 1.0 to 1.1 KB serialized, so the two limits typically hold about 1.65 MB together. A microfrontend record may carry up to 2 KB of declared data, so in the worst case the microfrontend limit reaches about 1.5 MB and the hold about 2.65 MB. The reporter keeps at most 100 records. The package holds no record after handing it to connectors; a connector's own buffering is the application's. Two shipped behaviours are exceptions until they are retired under the decision record: the shipped recording call rethrows an error thrown by a plugin's event hook, and the shipped collector queue has no bound (with the collector switched off, nothing enters that queue). This design changes neither. Everything this design adds is held to the bound and to never throwing | Unit tests asserting that recording never throws with failing connectors, and that the reporter buffer stops at its limit and drops the oldest record first. Unit tests on the consent hold assert that each limit drops its own oldest record by arrival; that a microfrontend flood leaves every held shell record in place; that shell volume leaves every held microfrontend record in place; that a record the shell's own listeners make from a microfrontend's activity, for example through autocapture, counts against the shell limit; that a grant releases the shell's own records and microfrontend records together in arrival order, whatever the microfrontend records' reported times; that a denial and a destroy each empty both limits; that with holding switched off neither the shell's own records nor microfrontend records are kept; that every record accepted from a payload reaches the gate marked, whatever the payload carries; and that a microfrontend record dropped because the microfrontend limit is full raises the gate's development notice at most once for each period in which consent is unknown. A unit test with a plugin that throws asserts that a typed record still reaches the collector queue and a test connector, and that nothing reaches the caller |
 | `cpt-frontx-telemetry-nfr-unused-cost` | A shell without telemetry carries no capture code; the reporter is small and silent there | `cpt-frontx-telemetry-interface-reporter-entry`, `cpt-frontx-telemetry-component-mfe-reporter`, template wiring | A shell without telemetry creates no client and does not import the main entry, so its bundle has none of this code. The reporter's entry point imports nothing from the client. Its budget targets 2 kB minified and gzipped; the limit the size check enforces is set from the first measured build, as this requirement asks. Under `cpt-frontx-telemetry-constraint-silent-without-telemetry`, the reporter sends and prints nothing unless the shell's accepts-reports value is true | A size check in the package build fails when the reporter entry exceeds its budget; unit tests assert zero send calls and zero console output when the accepts-reports value is false |
 
 ### 1.3 Architecture Layers
@@ -133,7 +133,7 @@ graph TD
     Connectors --> Backend[Analytics backend]
     MfeCode[Microfrontend code] --> Reporter[Microfrontend reporter]
     Reporter -->|payload over the template's transport| Receiver[Microfrontend receiver]
-    Receiver -->|record| Events
+    Receiver -->|record with its microfrontend mark| Client
 ```
 
 | Layer | Responsibility | Technology |
@@ -204,7 +204,7 @@ This matters because consent and identity belong to the user's visit to the whol
 
 - [ ] `p1` - **ID**: `cpt-frontx-telemetry-principle-recording-never-fails-caller`
 
-Recording never throws into, blocks or grows without bound for the code that calls it. Every recording surface returns nothing the caller can wait on. Every call into a connector is isolated, so its failure stays inside the package. Every buffer this design adds has a fixed limit and drops its oldest record first when full. On every recording surface this design adds, a plugin or hook that throws during enrichment does not stop the record, and the failure is reported once per hook as a development notice in development builds and is silent in production; in the receiver, one failing entry does not stop the rest of the payload. Two shipped behaviours are exceptions until they are retired under the decision record: the shipped recording call rethrows an error thrown by a plugin's event hook, and the shipped collector queue has no bound. Everything this design adds is held to the bound and to never throwing. The shipped autocapture rethrow of a failing element hook's error does not break this principle: it happens in a document listener after the record is emitted, not in a recording call, and where error capture listens, it records it as an error event.
+Recording never throws into, blocks or grows without bound for the code that calls it. Every recording surface returns nothing the caller can wait on. Every call into a connector is isolated, so its failure stays inside the package. Every buffer this design adds has a fixed limit and drops its oldest record first when full; the consent hold has two limits, the shell limit for the shell's own records and the microfrontend limit for microfrontend records, and neither displaces the other's records. On every recording surface this design adds, a plugin or hook that throws during enrichment does not stop the record, and the failure is reported once per hook as a development notice in development builds and is silent in production; in the receiver, one failing entry does not stop the rest of the payload. Two shipped behaviours are exceptions until they are retired under the decision record: the shipped recording call rethrows an error thrown by a plugin's event hook, and the shipped collector queue has no bound. Everything this design adds is held to the bound and to never throwing. The shipped autocapture rethrow of a failing element hook's error does not break this principle: it happens in a document listener after the record is emitted, not in a recording call, and where error capture listens, it records it as an error event.
 
 Recording sits on clicks, submits and navigation. A telemetry failure that changed what the application does there would turn an observability tool into a source of product defects, and a blocked analytics host is common in end users' browsers.
 
@@ -292,6 +292,7 @@ The impact on the design is that the reporter holds what it records, within its 
 - Consent state → Record: the consent state decides whether a connector receives a record, whether it waits in the hold, or whether it is dropped.
 - Flow declaration → Attempt: each start of a declared flow opens a new attempt; every flow record carries the attempt identity.
 - Report payload → Record: the receiver turns each accepted payload entry into a record of the shell's client, which assigns its identifier and trigger time and enriches it; the production time travels as a separate reported time.
+- Microfrontend mark → Record: the receiver marks every record it accepts as a microfrontend record, and nothing in a payload can remove, change or avoid the mark, so every record that arrives through the receiver reaches the consent gate marked. The mark is not a record field. It travels beside the record from the receiver through the client and the events manager to the consent gate, which uses it to choose between the shell limit and the microfrontend limit in the hold. Plugins, the collector and connectors never see it or change it.
 
 ### 3.2 Component Model
 
@@ -313,15 +314,17 @@ graph LR
     Client --> ErrCap[Error capture]
     Client --> Receiver[Microfrontend receiver]
     Client -.->|development builds| Inspector[Dev inspector]
-    Events -->|enriched record| Gate
+    Events -->|enriched record, with any microfrontend mark| Gate
     Events -.->|every record| Inspector
     Gate -->|granted records, identity, consent| Dispatch
+    Gate -.->|dev notice| Inspector
     Client --> Flow[Flow tracker]
     Client --> Interact[Interaction recorders]
     Flow -->|record| Events
     Interact -->|record| Events
     ErrCap -->|record| Events
-    Receiver -->|record, forced drain when hidden| Events
+    Receiver -->|record with its microfrontend mark| Client
+    Receiver -->|forced drain when hidden| Events
     Receiver -->|flush when hidden| Dispatch
     Receiver -.->|dev notices| Inspector
     Reporter[Microfrontend reporter] -->|payload, through template wiring| Receiver
@@ -350,6 +353,7 @@ Gives the application one object to hold and one lifecycle to manage, and confin
 - Fixes the telemetry state at construction from the connectors supplied and the collector option, leaves the shipped delivery flag outside that state, and exposes the accepts-reports value derived from it so the template can set the signal microfrontends read. The collector is on by default only when no application connector is supplied.
 - Is created with a namespace for the shell's own declared events; the shell's catalog type requires every declared name to start with it.
 - Builds the consent gate, connector dispatch, error capture and the microfrontend receiver, and in development builds the dev inspector.
+- Passes the receiver's records to the events manager with the microfrontend mark beside each one, on an internal path that no public client method offers, so nothing outside the receiver can set or clear the mark.
 - Creates flow trackers and interaction recorders on the application's call, with itself as their sink.
 - Takes consent changes and the application-supplied identity and passes them to the consent gate, alongside the shipped user-info path.
 - Offers an identity reset. It clears the identifier the shipped user-info path stamps, and passes a cleared identity change to the consent gate, which passes it on to connectors or, while consent is unknown, holds it in place of any held identity until a grant passes it or a denial drops it.
@@ -363,7 +367,7 @@ Gives the application one object to hold and one lifecycle to manage, and confin
 
 ##### Related components (by ID)
 
-- `cpt-frontx-telemetry-component-events-manager` — delegates event logging to it, and calls its teardown after the destroy hooks, last of the shipped teardown steps
+- `cpt-frontx-telemetry-component-events-manager` — delegates event logging to it, passes it the receiver's records with the microfrontend mark beside each one, and calls its teardown after the destroy hooks, last of the shipped teardown steps
 - `cpt-frontx-telemetry-component-session-manager` — starts and refreshes it, and detaches it first on teardown
 - `cpt-frontx-telemetry-component-user-info-manager` — delegates user identification to it
 - `cpt-frontx-telemetry-component-plugins-manager` — delegates registration to it and triggers its setup pass during start
@@ -371,7 +375,7 @@ Gives the application one object to hold and one lifecycle to manage, and confin
 - `cpt-frontx-telemetry-component-consent-gate` — builds it, passes consent and identity changes to it, and has it drop what it holds on destroy
 - `cpt-frontx-telemetry-component-connector-dispatch` — builds it with the supplied connectors and triggers its destroy-time flush and shutdown
 - `cpt-frontx-telemetry-component-error-capture` — builds it, has it install its listeners at start when an application connector is supplied, and has it remove them on destroy
-- `cpt-frontx-telemetry-component-mfe-receiver` — builds it and exposes it for the template's handler
+- `cpt-frontx-telemetry-component-mfe-receiver` — builds it, exposes it for the template's handler, and takes its records with the microfrontend mark beside each one on the internal path
 - `cpt-frontx-telemetry-component-flow-tracker` — creates trackers that record through it
 - `cpt-frontx-telemetry-component-interaction-recorders` — creates recorders that record through it
 - `cpt-frontx-telemetry-component-dev-inspector` — builds it in development builds only
@@ -395,6 +399,7 @@ Holds everything about how a record becomes a request — identity, enrichment d
 - Issues the request with `keepalive`, and consults the delivery flag only after the queue has been drained.
 - In a production build in the state without a connector, returns before building a record, so nothing is enriched or queued.
 - After enrichment, hands each record to the consent gate as well as to its own queue, and in development builds to the dev inspector. The queue path is unchanged.
+- Carries the microfrontend mark the receiver sets on a record it records through the client. The mark stays beside the record, outside its fields, and reaches the consent gate with the enriched record. The `event` hook, the collector queue and connectors never see it, so no plugin can set or change it.
 - With the collector switched off, queues, drains and posts nothing, whether or not connectors exist; records still reach the consent gate and, in development builds, the dev inspector. With the shipped delivery flag off, still queues and drains and posts nothing. With the collector as the only connector, that is the shipped delivery-suppression mode, outside the three telemetry states; with application connectors, the flag silences only the collector.
 - Carries `cpt-frontx-telemetry-nfr-non-blocking-emission` and `cpt-frontx-telemetry-principle-recording-never-fails-caller` for every recording surface this design adds: the typed record, the flow tracker, the interaction recorders, error capture and the microfrontend receiver. On those surfaces, a plugin or hook that throws during enrichment does not stop the record, which is still queued for the collector, where the collector is on, and passed to the consent gate. The failure is reported once per hook, as a development notice in development builds, and is silent in production. The shipped `logEvent` keeps its shipped behaviour and still rethrows.
 - Drops a record made while connector dispatch is synchronously running a connector handler, before enriching it, with a development notice.
@@ -411,12 +416,12 @@ Holds everything about how a record becomes a request — identity, enrichment d
 - `cpt-frontx-telemetry-component-client` — constructed and torn down by it
 - `cpt-frontx-telemetry-component-builtin-plugins` — invokes their `event` hooks, and receives the events they log through it
 - `cpt-frontx-telemetry-component-autocapture` — invokes its `event` hook and receives its captured events
-- `cpt-frontx-telemetry-component-consent-gate` — hands it every enriched record
+- `cpt-frontx-telemetry-component-consent-gate` — hands it every enriched record, with the microfrontend mark for a microfrontend record
 - `cpt-frontx-telemetry-component-dev-inspector` — hands it every enriched record and its development notices in development builds
 - `cpt-frontx-telemetry-component-connector-dispatch` — drops a record made while it is running a connector handler
 - `cpt-frontx-telemetry-component-flow-tracker`, `cpt-frontx-telemetry-component-interaction-recorders` — receives their records through the client in the shell
 - `cpt-frontx-telemetry-component-error-capture` — receives its error events
-- `cpt-frontx-telemetry-component-mfe-receiver` — receives its records, and a forced-drain request after a payload handled while the page is hidden
+- `cpt-frontx-telemetry-component-mfe-receiver` — receives its records, each with the microfrontend mark beside it, and a forced-drain request after a payload handled while the page is hidden
 
 #### Session Manager
 
@@ -600,28 +605,30 @@ Applies the end user's consent choice at one point, between enrichment and every
 
 - Keeps one consent state as the application sets it, unknown, granted or denied, the same for every record kind, error events included, and works from the effective state. When the application configures that an unset state counts as granted, an unknown state is effectively granted, whether it was never set or was set to unknown, so nothing is held. Every rule below reads the effective state.
 - Passes a record to connector dispatch at once while consent is granted.
-- Holds records while consent is unknown in one first-in-first-out hold of at most 1000 records, dropping the oldest first. The application can switch holding off, so nothing produced before an answer is kept; records produced while consent is unknown are then dropped.
-- On grant, passes the held records to dispatch in the order they were produced; on denial, drops them.
+- Holds records while consent is unknown within two separate limits, each first in, first out by arrival at the gate. The shell limit holds up to 1000 of the shell's own records; when it is full, a new shell record drops the oldest held shell record. The microfrontend limit holds up to 500 records that arrive with the receiver's microfrontend mark; when it is full, a new microfrontend record drops the oldest held microfrontend record. Neither limit ever displaces the other's records: a microfrontend flood costs only microfrontend records, and shell volume never costs microfrontend records. Records the shell's own listeners make from a microfrontend's activity, through autocapture, navigation or error capture, carry no mark; they are the shell's own records and count against the shell limit. A microfrontend record's reported time never orders, drops or releases anything. A microfrontend record dropped because the microfrontend limit is full raises the gate's development notice at most once for each period in which consent is unknown. The application can switch holding off, so nothing produced before an answer is kept; records produced while consent is unknown are then dropped. The switch applies to both limits.
+- On grant, passes the records held in both limits to dispatch together, in the order they arrived at the gate; on denial, empties both limits.
 - Passes every change of the effective state to connectors at once. At client start, passes every connector the effective state once, so a connector learns it even when it never changes.
 - Holds an application-supplied identity while consent is unknown, passes it as an identity change on grant, and drops it on denial.
 - Handles the client's identity reset by the same rule: passes a cleared identity change to connectors, and while consent is unknown holds a cleared identity in place of any held identity, passed on grant and dropped on denial.
 - After a denial and then a new grant, keeps removing the user fields from the records it passes to dispatch until the application supplies an identity again and the gate has passed it.
 - Passes each record to dispatch as one deep copy: it copies the record once, removes the user fields where the rule above requires, and freezes it. Every connector receives that same frozen copy, so no connector can change what another connector or the collector receives, and the record the collector queue holds is untouched.
-- On destroy, after dispatch's flush and shutdown, drops any held records and any held identity.
+- On destroy, after dispatch's flush and shutdown, empties both limits and drops any held identity.
 
 ##### Responsibility boundaries — Consent Gate
 
 - Does NOT decide, ask for or remember consent; the application does and tells the client.
 - Does NOT gate the collector path, whose consent stays on client start; `cpt-frontx-telemetry-fr-consent-gate` limits the gate to connectors the application supplies.
-- Does NOT accept consent or identity from a microfrontend; neither the reporter nor the receiver has a path to it.
+- Does NOT accept consent or identity from a microfrontend; neither the reporter nor the receiver can change consent or identity.
 - Does NOT hold a record after passing it to dispatch.
 
 ##### Related components (by ID) — Consent Gate
 
-- `cpt-frontx-telemetry-component-events-manager` — receives every enriched record from it
+- `cpt-frontx-telemetry-component-events-manager` — receives every enriched record from it, with the microfrontend mark for a microfrontend record
 - `cpt-frontx-telemetry-component-connector-dispatch` — passes granted records, identity changes and consent changes to it
 - `cpt-frontx-telemetry-component-client` — built by it, receives consent changes and the application's identity through it, and drops what it holds on its destroy
 - `cpt-frontx-telemetry-component-error-capture` — its error events pass the gate like every other record
+- `cpt-frontx-telemetry-component-mfe-receiver` — marks the microfrontend records, which the gate holds within the microfrontend limit
+- `cpt-frontx-telemetry-component-dev-inspector` — shows the gate's development notice for a microfrontend record dropped because the microfrontend limit is full, at most once for each period in which consent is unknown
 
 #### Dev Inspector
 
@@ -637,7 +644,7 @@ Makes instrumentation observable while it is being written and testable while it
 - Shows each enriched record in the browser console, one grouped entry per record, in every mode, including the shipped delivery-suppression mode, and whatever the consent state, including a microfrontend's records, which a development build's client accepts in every mode.
 - Keeps a bounded in-memory list of the records produced, at most 1000, dropping the oldest first, which tests read through the record-list method.
 - In the state without a connector, shows a notice that no connector is configured. When the collector and application connectors are both active, shows a notice that says so.
-- Shows the development notices the events manager and the receiver raise: a hook that threw during enrichment, once per hook; a record made inside a connector handler; a refused namespace claim; and a declared entry over its size cap.
+- Shows the development notices the events manager, the receiver and the consent gate raise: a hook that threw during enrichment, once per hook; a record made inside a connector handler; a refused namespace claim; a declared entry over its size cap; and a microfrontend record dropped because the microfrontend limit is full, at most once for each period in which consent is unknown.
 
 ##### Responsibility boundaries — Dev Inspector
 
@@ -650,6 +657,7 @@ Makes instrumentation observable while it is being written and testable while it
 - `cpt-frontx-telemetry-component-events-manager` — receives every enriched record and its development notices from it
 - `cpt-frontx-telemetry-component-client` — built by it in development builds only
 - `cpt-frontx-telemetry-component-mfe-receiver` — shows its notices
+- `cpt-frontx-telemetry-component-consent-gate` — shows its development notice for a microfrontend record dropped because the microfrontend limit is full, at most once for each period in which consent is unknown
 
 #### Flow Tracker
 
@@ -778,7 +786,7 @@ Lets a microfrontend report what happens inside it to the shell's telemetry, wit
 
 ##### Why this component exists — Microfrontend Receiver
 
-Gives microfrontend records one way into the shell's client, where every check runs and every policy, enrichment, consent, the collector and connectors, applies exactly as it does to the shell's own records.
+Gives microfrontend records one way into the shell's client, where every check runs and every policy, enrichment, consent, the collector and connectors, applies as it does to the shell's own records, with one exception: while consent is unknown, the consent gate holds microfrontend records within the microfrontend limit, apart from the shell's own records in the shell limit.
 
 ##### Responsibility scope — Microfrontend Receiver
 
@@ -791,24 +799,26 @@ Gives microfrontend records one way into the shell's client, where every check r
 - Refuses a payload whose namespace equals the shell's.
 - Keeps one entry identity per namespace and refuses a payload from a different entry that claims a namespace already taken, with a development notice. A remount with the same entry identity is accepted.
 - Stamps the namespace on each accepted record as declared attribution, marked as not verified.
+- Marks every accepted record as a microfrontend record, so the consent gate holds it within the microfrontend limit and never lets it displace the shell's own held records. Nothing in a payload can remove, change or avoid the mark, so every record that arrives through the receiver reaches the consent gate marked, and a microfrontend cannot make its records pass as the shell's. The mark is not a record field: it travels beside the record through the client and the events manager to the consent gate, and plugins, the collector and connectors never see it or change it.
 - Records each accepted record through the client. The shell assigns the record identifier and the trigger time on receipt, as for any record, under `cpt-frontx-telemetry-principle-sdk-owned-identity`. The production time the reporter assigned travels beside them as a separate reported time, never in their place, marked as declared by the microfrontend, like the namespace. One entry that fails its checks or its enrichment does not stop the rest of the payload.
 - After recording a payload's accepted records while the page is hidden, asks connector dispatch for another flush and the events manager for the collector's forced drain, so microfrontend records that reach the collector queue after its page-hide drain don't wait for the debounce. A reporter's page-hide hand-over usually arrives after the shell's own page-hide flush, because the shell registers its listeners first. This page-close hand-over is best effort; the package's browser end-to-end test measures it, because unit tests cannot show browser timing.
 - After the client is destroyed, drops every payload silently.
 
 ##### Responsibility boundaries — Microfrontend Receiver
 
-- Does NOT verify which microfrontend sent a payload; verified attribution needs the runtime to tell the shell who is sending.
+- Does NOT verify which microfrontend sent a payload. The receiver gets a payload from the template's handler and nothing about who sent it, and microfrontends share one realm, so the namespace the payload states is the only attribution, presented as declared. When the transport is the runtime's actions, `cpt-frontx-adr-action-dispatch-and-chaining` states that a handler receives only the action type and payload, with "no authenticated sender identity".
 - Does NOT change consent or identity.
 - Does NOT deliver records; the client's ordinary path does.
-- Does NOT limit how often a microfrontend sends in phase 1. This is a trust boundary: payload size is capped, but a flooding microfrontend can push the shell's oldest held records out of the consent hold. Verified attribution (p2) is what lets the shell act per sender.
+- Does NOT limit how often a microfrontend sends. This is a trust boundary: payload size is capped, but a flooding microfrontend can push other microfrontend records out of the microfrontend limit in the consent hold and grow the collector queue. Records that arrive through the receiver cannot push the shell's own records out of the consent hold, because the gate holds them within the microfrontend limit. Records the shell's own listeners make from a microfrontend's activity, through autocapture, navigation or error capture, are the shell's own records and count against the shell limit.
 - Does NOT import the microfrontend runtime; the template's handler calls it.
 
 ##### Related components (by ID) — Microfrontend Receiver
 
 - `cpt-frontx-telemetry-component-mfe-reporter` — receives its payloads
-- `cpt-frontx-telemetry-component-events-manager` — records accepted records through it, and asks it for a forced drain after a payload handled while the page is hidden
+- `cpt-frontx-telemetry-component-events-manager` — records accepted records through it, each with the microfrontend mark beside it, and asks it for a forced drain after a payload handled while the page is hidden
 - `cpt-frontx-telemetry-component-connector-dispatch` — asks it for another flush after a payload handled while the page is hidden
 - `cpt-frontx-telemetry-component-dev-inspector` — has its development notices shown by it
+- `cpt-frontx-telemetry-component-consent-gate` — marks each accepted record for it as a microfrontend record, with the mark carried beside the record through the client and the events manager
 - `cpt-frontx-telemetry-component-client` — built by it and exposed on it
 
 ### 3.3 API Contracts
@@ -1047,7 +1057,7 @@ sequenceDiagram
     Ev->>Ev: build and enrich record
     Ev->>Ev: queue for the collector, unchanged
     Ev->>Gate: enriched record
-    Gate->>Gate: consent unknown, so hold it (at most 1000, oldest dropped)
+    Gate->>Gate: consent unknown, so hold this shell record within the shell limit (at most 1000, oldest by arrival dropped)
     App->>Gate: identify the user
     Gate->>Gate: consent unknown, so hold the identity
     App->>Gate: end user grants consent
@@ -1055,7 +1065,7 @@ sequenceDiagram
     Disp->>Con: consent change, isolated
     Gate->>Disp: identity change
     Disp->>Con: identity change, isolated
-    Gate->>Disp: held records, in production order, each as one frozen copy
+    Gate->>Disp: records held in both limits, in arrival order, each as one frozen copy
     loop each record, each connector
         Disp->>Con: the same frozen copy, isolated and not awaited
         Con--)Be: the connector's own batching and transport
@@ -1067,7 +1077,7 @@ sequenceDiagram
     Gate->>Gate: later records dropped
 ```
 
-**Description**: The path a record takes to a connector. Enrichment and the collector queue are exactly as before; the gate is a second consumer of the enriched record. At client start the gate passes every connector the effective consent state once. The sequence shows an application that has not configured an unset state to count as granted; with that configuration, consent is effectively granted from the start and nothing waits. While consent is unknown, records and the user's identity wait in memory. A grant passes the consent change, then the identity, then the held records in order; a denial passes the consent change and drops what was held. Every connector receives the same frozen copy of a record, and every call into a connector is isolated, so a blocked backend or a failing connector reaches neither the application nor the other connectors.
+**Description**: The path a record takes to a connector. Enrichment and the collector queue follow `cpt-frontx-telemetry-seq-record-delivery`; the gate is a second consumer of the enriched record. At client start the gate passes every connector the effective consent state once. The sequence shows an application that has not configured an unset state to count as granted; with that configuration, consent is effectively granted from the start and nothing waits. While consent is unknown, records and the user's identity wait in memory. A grant passes the consent change, then the identity, then the held records in the order they arrived at the gate; a denial passes the consent change and drops what was held. Every connector receives the same frozen copy of a record, and every call into a connector is isolated, so a blocked backend or a failing connector reaches neither the application nor the other connectors.
 
 #### Microfrontend Report Forwarding
 
@@ -1085,7 +1095,9 @@ sequenceDiagram
     participant Rt as Template transport
     participant H as Template handler
     participant Rcv as Microfrontend receiver
+    participant Cl as Shell client
     participant Ev as Shell client events manager
+    participant Gate as Consent gate
     Mfe->>Rep: record a flow event
     Rep->>Rep: stamp production time, buffer (at most 100)
     Rep->>State: does the shell accept reports
@@ -1107,10 +1119,16 @@ sequenceDiagram
         Rcv->>Rcv: rebuild package-defined entries from each kind's field allowlist
         Rcv->>Rcv: refuse declared events named in frontx, with a shipped name, outside the namespace, or over 2 KB
         Rcv->>Rcv: stamp namespace and reported time as declared, not verified
+        Rcv->>Rcv: mark each accepted record as a microfrontend record, outside its fields
         loop each accepted record
-            Rcv->>Ev: record, with its reported time as a separate field
+            Rcv->>Cl: record, with its reported time as a separate field and its mark beside it
+            Cl->>Ev: record and its mark, on the internal path no public method offers
+            Ev->>Ev: assign identifier and trigger time, enrich, then collector queue
+            Ev->>Gate: enriched record with its mark
+            opt consent is unknown
+                Gate->>Gate: hold it within the microfrontend limit (at most 500, oldest by arrival dropped)
+            end
         end
-        Ev->>Ev: assign identifier and trigger time, enrich, then collector queue and consent gate
         opt the page is hidden
             Rcv->>Rcv: ask connector dispatch for another flush
             Rcv->>Ev: request the collector's forced drain
@@ -1118,7 +1136,7 @@ sequenceDiagram
     end
 ```
 
-**Description**: How a record produced inside a microfrontend reaches the shell's connectors. Until the shell's accepts-reports value arrives, the reporter holds at most 100 records, dropping the oldest, and then sends or drops them by the answer. The reporter batches because, when the transport is the runtime's actions, each hand-over costs about the same whatever its size. It hands over synchronously inside unmount, because the runtime spike showed that a hand-over scheduled on a timer during unmount is dropped. It also hands over when the page becomes hidden, the last page event a browser reliably delivers, especially on mobile, and again on pagehide. The shell usually handles both events before its microfrontends do, because it registers its listeners first, so a payload that arrives while the page is hidden is followed by another connector flush and a forced collector drain. This hand-over at page close is best effort. When the microfrontend is removed, the template wiring calls the reporter's flush and then its dispose. Once inside the shell, a reported record is checked, attributed as declared, and then follows the same path as the shell's own records, so consent and connectors apply without a second implementation.
+**Description**: How a record produced inside a microfrontend reaches the shell's connectors. Until the shell's accepts-reports value arrives, the reporter holds at most 100 records, dropping the oldest, and then sends or drops them by the answer. The reporter batches because, when the transport is the runtime's actions, each hand-over costs about the same whatever its size. It hands over synchronously inside unmount, because the runtime spike showed that a hand-over scheduled on a timer during unmount is dropped. It also hands over when the page becomes hidden, the last page event a browser reliably delivers, especially on mobile, and again on pagehide. The shell usually handles both events before its microfrontends do, because it registers its listeners first, so a payload that arrives while the page is hidden is followed by another connector flush and a forced collector drain. This hand-over at page close is best effort. When the microfrontend is removed, the template wiring calls the reporter's flush and then its dispose. Once inside the shell, a reported record is checked, attributed as declared, marked as a microfrontend record, and then follows the same path as the shell's own records, so consent and connectors apply without a second implementation. The one exception is the consent hold: while consent is unknown, the gate holds the record within the microfrontend limit, apart from the shell's own records in the shell limit.
 
 #### Flow Attempt
 
@@ -1205,9 +1223,9 @@ graph LR
 
 Two constraints sit on that template work. First, the telemetry template must be able to register the transport for the payload on its own, adding nothing to the shell template's base domains. Second, the shell's base domains must carry the accepts-reports signal whether or not telemetry is present; the telemetry template sets it from the client's value, and in a shell without telemetry it is false. So the shell template carries that one signal even in a project without telemetry. The mechanism for the transport and the signal is decided by a runtime spike under the telemetry template work, before that wiring is built. The package side does not depend on the outcome, because the reporter takes a send function and an accepts-reports source.
 
-The bounds in this design come from measurement where one exists. One enriched record from the current client serializes to about 1.0 to 1.1 KB. Envelope version 1 carries full records; version 2 lifts common fields into the batch, so a record costs about 0.25 to 0.32 KB in the request, but a record is still held in full in memory. The 1000-record consent hold is therefore about 1.1 MB serialized. The 100-record payload limit comes from the runtime spike's cost probe: the cost per record falls from about 1.75 ms with one record per hand-over to about 0.02 ms with 100. The reporter's 2 kB budget is a target. The limit `cpt-frontx-telemetry-nfr-unused-cost` asks this design to fix is set from the first measured build of the reporter entry. These choices follow from the PRD, the decision record and the spike, so they need no decision record of their own.
+The bounds in this design come from measurement where one exists. One enriched record from the current client serializes to about 1.0 to 1.1 KB. Envelope version 1 carries full records; version 2 lifts common fields into the batch, so a record costs about 0.25 to 0.32 KB in the request, but a record is still held in full in memory. The consent hold's two limits, the shell limit of 1000 records and the microfrontend limit of 500 records, therefore typically come to about 1.65 MB serialized together. A microfrontend record may carry up to 2 KB of declared data, so in the worst case the microfrontend limit reaches about 1.5 MB and the hold about 2.65 MB. The microfrontend limit is half the shell limit because it is sized for flow, dialog and action events rather than autocapture volume. The 100-record payload limit comes from the runtime spike's cost probe: the cost per record falls from about 1.75 ms with one record per hand-over to about 0.02 ms with 100. The reporter's 2 kB budget is a target. The limit `cpt-frontx-telemetry-nfr-unused-cost` asks this design to fix is set from the first measured build of the reporter entry. These choices follow from the PRD, the decision record and the spike, so they need no decision record of their own.
 
-The p2 and p3 requirements, `cpt-frontx-telemetry-fr-event-inventory`, `cpt-frontx-telemetry-fr-list-tab-events`, `cpt-frontx-telemetry-fr-mfe-verified-attribution`, `cpt-frontx-telemetry-fr-performance-opt-in`, `cpt-frontx-telemetry-fr-page-performance`, `cpt-frontx-telemetry-fr-part-timing`, `cpt-frontx-telemetry-fr-raw-measurements` and `cpt-frontx-telemetry-fr-measurement-sampling`, are not designed here; they are designed when their phase starts. Verified attribution also waits on the microfrontend runtime telling the shell who is sending, which is proposed in that member's PRD.
+The p2 and p3 requirements, `cpt-frontx-telemetry-fr-event-inventory`, `cpt-frontx-telemetry-fr-list-tab-events`, `cpt-frontx-telemetry-fr-performance-opt-in`, `cpt-frontx-telemetry-fr-page-performance`, `cpt-frontx-telemetry-fr-part-timing`, `cpt-frontx-telemetry-fr-raw-measurements` and `cpt-frontx-telemetry-fr-measurement-sampling`, are not designed here; they are designed when their phase starts. `cpt-frontx-telemetry-fr-mfe-verified-attribution` is not designed here: it needs the runtime to tell the shell which microfrontend is sending, and the runtime gives no authenticated sender identity, so attribution stays declared.
 
 Several areas a server-side design covers do not apply to a client-side library. Server scaling does not apply, because the package runs inside each end user's browser and holds no shared service. Authentication does not apply, because the package sends nothing under its own identity; a connector authenticates to its backend as the application decides. Deployment does not apply, because the package ships as a versioned dependency that each application bundles and releases with its own code. Operations do not apply, because the package runs no process of its own to monitor. Recovery does not apply, because the package keeps nothing that must survive a failure beyond the two browser-storage keys, and a lost record is accepted under best-effort delivery.
 
@@ -1216,7 +1234,7 @@ This package is also the first member of the published-libraries layer to own it
 ## 5. Traceability
 
 - **PRD**: [PRD.md](./PRD.md)
-- **ADRs**: [ADR/](./ADR/), in particular [ADR/0001-declared-capture-connector-delivery.md](./ADR/0001-declared-capture-connector-delivery.md)
+- **ADRs**: [ADR/](./ADR/), in particular [ADR/0001-declared-capture-connector-delivery.md](./ADR/0001-declared-capture-connector-delivery.md); the root decision record [ADR/0007-action-dispatch-and-chaining.md](../../../architecture/ADR/0007-action-dispatch-and-chaining.md)
 - **Features**: [features/](./features/)
 - **Package guidance**: [../README.md](../README.md), [../CLAUDE.md](../CLAUDE.md)
 
