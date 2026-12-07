@@ -20,6 +20,11 @@ export type TelemetryService<C extends object = TelemetryNoCatalog> = {
    */
   record: TelemetryRecordEvent<C>;
   acceptsReports: () => boolean;
+  /**
+   * Receives a microfrontend report payload and records its accepted entries. Returns nothing and
+   * never throws; a payload that fails its checks is dropped and logged.
+   */
+  receiveReport: (payload: unknown) => void;
   identify: (id: TelemetryUserId) => TelemetryService<C>;
   /**
    * Sets the application's consent answer. Returns nothing and never throws; a value that is not

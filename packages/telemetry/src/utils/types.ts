@@ -167,7 +167,7 @@ export type TelemetryContext = {
   /** Connector dispatch: state, handler depth and the record/signal entries. */
   dispatch: ConnectorDispatch;
   /** The consent gate's stage: hands a record to the consent rules, which drop, hold or pass a frozen copy. */
-  gateStage: (record: TelemetryRecord) => void;
+  gateStage: (record: TelemetryRecord, marked?: boolean) => void;
   /** The dev inspector; a no-op in the production build. */
   inspector: Inspector;
 };

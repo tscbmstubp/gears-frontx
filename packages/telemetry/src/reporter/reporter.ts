@@ -1,0 +1,347 @@
+// @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-declared-events:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-buffer:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-accepts-reports:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-reporter-scope:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-dispose:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-runtime-forwarding:p1
+
+import type {
+  CatalogCheck,
+  CatalogData,
+  CatalogName,
+  CatalogNamespace,
+  IsUnion,
+  TelemetryCatalogError,
+  TelemetryCatalogOk,
+  TelemetryNoCatalog,
+} from '../catalog/types';
+import type { TelemetryReportEntry, TelemetryReportPayload } from '../reporting/payload';
+
+// The microfrontend reporter. It holds no client, connector or consent: it batches a
+// microfrontend's declared events and hands them to the shell through `send`. It imports only
+// types, so nothing of the client reaches a microfrontend's bundle.
+
+const MAX_ENTRIES = 100;
+const HAND_OVER_DELAY_MS = 1000;
+
+/**
+ * The typed record call of a reporter: only a declared name, only with the data declared for it.
+ * Mirrors the shell's typed call so the same catalog rules apply.
+ */
+// @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-record-call
+export type TelemetryReporterRecord<C extends object> = [CatalogName<C>] extends [never]
+  ? (name: never, data: never) => undefined
+  : <N extends CatalogName<C>>(
+      name: N,
+      data: IsUnion<N> extends true
+        ? TelemetryCatalogError<'record() needs one literal event name'>
+        : CatalogData<C, N>,
+    ) => undefined;
+// @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-record-call
+
+/** The reporter's `namespace` option, typed from the catalog: exactly its shared first segment. */
+// @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-type-error
+export type TelemetryReporterNamespaceOption<C extends object> = [CatalogName<C>] extends [never]
+  ? { namespace?: never }
+  : CatalogCheck<C, CatalogNamespace<C>> extends TelemetryCatalogOk
+    ? { namespace: CatalogNamespace<C> }
+    : { namespace: CatalogCheck<C, CatalogNamespace<C>> };
+// @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-type-error
+
+/**
+ * The accepts-reports source: takes a listener, returns a function that removes it. It calls the
+ * listener with each answer, and at once with the latest answer if it has one.
+ */
+export type TelemetryReportsSource = (listener: (answer: boolean) => void) => (() => void) | void;
+
+export type TelemetryReporterOptions<C extends object = TelemetryNoCatalog> = {
+  /** The microfrontend's identifier as registered with the runtime, without version or instance. */
+  entryId: string;
+  /** Carries one payload to the shell. May throw or return a promise; both are discarded. */
+  send: (payload: TelemetryReportPayload) => unknown;
+  acceptsReportsSource: TelemetryReportsSource;
+} & TelemetryReporterNamespaceOption<C>;
+
+export type TelemetryReporter<C extends object = TelemetryNoCatalog> = {
+  record: TelemetryReporterRecord<C>;
+  /** Hands over what is buffered, synchronously, when the shell accepts reports. */
+  flush(): undefined;
+  /** Removes listeners, timer and subscription, and drops what is buffered. */
+  dispose(): undefined;
+};
+
+type ReporterState = 'NO_ANSWER' | 'SENDING' | 'SILENT' | 'DISPOSED';
+
+function discard(_failure: unknown): undefined {
+  return undefined;
+}
+
+/**
+ * Creates a microfrontend reporter. Pass the microfrontend's catalog as the type argument.
+ *
+ * @example
+ * const reporter = createTelemetryReporter<BillingEvents>({
+ *   namespace: 'billing', entryId: 'billing-mfe', send, acceptsReportsSource,
+ * });
+ * reporter.record('billing.invoice_opened', { invoiceId: 'a1' });
+ */
+// @cpt-flow:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1
+// @cpt-flow:cpt-frontx-telemetry-flow-microfrontend-reporting-leave-page:p1
+export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
+  options: TelemetryReporterOptions<C>,
+  // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-create
+): TelemetryReporter<C> {
+  const { entryId, send, acceptsReportsSource } = options;
+  const namespace = (options.namespace as string | undefined) ?? '';
+  // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-create
+
+  // @cpt-state:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1
+  // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-hold
+  let state: ReporterState = 'NO_ANSWER';
+  // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-hold
+  let buffer: TelemetryReportEntry[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let removeSource: (() => void) | undefined;
+
+  function stopTimer(): undefined {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    return undefined;
+  }
+
+  // @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1
+  function handOver(isVisibilityTrigger: boolean): undefined {
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-check-sending
+    if (state !== 'SENDING') {
+      return undefined;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-check-sending
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-check-hidden
+    if (isVisibilityTrigger && document.visibilityState !== 'hidden') {
+      return undefined;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-check-hidden
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-stop-timer
+    stopTimer();
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-stop-timer
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-check-empty
+    if (buffer.length === 0) {
+      return undefined;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-check-empty
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-build
+    const payload: TelemetryReportPayload = {
+      namespace,
+      mfe_entry_id: entryId,
+      entries: buffer,
+    };
+    buffer = [];
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-build
+    try {
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-send
+      const result = send(payload);
+      if ((result !== null && typeof result === 'object') || typeof result === 'function') {
+        const then = (result as { then?: unknown }).then;
+        if (typeof then === 'function') {
+          (result as PromiseLike<unknown>).then(undefined, discard);
+        }
+      }
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-send
+    } catch (failure) {
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-catch
+      discard(failure);
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-catch
+    }
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-return
+    return undefined;
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-return
+  }
+
+  // @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1
+  function recordEntry(name: string, data: Record<string, unknown>): undefined {
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-check-disposed
+    // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-disposed
+    if (state === 'DISPOSED') {
+      return undefined;
+    }
+    // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-disposed
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-check-disposed
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-try
+    try {
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-check-silent
+      // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-silent
+      if (state === 'SILENT') {
+        return undefined;
+      }
+      // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-silent
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-check-silent
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-make-entry
+      const entry: TelemetryReportEntry = {
+        kind: 'declared',
+        name,
+        data,
+        time_produced: Date.now(),
+      };
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-make-entry
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-evict-oldest
+      if (buffer.length >= MAX_ENTRIES) {
+        buffer.shift();
+      }
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-evict-oldest
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-add
+      buffer.push(entry);
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-add
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-check-sending
+      // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-sending
+      if (state === 'SENDING') {
+        if (buffer.length >= MAX_ENTRIES) {
+          // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-full-hand-over
+          handOver(false);
+          // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-full-hand-over
+        } else if (timer === undefined) {
+          // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-start-timer
+          timer = setTimeout(() => {
+            timer = undefined;
+            handOver(false);
+          }, HAND_OVER_DELAY_MS);
+          // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-start-timer
+        }
+      }
+      // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-sending
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-check-sending
+    } catch (failure) {
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-catch
+      discard(failure);
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-catch
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-try
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-return
+    return undefined;
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-return
+  }
+
+  // @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1
+  function answer(value: unknown): undefined {
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-check-disposed
+    if (state === 'DISPOSED') {
+      return undefined;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-check-disposed
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-check-true
+    if (value === true) {
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-set-sending
+      // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-no-answer-sending
+      // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-silent-sending
+      state = 'SENDING';
+      // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-silent-sending
+      // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-no-answer-sending
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-set-sending
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-release
+      handOver(false);
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-release
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-check-true
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-check-false
+    } else if (value === false) {
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-drop
+      // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-no-answer-silent
+      // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-sending-silent
+      state = 'SILENT';
+      buffer = [];
+      stopTimer();
+      // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-sending-silent
+      // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-no-answer-silent
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-drop
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-check-false
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-ignore
+    } else {
+      discard(value);
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-ignore
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-return
+    return undefined;
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-return
+  }
+
+  // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-hand-over
+  // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-leave-page:p1:inst-lv-page-close
+  const onVisibilityChange = (): undefined => handOver(true);
+  const onPageHide = (): undefined => handOver(false);
+  // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-leave-page:p1:inst-lv-page-close
+  // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-hand-over
+
+  // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-init
+  try {
+    const remove = acceptsReportsSource((value) => {
+      answer(value);
+    });
+    if (typeof remove === 'function') {
+      removeSource = remove;
+    }
+  } catch (failure) {
+    discard(failure);
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
+  }
+  // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-init
+
+  // @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1
+  function dispose(): undefined {
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-check-disposed
+    if (state === 'DISPOSED') {
+      return undefined;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-check-disposed
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-set-disposed
+    // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-dispose
+    state = 'DISPOSED';
+    // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-dispose
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-set-disposed
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-try
+    try {
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-remove-listeners
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('visibilitychange', onVisibilityChange);
+        window.removeEventListener('pagehide', onPageHide);
+      }
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-remove-listeners
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-stop
+      stopTimer();
+      removeSource?.();
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-stop
+    } catch (failure) {
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-catch
+      discard(failure);
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-catch
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-try
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-drop
+    buffer = [];
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-drop
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-return
+    return undefined;
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-return
+  }
+
+  // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-run-record
+  const record = ((name: string, data: Record<string, unknown>): undefined =>
+    recordEntry(name, data)) as unknown as TelemetryReporterRecord<C>;
+  // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-run-record
+
+  // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-leave-page:p1:inst-lv-flush
+  const flush = (): undefined => handOver(false);
+  // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-leave-page:p1:inst-lv-flush
+
+  // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-leave-page:p1:inst-lv-dispose
+  const disposeCall = (): undefined => dispose();
+  // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-leave-page:p1:inst-lv-dispose
+
+  // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-return
+  // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-leave-page:p1:inst-lv-return
+  return { record, flush, dispose: disposeCall };
+  // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-leave-page:p1:inst-lv-return
+  // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-return
+}

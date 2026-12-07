@@ -1,0 +1,402 @@
+// Verifies cpt-frontx-telemetry-dod-microfrontend-reporting-payload-schema (receiver half),
+// -payload-check, -names, -data-cap, -namespace-owner, -attribution, -entry-isolation,
+// -hidden-page, -after-destroy and -dev-notices (the receiver's notices).
+import Ajv2020 from 'ajv/dist/2020';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { BuildKind } from '../build/kind';
+import type { TelemetryConnector } from '../connectors/types';
+import { telemetryReportPayloadSchema } from '../reporting/payloadSchema';
+import { createTelemetryWithBuildKind } from '../services/telemetry';
+import type { TelemetryRecord } from '../utils/eventTypes';
+
+const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({}) });
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', fetchMock);
+  fetchMock.mockClear();
+});
+
+afterEach(() => {
+  delete (document as unknown as Record<string, unknown>).visibilityState;
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function spies() {
+  return {
+    info: vi.spyOn(console, 'info').mockImplementation(() => {}),
+    warn: vi.spyOn(console, 'warn').mockImplementation(() => {}),
+    error: vi.spyOn(console, 'error').mockImplementation(() => {}),
+    log: vi.spyOn(console, 'log').mockImplementation(() => {}),
+    group: vi.spyOn(console, 'groupCollapsed').mockImplementation(() => {}),
+    groupEnd: vi.spyOn(console, 'groupEnd').mockImplementation(() => {}),
+  };
+}
+
+function setHidden() {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+}
+
+type Options = { buildKind?: BuildKind; collector?: boolean; start?: boolean; verbose?: boolean };
+
+function client(options: Options = {}) {
+  const records: TelemetryRecord[] = [];
+  const flushes = vi.fn();
+  const connector: TelemetryConnector = {
+    onRecord: (record) => void records.push(record),
+    onFlush: flushes,
+  };
+  const telemetry = createTelemetryWithBuildKind(
+    {
+      appName: 'shell',
+      appVersion: '1',
+      autocapture: false,
+      navigationCapture: false,
+      consent: { unsetCountsAsGranted: true },
+      url: 'https://collector.test/events',
+      namespace: 'shell',
+      connectors: [connector],
+      collector: options.collector,
+      verbose: options.verbose,
+    } as never,
+    options.buildKind ?? 'production',
+  );
+  return { telemetry, records, flushes, started: options.start === false ? telemetry : telemetry.start() };
+}
+
+const entry = (over: Record<string, unknown> = {}) => ({
+  kind: 'declared',
+  name: 'billing.paid',
+  time_produced: 1000,
+  ...over,
+});
+const payload = (over: Record<string, unknown> = {}) => ({
+  namespace: 'billing',
+  mfe_entry_id: 'entry-a',
+  entries: [entry()],
+  ...over,
+});
+const names = (records: TelemetryRecord[]) =>
+  records.map((r) => r.name).filter((n) => n.startsWith('billing.'));
+const posted = () => fetchMock.mock.calls.map(([, init]) => String((init as RequestInit).body)).join('');
+
+describe('receiveReport result', () => {
+  it('returns undefined and does not throw for a non-object payload', () => {
+    spies();
+    const { telemetry } = client();
+    for (const bad of [null, undefined, 1, 'x', [], () => 1]) {
+      expect(() => telemetry.receiveReport(bad)).not.toThrow();
+      expect(telemetry.receiveReport(bad)).toBeUndefined();
+    }
+  });
+});
+
+describe('payload-schema, receiver half', () => {
+  it('an unknown-kind entry passes the schema and is dropped by the receiver alone', () => {
+    spies();
+    const value = payload({ entries: [entry({ kind: 'future' }), entry({ name: 'billing.ok' })] });
+    expect(new Ajv2020({ strict: false }).compile(telemetryReportPayloadSchema)(value)).toBe(true);
+    const { telemetry, records } = client();
+    telemetry.receiveReport(value);
+    expect(names(records)).toEqual(['billing.ok']);
+  });
+});
+
+describe('payload-check', () => {
+  it.each([
+    ['empty namespace', payload({ namespace: '' })],
+    ['dotted namespace', payload({ namespace: 'a.b' })],
+    ['reserved namespace', payload({ namespace: 'frontx' })],
+    ['namespace of 65 characters', payload({ namespace: 'n'.repeat(65) })],
+    ['no entry identity', payload({ mfe_entry_id: undefined })],
+    ['entry identity of 257 characters', payload({ mfe_entry_id: 'e'.repeat(257) })],
+    ['no entries', payload({ entries: [] })],
+    ['101 entries', payload({ entries: Array.from({ length: 101 }, () => entry()) })],
+  ])('refuses the whole payload: %s', (_label, value) => {
+    spies();
+    const { telemetry, records } = client({ collector: true });
+    telemetry.receiveReport(value);
+    expect(names(records)).toEqual([]);
+    telemetry.destroy();
+    expect(posted()).not.toContain('billing.');
+  });
+
+  it('accepts a namespace of 64 and an entry identity of 256 characters', () => {
+    spies();
+    const ns = 'n'.repeat(64);
+    const { telemetry, records } = client();
+    telemetry.receiveReport(
+      payload({ namespace: ns, mfe_entry_id: 'e'.repeat(256), entries: [entry({ name: `${ns}.x` })] }),
+    );
+    expect(records.some((r) => r.name === `${ns}.x`)).toBe(true);
+  });
+
+  it('ignores unknown fields at payload and entry level', () => {
+    spies();
+    const { telemetry, records } = client();
+    telemetry.receiveReport(payload({ extra: 1, entries: [entry({ more: 2, context_user_id: 'x' })] }));
+    const record = records.find((r) => r.name === 'billing.paid') as Record<string, unknown>;
+    expect(record).toBeDefined();
+    expect(record).not.toHaveProperty('extra');
+    expect(record).not.toHaveProperty('more');
+    expect(record).not.toHaveProperty('context_user_id');
+    expect(record).not.toHaveProperty('kind');
+    expect(record).not.toHaveProperty('mfe_entry_id');
+  });
+});
+
+describe('names', () => {
+  it('only the valid declared entry of a mixed payload reaches the connector', () => {
+    spies();
+    const { telemetry, records } = client();
+    telemetry.receiveReport(
+      payload({
+        entries: [
+          entry({ name: 'frontx.thing' }),
+          entry({ name: 'page_view' }),
+          entry({ name: 'session_start' }),
+          entry({ name: 'autocapture_click' }),
+          entry({ name: 'other.paid' }),
+          entry({ kind: 'package', name: 'billing.paid' }),
+          entry({ kind: 'weird' }),
+          entry({ name: 'billing.valid' }),
+        ],
+      }),
+    );
+    expect(names(records)).toEqual(['billing.valid']);
+  });
+
+  it('a package-defined entry named in frontx is dropped, its siblings are not', () => {
+    spies();
+    const { telemetry, records } = client();
+    telemetry.receiveReport(
+      payload({ entries: [entry({ kind: 'package', name: 'frontx.x' }), entry({ name: 'billing.ok' })] }),
+    );
+    expect(names(records)).toEqual(['billing.ok']);
+    expect(records.some((r) => r.name === 'frontx.x')).toBe(false);
+  });
+
+  it('a 128-character name is accepted and a 129-character one dropped', () => {
+    spies();
+    const ok = `billing.${'a'.repeat(120)}`;
+    const long = `billing.${'a'.repeat(121)}`;
+    const { telemetry, records } = client();
+    telemetry.receiveReport(payload({ entries: [entry({ name: long }), entry({ name: ok })] }));
+    expect(names(records)).toEqual([ok]);
+  });
+});
+
+describe('data-cap', () => {
+  const bytes = (n: number) => ({ s: 'a'.repeat(n - 8) }); // {"s":""} is 8 bytes
+  it('accepts exactly 2048 bytes and drops 2049, multi-byte included', () => {
+    spies();
+    const { telemetry, records } = client();
+    telemetry.receiveReport(
+      payload({
+        entries: [
+          entry({ name: 'billing.exact', data: bytes(2048) }),
+          entry({ name: 'billing.over', data: bytes(2049) }),
+          entry({ name: 'billing.multi', data: { s: 'é'.repeat(1020) } }),
+          entry({ name: 'billing.multiover', data: { s: 'é'.repeat(1021) } }),
+        ],
+      }),
+    );
+    expect(names(records)).toEqual(['billing.exact', 'billing.multi']);
+  });
+
+  it('accepts an entry without data', () => {
+    spies();
+    const { telemetry, records } = client();
+    telemetry.receiveReport(payload());
+    expect(names(records)).toEqual(['billing.paid']);
+  });
+
+  it('drops a nested Map larger than 2048 bytes once copied', () => {
+    spies();
+    const { telemetry, records } = client();
+    telemetry.receiveReport(
+      payload({ entries: [entry({ data: { m: new Map([['k', 'v'.repeat(3000)]]) } }), entry({ name: 'billing.ok' })] }),
+    );
+    expect(names(records)).toEqual(['billing.ok']);
+  });
+
+  it('drops cyclic and function data, never calls toJSON, and goes on', () => {
+    spies();
+    const cyclic: Record<string, unknown> = {};
+    cyclic.self = cyclic;
+    const toJSON = vi.fn(() => ({}));
+    const { telemetry, records } = client();
+    telemetry.receiveReport(
+      payload({
+        entries: [
+          entry({ name: 'billing.cyc', data: cyclic }),
+          entry({ name: 'billing.fn', data: { f: () => 1 } }),
+          entry({ name: 'billing.json', data: { toJSON, a: 1 } }),
+          entry({ name: 'billing.ok' }),
+        ],
+      }),
+    );
+    expect(names(records)).not.toContain('billing.cyc');
+    expect(names(records)).not.toContain('billing.fn');
+    expect(names(records)).toContain('billing.ok');
+    expect(toJSON).not.toHaveBeenCalled();
+  });
+});
+
+describe('namespace-owner', () => {
+  it('refuses the shell namespace', () => {
+    spies();
+    const { telemetry, records } = client();
+    telemetry.receiveReport(payload({ namespace: 'shell', entries: [entry({ name: 'shell.x' })] }));
+    expect(records.some((r) => r.name === 'shell.x')).toBe(false);
+  });
+
+  it('accepts entry A, refuses B, accepts A again', () => {
+    spies();
+    const { telemetry, records } = client();
+    telemetry.receiveReport(payload({ entries: [entry({ name: 'billing.a1' })] }));
+    telemetry.receiveReport(payload({ mfe_entry_id: 'entry-b', entries: [entry({ name: 'billing.b1' })] }));
+    telemetry.receiveReport(payload({ entries: [entry({ name: 'billing.a2' })] }));
+    expect(names(records)).toEqual(['billing.a1', 'billing.a2']);
+  });
+
+  it('holds 64 claims at most', () => {
+    spies();
+    const { telemetry, records } = client();
+    for (let i = 0; i < 64; i++) {
+      telemetry.receiveReport(payload({ namespace: `ns${i}`, entries: [entry({ name: `ns${i}.x` })] }));
+    }
+    telemetry.receiveReport(payload({ namespace: 'ns64', entries: [entry({ name: 'ns64.x' })] }));
+    telemetry.receiveReport(payload({ namespace: 'ns3', entries: [entry({ name: 'ns3.y' })] }));
+    expect(records.some((r) => r.name === 'ns64.x')).toBe(false);
+    expect(records.some((r) => r.name === 'ns3.y')).toBe(true);
+  });
+});
+
+describe('attribution', () => {
+  it('the connector record carries the three fields, the shell id and the shell trigger time', () => {
+    spies();
+    const { telemetry, records } = client();
+    const before = Date.now();
+    telemetry.receiveReport(payload({ entries: [entry({ time_produced: 5 })] }));
+    const record = records.find((r) => r.name === 'billing.paid');
+    expect(record).toMatchObject({
+      context_mfe_namespace: 'billing',
+      context_mfe_produced_time: 5,
+      context_mfe_attribution: 'declared',
+    });
+    expect(record?.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(record?.time_triggered).toBeGreaterThanOrEqual(before);
+    expect(record?.time_triggered).not.toBe(5);
+  });
+
+  it('an id or time_triggered in the entry changes neither', () => {
+    spies();
+    const { telemetry, records } = client();
+    telemetry.receiveReport(payload({ entries: [entry({ id: 'forged', time_triggered: 7 })] }));
+    const record = records.find((r) => r.name === 'billing.paid');
+    expect(record?.id).not.toBe('forged');
+    expect(record?.time_triggered).not.toBe(7);
+  });
+});
+
+describe('entry-isolation', () => {
+  it('a failing check and a throwing hook do not stop the rest', () => {
+    spies();
+    const { telemetry, records } = client();
+    telemetry.plugin({
+      name: 'bad-hook',
+      setup: (ctx) =>
+        ctx.addHook('event', (record) => {
+          if (record.name === 'billing.third') throw new Error('hook failure');
+        }),
+    });
+    telemetry.start();
+    let result: unknown = 'unset';
+    expect(() => {
+      result = telemetry.receiveReport(
+        payload({ entries: [entry({ name: 'billing.first' }), entry({ kind: 'weird' }), entry({ name: 'billing.third' })] }),
+      );
+    }).not.toThrow();
+    expect(result).toBeUndefined();
+    expect(names(records)).toEqual(['billing.first', 'billing.third']);
+  });
+});
+
+describe('hidden-page', () => {
+  it('a hidden page gets one more flush and an immediate collector post', () => {
+    spies();
+    const { telemetry, flushes } = client({ collector: true });
+    setHidden();
+    flushes.mockClear();
+    fetchMock.mockClear();
+    telemetry.receiveReport(payload());
+    expect(flushes).toHaveBeenCalledTimes(1);
+    expect(posted()).toContain('billing.paid');
+  });
+
+  it('a visible page gets neither', () => {
+    spies();
+    const { telemetry, flushes } = client({ collector: true });
+    flushes.mockClear();
+    telemetry.receiveReport(payload());
+    expect(flushes).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a hidden page with no recorded entry gets neither', () => {
+    spies();
+    const { telemetry, flushes } = client({ collector: true });
+    setHidden();
+    flushes.mockClear();
+    telemetry.receiveReport(payload({ entries: [entry({ kind: 'weird' })] }));
+    expect(flushes).not.toHaveBeenCalled();
+  });
+});
+
+describe('after-destroy', () => {
+  it('drops silently: nothing recorded or posted, console and logger silent', () => {
+    const console_ = spies();
+    const { telemetry, records } = client({ collector: true, buildKind: 'development', verbose: true });
+    telemetry.destroy();
+    fetchMock.mockClear();
+    for (const spy of Object.values(console_)) spy.mockClear();
+    telemetry.receiveReport(payload());
+    telemetry.receiveReport(null);
+    expect(names(records)).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    for (const spy of Object.values(console_)) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('before start: queued for the collector, no connector, claim still made', () => {
+    spies();
+    const { telemetry, records } = client({ collector: true, start: false });
+    telemetry.receiveReport(payload());
+    telemetry.receiveReport(payload({ mfe_entry_id: 'entry-b', entries: [entry({ name: 'billing.b' })] }));
+    expect(records).toEqual([]);
+    telemetry.destroy();
+    expect(posted()).toContain('billing.paid');
+    expect(posted()).not.toContain('billing.b"');
+  });
+});
+
+describe.each<BuildKind>(['development', 'production'])('dev-notices (%s)', (kind) => {
+  const expected = kind === 'development' ? 1 : 0;
+  it.each([
+    ['namespace claim', payload({ namespace: 'shell', entries: [entry({ name: 'shell.x' })] })],
+    ['long namespace', payload({ namespace: 'n'.repeat(65) })],
+    ['long entry identity', payload({ mfe_entry_id: 'e'.repeat(257) })],
+    ['long event name', payload({ entries: [entry({ name: `billing.${'a'.repeat(121)}` })] })],
+    [
+      'oversize data',
+      payload({ entries: [entry({ name: 'billing.big', data: { s: 'a'.repeat(3000) } })] }),
+    ],
+  ])('%s: one notice in development, none in production', (_label, value) => {
+    const { info } = spies();
+    const { telemetry } = client({ buildKind: kind });
+    info.mockClear();
+    telemetry.receiveReport(value);
+    telemetry.receiveReport(value);
+    expect(info).toHaveBeenCalledTimes(expected);
+  });
+});

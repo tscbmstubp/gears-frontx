@@ -16,7 +16,7 @@ npm install @gears-frontx/telemetry
 Inside this monorepo it is a workspace package - npm workspaces resolves `@gears-frontx/telemetry`
 for anything in the repo, so there is nothing to install.
 
-Built as CJS + ESM with type declarations, one entry point (`.`). Requires a browser environment
+Built as CJS + ESM with type declarations, with two entries: `.` (the client) and `./reporter` (the microfrontend reporter). Requires a browser environment
 (`window`, `document`, `localStorage`, `fetch`). `start()`, `plugin()` and `destroy()` are no-ops
 when `window` is undefined, so importing the package on a server is safe - it just collects
 nothing.
@@ -247,11 +247,54 @@ connectors received. In production `getRecords()` returns `[]`.
   (`unsetCountsAsGranted`, default `false`; `holdWhileUnknown`, default `true`), and the
   `TelemetryConsentState` type. With the defaults, connectors get no records and no identity until
   consent is granted; records made before that are held, up to 1000. The shipped collector is unchanged.
+- Microfrontend reporter: the entry `@gears-frontx/telemetry/reporter` exports
+  `createTelemetryReporter(options)`, which lets a microfrontend hand declared events to the shell
+  through the host's channel. It stays silent and prints nothing when the shell does not accept
+  reports. A size check keeps its minified and gzipped build under 700 bytes. The reporter entry has
+  no development build.
+- Payload schema: `telemetryReportPayloadSchema` and the `TelemetryReportPayload` type describe
+  what a reporter sends.
+- Receiver: the client's `receiveReport(payload)` checks a payload and records each accepted entry
+  with declared attribution, adding `context_mfe_namespace`, `context_mfe_produced_time` and
+  `context_mfe_attribution: 'declared'` to the record.
+- Consent hold: records from microfrontends have their own limit of 500 in the hold, separate from
+  the 1000 for the shell's own records.
 
 - `destroy()`: when no teardown hook threw, an error from the final send is now thrown after the
   connectors are flushed and shut down, instead of at once.
 - The plugin context's `logEvent` now returns `TelemetryRecord | undefined`. It is `undefined` only
   in a production build with no connector and the collector off, where plugins are never set up.
+
+## Microfrontend reporting
+
+A microfrontend creates a reporter typed by its catalog of declared events and records them; the
+`namespace` option is the catalog's shared first segment, so every event name starts with it. The shell
+receives the payloads with `receiveReport`. Inside unmount, the wiring calls `flush()` and then
+`dispose()`, so records still pending reach the shell before the microfrontend leaves.
+
+```ts
+import { createTelemetryReporter } from '@gears-frontx/telemetry/reporter';
+
+type BillingEvents = {
+  'billing.invoice_opened': { id: number };
+};
+
+const reporter = createTelemetryReporter<BillingEvents>({
+  namespace: 'billing',
+  entryId: 'billing-entry',
+  send: (payload) => bridge.send(payload),
+  acceptsReportsSource: (listener) => bridge.onAcceptsReports(listener),
+});
+reporter.record('billing.invoice_opened', { id: 42 });
+
+// inside unmount
+reporter.flush();
+reporter.dispose();
+```
+
+On the shell side, the handler passes each payload to `client.receiveReport(payload)`. The template
+wiring (transport, schema registration, shell handler and the accepts-reports signal) lives in the
+templates repository; this package has no framework-plugin entry.
 
 ## Framework integration
 

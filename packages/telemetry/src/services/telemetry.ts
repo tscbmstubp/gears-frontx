@@ -24,6 +24,8 @@ import { createConsentGate, createGateStage, type IdentityDeps } from '../connec
 import type { TelemetryConsentState } from '../connectors/types';
 import { createConnectorDispatch } from '../connectors/dispatch';
 import { createInspector } from '../inspector/inspector';
+import { createReceiverChecksState } from '../receiver/checks';
+import { createReceiver } from '../receiver/receiver';
 import { deriveTelemetryState } from './state';
 import type { TelemetryService } from './types';
 
@@ -110,6 +112,20 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
   const eventsManager = createEventsManager(context);
   const userInfoManager = createUserInfoManager(context);
   const pluginsManager = createPluginsManager(context, sessionManager, eventsManager);
+  // One set of receiver check state per client: the claims and the once-per-key notice lists.
+  const receiveReportChecked = createReceiver({
+    checks: createReceiverChecksState({
+      shellNamespace: (configRaw as { namespace?: string }).namespace,
+      inspector,
+      logger,
+      buildKind,
+    }),
+    logger,
+    isDestroyed,
+    record: (call, marked) => eventsManager.record([call], 'new', marked),
+    requestFlush: () => dispatch.requestFlush(),
+    drainNow: () => eventsManager.drainNow(),
+  });
   const rootApi: TelemetryService<C> = {
     plugin,
     start,
@@ -119,7 +135,10 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     identify,
     setConsent,
     resetIdentity,
+    // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-create-client
     acceptsReports,
+    // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-create-client
+    receiveReport,
     getRecords,
   };
   // @cpt-end:cpt-frontx-telemetry-flow-event-collection-instrument:p1:inst-construct-managers
@@ -155,6 +174,16 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
   function getRecords() {
     return inspector.getRecords();
   }
+
+  // The shell's report handler calls this; the receipt never throws and returns nothing.
+  // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-call
+  function receiveReport(payload: unknown): void {
+    receiveReportChecked(payload);
+    // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-return
+    return;
+    // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-return
+  }
+  // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-call
 
   // @cpt-flow:cpt-frontx-telemetry-flow-connector-delivery-accepts-reports:p1
   // @cpt-begin:cpt-frontx-telemetry-flow-connector-delivery-accepts-reports:p1:inst-read-accepts-reports

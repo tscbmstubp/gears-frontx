@@ -33,3 +33,6 @@ export type {
 
 export type { TelemetryConnector, TelemetryConsentState } from './connectors/types';
 export type { TelemetryConsentOptions } from './utils/types';
+
+export { telemetryReportPayloadSchema } from './reporting/payloadSchema';
+export type { TelemetryReportEntry, TelemetryReportPayload } from './reporting/payload';

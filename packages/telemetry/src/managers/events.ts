@@ -12,6 +12,7 @@ import type { TelemetryContext } from '../utils/types';
 import { toJSONLikeValues } from '../utils/utils';
 
 // @cpt-dod:cpt-frontx-telemetry-dod-connector-delivery-record-handoff:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-mark:p1
 
 /**
  * Where a record call came from. `'shipped'` is the shipped `logEvent` and a plugin's event logger:
@@ -25,7 +26,14 @@ export type EventsManager = {
   destroy: () => void;
   logEvent: (...args: TelemetryLogEventParams) => TelemetryRecord | undefined;
   /** The record path for any surface; returns `undefined` when no record is built. */
-  record: (args: TelemetryLogEventParams, surface?: RecordSurface) => TelemetryRecord | undefined;
+  record: (
+    args: TelemetryLogEventParams,
+    surface?: RecordSurface,
+    /** Internal: the microfrontend mark, passed beside the record to the gate stage; never a record field. */
+    marked?: boolean,
+  ) => TelemetryRecord | undefined;
+  /** An immediate collector drain: the forced-drain step, run on request. */
+  drainNow: () => void;
 };
 
 // @cpt-algo:cpt-frontx-telemetry-algo-event-collection-record-build:p1
@@ -61,6 +69,7 @@ export function createEventsManager({
     destroy,
     logEvent,
     record: recordFromSurface,
+    drainNow,
   };
 
   function start() {
@@ -80,6 +89,11 @@ export function createEventsManager({
     // @cpt-end:cpt-frontx-telemetry-algo-event-collection-forced-drain:p1:inst-teardown-drain
   }
 
+  // The forced-drain step, run on request; the visibility listener and the teardown stay as they were.
+  function drainNow() {
+    scheduler.exec();
+  }
+
   function handleVisibilityChange() {
     // @cpt-begin:cpt-frontx-telemetry-algo-event-collection-forced-drain:p1:inst-check-hidden
     if (document.visibilityState !== 'hidden') {
@@ -97,6 +111,7 @@ export function createEventsManager({
   function recordFromSurface(
     args: TelemetryLogEventParams,
     surface: RecordSurface = 'shipped',
+    marked = false,
   ): TelemetryRecord | undefined {
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-record-handoff:p1:inst-check-without-connector
     if (buildKind === 'production' && getTelemetryState().state === 'WITHOUT_CONNECTOR') {
@@ -224,7 +239,11 @@ export function createEventsManager({
       // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-record-handoff:p1:inst-check-dispatch-open
       if (dispatch.getState() === 'OPEN') {
         // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-record-handoff:p1:inst-hand-toward-connectors
-        gateStage(record);
+        // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-deliver
+        // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-carry-mark
+        gateStage(record, marked);
+        // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-carry-mark
+        // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-deliver
         // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-record-handoff:p1:inst-hand-toward-connectors
         // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-record-handoff:p1:inst-check-dispatch-open
         // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-record-handoff:p1:inst-dispatch-not-open

@@ -16,6 +16,8 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-gate-start-hint:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-gate-queue-drain-limit:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-connector-delivery-gate-pass-through:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-mfe-limit:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-limit-notice:p1
 
 // Consent gate. The pass-through stage hands each record to the consent rules, which drop,
 // hold or pass one frozen copy according to the effective consent state.
@@ -27,12 +29,15 @@ import type { Inspector } from '../inspector/inspector';
 import type { TelemetryConnector, TelemetryConsentState } from './types';
 import { frozenCopy, setOwn } from './jsonLike';
 
+// One held record: its frozen copy and its mark, kept inside the gate only.
+type HeldItem = { copy: Readonly<TelemetryRecord>; marked: boolean };
+
 // Internal: one gate's state, created per client. Not exported from src/index.ts.
 export type ConsentGateState = {
   consent: TelemetryConsentState;
   options: Required<TelemetryConsentOptions>;
   /** The one FIFO store of records waiting for an answer. */
-  hold: Readonly<TelemetryRecord>[];
+  hold: HeldItem[];
   /** The identity supplied while consent was unknown, or a cleared identity a reset left there. */
   heldIdentity: { id: TelemetryUserId | undefined } | undefined;
   /** The latest identity supplied before the client started. */
@@ -49,7 +54,8 @@ export type ConsentGateState = {
 
 // Internal test accessor; exported from this module only.
 export type ConsentGateAccessor = {
-  holdSize: () => number;
+  shellLimitSize: () => number;
+  mfeLimitSize: () => number;
   heldIdentity: () => ConsentGateState['heldIdentity'];
   keptIdentity: () => ConsentGateState['keptIdentity'];
   marker: () => boolean;
@@ -58,6 +64,7 @@ export type ConsentGateAccessor = {
 };
 
 const HOLD_LIMIT = 1000;
+const MFE_LIMIT = 500;
 // The most queued operations one outermost operation runs; the rest are dropped.
 const QUEUE_DRAIN_LIMIT = 100;
 
@@ -78,7 +85,7 @@ const USER_FIELDS = [
 export type ConsentGateTestHooks = {
   setState: (state: TelemetryConsentState) => void;
   effectiveState: () => TelemetryConsentState;
-  holdAdd: (copy: Readonly<TelemetryRecord>) => void;
+  holdAdd: (copy: Readonly<TelemetryRecord>, marked?: boolean) => void;
   heldRecords: () => readonly Readonly<TelemetryRecord>[];
   removeUserFields: (copy: Readonly<TelemetryRecord>) => Readonly<TelemetryRecord>;
   raise: () => void;
@@ -95,7 +102,7 @@ export type ConsentGateTestHooks = {
 // never from src/index.ts.
 export type ConsentGate = {
   accessor: ConsentGateAccessor;
-  applyRules: (record: TelemetryRecord, deps: ConsentRulesDeps) => void;
+  applyRules: (record: TelemetryRecord, deps: ConsentRulesDeps, marked?: boolean) => void;
   /** Marks the gate busy for a never-queued operation (record rules, start pass, destroy drop). */
   runBusy: (operation: () => void) => void;
   /** The consent change, run through the queue. */
@@ -138,7 +145,7 @@ export type ConsentRulesDeps = {
 // The development hint the start pass shows when consent is not yet granted.
 function startHint(effective: TelemetryConsentState, holdWhileUnknown: boolean): string {
   if (effective === 'unknown' && holdWhileUnknown) {
-    return `consent is unknown: records for connectors wait in the hold (up to ${HOLD_LIMIT}) until setConsent('granted'); set consent.unsetCountsAsGranted to pass them at once`;
+    return `consent is unknown: records for connectors wait in the hold (up to ${HOLD_LIMIT} of the shell's own records and up to ${MFE_LIMIT} microfrontend records) until setConsent('granted'); set consent.unsetCountsAsGranted to pass them at once`;
   }
   return `consent is ${effective}${effective === 'unknown' ? ' and holding is off' : ''}: records for connectors are dropped until setConsent('granted')`;
 }
@@ -166,6 +173,9 @@ export function createConsentGate(params: {
   };
   let noticeShown = false;
   let drainNoticeShown = false;
+  // @cpt-state:cpt-frontx-telemetry-state-microfrontend-reporting-limit-notice:p1
+  // The limit-notice state: ARMED (false) or SHOWN (true); one per gate, initial ARMED.
+  let mfeNoticeShown = false;
 
   // @cpt-algo:cpt-frontx-telemetry-algo-consent-gate-effective-state:p1
   const effectiveState = (): TelemetryConsentState => {
@@ -205,12 +215,51 @@ export function createConsentGate(params: {
     state.consent = next;
   };
 
+  const shellSize = (): number => state.hold.filter((item) => !item.marked).length;
+
   // @cpt-algo:cpt-frontx-telemetry-algo-consent-gate-hold:p1
-  const holdAdd = (copy: Readonly<TelemetryRecord>): void => {
+  const holdAdd = (copy: Readonly<TelemetryRecord>, marked = false): void => {
+    // @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit:p1
+    if (marked) {
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit:p1:inst-ml-check-full
+      if (state.hold.filter((item) => item.marked).length >= MFE_LIMIT) {
+        // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit:p1:inst-ml-evict-oldest
+        state.hold.splice(
+          state.hold.findIndex((item) => item.marked),
+          1,
+        );
+        // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit:p1:inst-ml-evict-oldest
+        // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit:p1:inst-ml-check-notice
+        // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-limit-notice:p1:inst-ln-quiet
+        const quiet = mfeNoticeShown;
+        // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-limit-notice:p1:inst-ln-quiet
+        if (!quiet) {
+          // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-limit-notice:p1:inst-ln-show
+          mfeNoticeShown = true;
+          // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-limit-notice:p1:inst-ln-show
+          // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit:p1:inst-ml-notice
+          params.inspector.notice(
+            `consent hold's microfrontend limit of ${MFE_LIMIT} records is full; the oldest microfrontend records are being dropped`,
+          );
+          // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit:p1:inst-ml-notice
+        }
+        // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit:p1:inst-ml-check-notice
+      }
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit:p1:inst-ml-check-full
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit:p1:inst-ml-add
+      state.hold.push({ copy, marked: true });
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit:p1:inst-ml-add
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit:p1:inst-ml-return
+      return;
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit:p1:inst-ml-return
+    }
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-hold:p1:inst-hold-check-full
-    if (state.hold.length >= HOLD_LIMIT) {
+    if (shellSize() >= HOLD_LIMIT) {
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-hold:p1:inst-hold-evict-oldest
-      state.hold.shift();
+      state.hold.splice(
+        state.hold.findIndex((item) => !item.marked),
+        1,
+      );
       // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-hold:p1:inst-hold-evict-oldest
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-hold:p1:inst-hold-check-notice
       if (!noticeShown) {
@@ -225,7 +274,7 @@ export function createConsentGate(params: {
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-hold:p1:inst-hold-check-full
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-hold:p1:inst-hold-add
-    state.hold.push(copy);
+    state.hold.push({ copy, marked: false });
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-hold:p1:inst-hold-add
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-hold:p1:inst-hold-return
     return;
@@ -261,7 +310,7 @@ export function createConsentGate(params: {
   };
 
   // @cpt-algo:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1
-  const applyRules = (record: TelemetryRecord, deps: ConsentRulesDeps): void => {
+  const applyRules = (record: TelemetryRecord, deps: ConsentRulesDeps, marked = false): void => {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-check-closed
     if (state.closed) {
       return;
@@ -298,7 +347,9 @@ export function createConsentGate(params: {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-check-hold
     else {
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-hold
-      holdAdd(received);
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-rules
+      holdAdd(received, marked);
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-rules
       // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-hold
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-check-hold
@@ -442,6 +493,11 @@ export function createConsentGate(params: {
     // @cpt-end:cpt-frontx-telemetry-state-consent-gate-consent-state:p1:inst-cs-granted-unknown
     // @cpt-end:cpt-frontx-telemetry-state-consent-gate-consent-state:p1:inst-cs-same-state
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-check-same
+    // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-limit-notice:p1:inst-ln-rearm
+    if (before === 'unknown') {
+      mfeNoticeShown = false;
+    }
+    // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-limit-notice:p1:inst-ln-rearm
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-pass-state
     // @cpt-begin:cpt-frontx-telemetry-state-consent-gate-consent-state:p1:inst-cs-granted-denied
     // @cpt-begin:cpt-frontx-telemetry-state-consent-gate-consent-state:p1:inst-cs-denied-unknown
@@ -471,7 +527,7 @@ export function createConsentGate(params: {
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-connector-reads:p1:inst-cr-may-send
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-each-held
       for (let index = 0; index < records.length; index += 1) {
-        const record = records[index];
+        const record = records[index].copy;
         // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-stop-destroyed
         if (deps.isDestroyed()) {
           break;
@@ -584,7 +640,7 @@ export function createConsentGate(params: {
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-check-closed
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-strip-held
-    state.hold = state.hold.map((held) => removeUserFields(held, true));
+    state.hold = state.hold.map((held) => ({ copy: removeUserFields(held.copy, true), marked: held.marked }));
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-strip-held
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-before-start
     if (!deps.isDispatchOpen()) {
@@ -644,9 +700,11 @@ export function createConsentGate(params: {
       // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-read-state
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-check-hint
       if (params.hasRecordHandler && effective !== 'granted') {
+        // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-start-notice
         // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-hint-notice
         params.inspector.notice(startHint(effective, state.options.holdWhileUnknown));
         // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-hint-notice
+        // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-start-notice
       }
       // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-check-hint
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-pass
@@ -717,7 +775,8 @@ export function createConsentGate(params: {
     identify,
     resetIdentity,
     accessor: {
-      holdSize: () => state.hold.length,
+      shellLimitSize: shellSize,
+      mfeLimitSize: () => state.hold.filter((item) => item.marked).length,
       heldIdentity: () => state.heldIdentity,
       keptIdentity: () => state.keptIdentity,
       marker: () => state.regrantMarker,
@@ -728,7 +787,7 @@ export function createConsentGate(params: {
       setState,
       effectiveState,
       holdAdd,
-      heldRecords: () => [...state.hold],
+      heldRecords: () => state.hold.map((item) => item.copy),
       removeUserFields,
       raise,
       lower,
@@ -750,18 +809,19 @@ export function createGateStage(
   logger: Pick<TelemetryLoggerService, 'logError'>,
   gate: ConsentGate,
   isDestroyed: () => boolean,
-): (record: TelemetryRecord) => void {
+): (record: TelemetryRecord, marked?: boolean) => void {
   const hasRecordHandler = connectors.some((connector) => !!connector.onRecord);
-  const rules = (record: TelemetryRecord) =>
-    gate.runBusy(() => gate.applyRules(record, { dispatchRecord, logger, isDestroyed }));
-  return (record) => passThroughRecord(record, rules, hasRecordHandler);
+  const rules = (record: TelemetryRecord, marked?: boolean) =>
+    gate.runBusy(() => gate.applyRules(record, { dispatchRecord, logger, isDestroyed }, marked));
+  return (record, marked = false) => passThroughRecord(record, rules, hasRecordHandler, marked);
 }
 
 // @cpt-algo:cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through:p1
 export function passThroughRecord<T extends object>(
   data: T,
-  applyRules: (record: T) => void,
+  applyRules: (record: T, marked?: boolean) => void,
   hasRecordHandler = true,
+  marked = false,
 ): void {
   // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through:p1:inst-skip-without-record-handlers
   if (!hasRecordHandler) {
@@ -769,7 +829,7 @@ export function passThroughRecord<T extends object>(
   }
   // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through:p1:inst-skip-without-record-handlers
   // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through:p1:inst-pass-at-once
-  applyRules(data);
+  applyRules(data, marked);
   // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through:p1:inst-pass-at-once
   // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through:p1:inst-return-passed
   return;
