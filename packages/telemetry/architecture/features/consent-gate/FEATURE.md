@@ -67,7 +67,7 @@ Covers how the end user's consent decides what the application's connectors rece
 A few terms used throughout:
 - The consent state is one value, `TelemetryConsentState`: `'unknown'`, `'granted'` or `'denied'`. It starts as unknown.
 - The effective state is the set state, except that unknown counts as granted when the option `unsetCountsAsGranted` is on. Every rule below reads the effective state. With that option on, the gate has no unknown state and holds nothing.
-- The hold is the gate's store of the shell's own records that wait for an answer. It is first in, first out by arrival at the gate, within the shell limit of 1000 records. A held identity is the identity the application supplied while consent was unknown, or a cleared identity that a reset left there. It waits beside the hold. A kept identity is the latest identity the application supplied before the client started.
+- The hold is the gate's store of records that wait for an answer, first in, first out by arrival at the gate. Its shell limit holds up to 1000 of the shell's own records. The microfrontend-reporting feature attaches a second limit to the hold, the microfrontend limit, for records the receiver marks as microfrontend records. A held identity is the identity the application supplied while consent was unknown, or a cleared identity that a reset left there. It waits beside the hold. A kept identity is the latest identity the application supplied before the client started.
 - A frozen copy is the JSON-like deep copy of a record, locked against change, that the connector-delivery stage makes. Connector dispatch is the part that calls every connector's handlers.
 - The user fields are the top-level record keys `context_user_id`, `context_user_distinct_id`, `context_user_email`, `context_user_username`, `context_user_first_name` and `context_user_last_name`. The key `context_user_data` is not one of them.
 - A development notice is a console message that only the development build shows.
@@ -80,7 +80,7 @@ The client gains two methods, `setConsent(state)` and `resetIdentity()`. The shi
 
 Out of scope, and touched only where a step meets them:
 - The collector path. The gate applies only to connectors the application supplies. The shipped collector delivery is unchanged, including for an application that sets no consent.
-- The microfrontend reporter and receiver. A microfrontend has no path to consent or identity. The receiver feature brings the microfrontend limit of 500 records, the receiver's microfrontend mark, and the gate's development notice for a microfrontend record dropped because that limit is full. It extends the gate's hold with that second limit, which never displaces the shell's records. Until then, every record the gate receives is the shell's own.
+- The microfrontend reporter and receiver. A microfrontend has no path to consent or identity. The microfrontend-reporting feature brings the receiver and the microfrontend limit of 500 records, which attaches to this feature's hold algorithm, `cpt-frontx-telemetry-algo-consent-gate-hold`. It also brings the receiver's microfrontend mark and the gate's development notice for a microfrontend record dropped because that limit is full. It also changes the start notice of step `inst-sp-hint-notice` so that, with unknown and holding on, it names both limits. That limit never displaces the shell's records. A record without the receiver's mark is the shell's own.
 - Keeping identifiers in memory only, with no stored device id or session. That is a later reversal under the decision record, not part of this feature.
 - Measurements. Nothing calls a connector's handler for a measurement.
 - Persisting or asking for consent. The application does both.
@@ -512,7 +512,7 @@ The gate **MUST** apply only to connectors the application supplies. An applicat
 
 The hold **MUST** keep at most 1000 of the shell's own records, first in, first out by arrival at the gate; this is the shell limit. When the shell limit is full, adding a shell record **MUST** drop the oldest held shell record. In a development build, the first such drop **MUST** show one development notice, and no later drop shows another. The production build **MUST** show none.
 
-**Verification**: A unit test records 1005 events while consent is unknown, then grants consent. It asserts the test connector receives the newest 1000 in order and that the first five are gone. A unit test on the gate module asserts the hold size never exceeds 1000. Under the development build it asserts one notice; under the production build it asserts none.
+**Verification**: A unit test records 1005 events while consent is unknown, then grants consent. It asserts the test connector receives the newest 1000 in order and that the first five are gone. A unit test on the gate module asserts that the shell limit's size, read through the internal accessor, never exceeds 1000. Under the development build it asserts one notice; under the production build it asserts none.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-consent-gate-hold`
