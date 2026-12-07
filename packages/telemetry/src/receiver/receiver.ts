@@ -1,4 +1,3 @@
-// @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-payload-schema:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-attribution:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-entry-isolation:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-hidden-page:p1
@@ -8,7 +7,7 @@
 
 // The report receipt: checks a payload, records each accepted entry through the events manager as a
 // call from a new surface, and asks for another flush and a collector drain on a hidden page.
-import type { TelemetryEventRecord } from '../utils/eventTypes';
+import type { TelemetryEventRecord, TelemetryRecord } from '../utils/eventTypes';
 import type { TelemetryLoggerService } from '../utils/logger';
 import {
   checkEntry,
@@ -23,7 +22,7 @@ export type ReceiverDeps = {
   logger: Pick<TelemetryLoggerService, 'logError'>;
   isDestroyed: () => boolean;
   /** The events manager's record path, called with a call from the 'new' surface. */
-  record: (call: TelemetryEventRecord, marked: boolean) => unknown;
+  record: (call: TelemetryEventRecord, marked: boolean) => TelemetryRecord | undefined;
   requestFlush: () => void;
   drainNow: () => void;
 };
@@ -33,23 +32,24 @@ function recordAccepted(
   deps: ReceiverDeps,
   namespace: string,
   accepted: AcceptedEntry,
-): void {
+): boolean {
   // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-build-call
   const call = {
     name: accepted.name,
     data: accepted.data,
     context_mfe_namespace: namespace,
     context_mfe_produced_time: accepted.time_produced,
-    context_mfe_attribution: 'declared' as const,
+    // Only an entry of kind 'declared' is attributed to the microfrontend.
+    ...(accepted.kind === 'declared' ? { context_mfe_attribution: 'declared' as const } : {}),
   };
   // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-build-call
   // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-pass
   // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-handoff
-  deps.record(call, true);
+  const record = deps.record(call, true);
   // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-handoff
   // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-pass
   // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-return
-  return;
+  return record !== undefined;
   // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-return
 }
 
@@ -87,8 +87,9 @@ export function createReceiver(deps: ReceiverDeps): (payload: unknown) => void {
         try {
           const accepted = checkEntry(deps.checks, entry, checked.namespace);
           if (accepted !== undefined) {
-            recordAccepted(deps, checked.namespace, accepted);
-            recorded += 1;
+            if (recordAccepted(deps, checked.namespace, accepted)) {
+              recorded += 1;
+            }
           }
           // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-record-entry
           // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-catch-entry

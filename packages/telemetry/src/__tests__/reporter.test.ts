@@ -22,6 +22,8 @@ const consoleMethods = ['log', 'info', 'warn', 'error', 'debug', 'trace'] as con
 let consoleSpies: ReturnType<typeof vi.spyOn>[] = [];
 let addSpy: ReturnType<typeof vi.spyOn>;
 let removeSpy: ReturnType<typeof vi.spyOn>;
+let docAddSpy: ReturnType<typeof vi.spyOn>;
+let docRemoveSpy: ReturnType<typeof vi.spyOn>;
 let hidden = false;
 
 function setup(
@@ -59,6 +61,8 @@ beforeEach(() => {
   );
   addSpy = vi.spyOn(window, 'addEventListener');
   removeSpy = vi.spyOn(window, 'removeEventListener');
+  docAddSpy = vi.spyOn(document, 'addEventListener');
+  docRemoveSpy = vi.spyOn(document, 'removeEventListener');
 });
 
 afterEach(() => {
@@ -250,16 +254,24 @@ describe('reporter scope', () => {
 
   it('a throwing remove function does not make dispose throw', () => {
     const sent: TelemetryReportPayload[] = [];
+    let listener: undefined | ((a: boolean) => void);
     const reporter = createTelemetryReporter<Cat>({
       namespace: 'billing',
       entryId: 'e',
       send: (p) => void sent.push(p),
-      acceptsReportsSource: () => () => {
-        throw new Error('x');
+      acceptsReportsSource: (l) => {
+        listener = l;
+        return () => {
+          throw new Error('x');
+        };
       },
     });
-    expect(() => reporter.dispose()).not.toThrow();
+    listener?.(true);
     reporter.record('billing.opened', { n: 1 });
+    expect(() => reporter.dispose()).not.toThrow();
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(5000);
+    reporter.record('billing.opened', { n: 2 });
     reporter.flush();
     expect(sent).toHaveLength(0);
     expect(consoleCalls()).toBe(0);
@@ -296,6 +308,14 @@ describe('dispose', () => {
       'visibilitychange',
     ]);
     expect(state.removeCalls).toBe(1);
+    // Every listener the reporter added, on window and on document, is removed.
+    const pairs = (spy: ReturnType<typeof vi.spyOn>) =>
+      spy.mock.calls.map((c: unknown[]) => c[0]).sort();
+    const reporterEvents = (events: unknown[]) =>
+      events.filter((e) => e === 'pagehide' || e === 'visibilitychange');
+    expect(reporterEvents(pairs(addSpy))).toEqual(reporterEvents(pairs(removeSpy)));
+    expect(pairs(docAddSpy)).toEqual(pairs(docRemoveSpy));
+    expect(vi.getTimerCount()).toBe(0);
     vi.advanceTimersByTime(5000);
     reporter.record('billing.opened', { n: 2 });
     reporter.flush();

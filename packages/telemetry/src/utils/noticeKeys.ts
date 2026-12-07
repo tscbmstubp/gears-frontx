@@ -33,3 +33,14 @@ export function createNoticeKeys(kind: BuildKind): NoticeKeys {
 export function pairKey(a: string, b: string): string {
   return JSON.stringify([a, b]);
 }
+
+const QUOTED_VALUE_LIMIT = 64;
+
+// Shortens an untrusted value quoted in a notice: at most 64 characters, then an ellipsis and the
+// original length. A shortened value is also the key of a once-per-key list, so a huge value is
+// neither printed nor stored in full.
+export function shortenQuoted(value: string): string {
+  return value.length <= QUOTED_VALUE_LIMIT
+    ? value
+    : `${value.slice(0, QUOTED_VALUE_LIMIT)}… (${value.length} characters)`;
+}

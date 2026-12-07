@@ -147,8 +147,9 @@ The client keeps one consent state, `TelemetryConsentState`: `'unknown'` (the st
 governs connectors only:
 
 - **Granted**: records and identity changes reach connectors at once.
-- **Unknown**: records are held, up to 1000 (the hold counts records, not bytes); when the hold
-  is full the oldest is dropped (a development build says so once). The latest identity is held
+- **Unknown**: records are held, up to 1000 of the shell's own records and up to 500 microfrontend
+  records (the hold counts records, not bytes); when a limit is full the oldest record under it is
+  dropped (a development build says so once). The latest identity is held
   too. A grant passes the consent
   change, then the held identity, then the held records in order. With
   `consent.holdWhileUnknown: false` those records are dropped instead of held.
@@ -242,15 +243,16 @@ connectors received. In production `getRecords()` returns `[]`.
 
 ## Changes in 0.4.0
 
-- Consent: connectors now receive records and identity changes only as consent allows. New
+- Consent: connectors receive records and identity changes only as consent allows. New
   `setConsent(state)` and `resetIdentity()` client methods, a `consent` option
   (`unsetCountsAsGranted`, default `false`; `holdWhileUnknown`, default `true`), and the
   `TelemetryConsentState` type. With the defaults, connectors get no records and no identity until
-  consent is granted; records made before that are held, up to 1000. The shipped collector is unchanged.
+  consent is granted; records made before that are held, up to 1000 of the shell's own records and up
+  to 500 microfrontend records. The shipped collector is unchanged.
 - Microfrontend reporter: the entry `@gears-frontx/telemetry/reporter` exports
   `createTelemetryReporter(options)`, which lets a microfrontend hand declared events to the shell
   through the host's channel. It stays silent and prints nothing when the shell does not accept
-  reports. A size check keeps its minified and gzipped build under 700 bytes. The reporter entry has
+  reports. A size check keeps its minified and gzipped build at most 700 bytes. The reporter entry has
   no development build.
 - Payload schema: `telemetryReportPayloadSchema` and the `TelemetryReportPayload` type describe
   what a reporter sends.
@@ -260,9 +262,9 @@ connectors received. In production `getRecords()` returns `[]`.
 - Consent hold: records from microfrontends have their own limit of 500 in the hold, separate from
   the 1000 for the shell's own records.
 
-- `destroy()`: when no teardown hook threw, an error from the final send is now thrown after the
-  connectors are flushed and shut down, instead of at once.
-- The plugin context's `logEvent` now returns `TelemetryRecord | undefined`. It is `undefined` only
+- `destroy()`: when no teardown hook threw, an error from the final send is thrown after the
+  connectors are flushed and shut down, not at once.
+- The plugin context's `logEvent` returns `TelemetryRecord | undefined`. It is `undefined` only
   in a production build with no connector and the collector off, where plugins are never set up.
 
 ## Microfrontend reporting
@@ -292,7 +294,14 @@ reporter.flush();
 reporter.dispose();
 ```
 
-On the shell side, the handler passes each payload to `client.receiveReport(payload)`. The template
+On the shell side, the handler passes each payload to `client.receiveReport(payload)`. The receiver
+refuses the whole payload for the shell's own namespace, a second entry identity for a namespace
+that is already held, more than 64 namespaces, a namespace that is empty, contains a dot, is
+reserved or is over 64 characters, and an entry identity over 256 characters. An entry whose event
+name is over 128 characters or whose data is over 2 KB is dropped on its own while the rest of the
+payload goes on. A development build shows a notice for the shell's namespace, a second entry
+identity, the 64-namespace limit, a namespace or entry identity that is too long, an event name that
+is too long and data that is too large; the other refusals are only logged. The template
 wiring (transport, schema registration, shell handler and the accepts-reports signal) lives in the
 templates repository; this package has no framework-plugin entry.
 

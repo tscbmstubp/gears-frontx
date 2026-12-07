@@ -6,6 +6,7 @@ import {
   checkPayload,
   claimNamespace,
   createReceiverChecksState,
+  PACKAGE_DEFINED_NAMES,
 } from '../receiver/checks';
 
 afterEach(() => vi.restoreAllMocks());
@@ -140,7 +141,7 @@ describe('entry check', () => {
 
   it('accepts a declared entry and ignores unknown fields', () => {
     const { result } = check(entry({ extra: 1, data: { a: 1 } }));
-    expect(result).toEqual({ name: 'billing.paid', data: { a: 1 }, time_produced: 1 });
+    expect(result).toEqual({ kind: 'declared', name: 'billing.paid', data: { a: 1 }, time_produced: 1 });
   });
 
   it.each([
@@ -235,5 +236,106 @@ describe('entry check', () => {
     checkEntry(state, long, 'billing');
     checkEntry(state, long, 'billing');
     expect(notice).toHaveBeenCalledTimes(kind === 'development' ? 1 : 0);
+  });
+});
+
+describe('quoted untrusted values', () => {
+  it('a 100000-character namespace gives one short notice, and only one', () => {
+    const { state, notice } = make('development');
+    const huge = 'n'.repeat(100000);
+    checkPayload(payload({ namespace: huge }), state);
+    checkPayload(payload({ namespace: huge }), state);
+    expect(notice).toHaveBeenCalledTimes(1);
+    expect(String(notice.mock.calls[0]?.join(' ')).length).toBeLessThan(300);
+    expect(state.notices.longNamespace.firstTime(`${'n'.repeat(64)}… (100000 characters)`)).toBe(false);
+  });
+
+  it('shortens a huge entry identity, claim values and an event name in their notices', () => {
+    const { state, notice } = make('development');
+    const huge = 'x'.repeat(100000);
+    checkPayload(payload({ mfe_entry_id: huge }), state);
+    claimNamespace(state, 'shell', huge);
+    claimNamespace(state, 'billing', 'A');
+    claimNamespace(state, 'billing', huge);
+    checkEntry(state, entry({ name: `billing.${huge}` }), 'billing');
+    expect(notice).toHaveBeenCalledTimes(4);
+    for (const call of notice.mock.calls) {
+      expect(String(call.join(' ')).length).toBeLessThan(400);
+    }
+  });
+});
+
+describe('entry fields are read once', () => {
+  it('uses the value that was checked', () => {
+    const { state } = make('development');
+    let timeReads = 0;
+    let dataReads = 0;
+    let nameReads = 0;
+    const hostile = {
+      kind: 'declared',
+      get name() {
+        nameReads += 1;
+        return nameReads === 1 ? 'billing.paid' : 42;
+      },
+      get time_produced() {
+        timeReads += 1;
+        return timeReads === 1 ? 7 : Number.NaN;
+      },
+      get data() {
+        dataReads += 1;
+        return dataReads === 1 ? { a: 1 } : 'text';
+      },
+    };
+    const result = checkEntry(state, hostile, 'billing');
+    expect(result).toEqual({ kind: 'declared', name: 'billing.paid', data: { a: 1 }, time_produced: 7 });
+    expect(timeReads).toBe(1);
+    expect(dataReads).toBe(1);
+    expect(nameReads).toBe(1);
+  });
+});
+
+describe('every accepted kind is copied and capped', () => {
+  it('a listed package name gets the copy, the cap and keeps its kind', () => {
+    const names = PACKAGE_DEFINED_NAMES as Set<string>;
+    names.add('frontx.listed');
+    try {
+      const { state, logError } = make('development');
+      const data = { a: { b: 1 } };
+      const ok = checkEntry(state, entry({ kind: 'package', name: 'frontx.listed', data }), 'billing');
+      expect(ok?.kind).toBe('package');
+      expect(ok?.data).toEqual(data);
+      expect(ok?.data).not.toBe(data);
+      const big = checkEntry(
+        state,
+        entry({ kind: 'package', name: 'frontx.listed', data: { k: 'x'.repeat(2100) } }),
+        'billing',
+      );
+      expect(big).toBeUndefined();
+      expect(logError).toHaveBeenCalledTimes(1);
+    } finally {
+      names.delete('frontx.listed');
+    }
+  });
+});
+
+describe('copy budget', () => {
+  const dropsWithDataCapNotice = (data: Record<string, unknown>) => {
+    const { state, notice, logError } = make('development');
+    expect(checkEntry(state, entry({ data }), 'billing')).toBeUndefined();
+    expect(notice).toHaveBeenCalledTimes(1);
+    expect(String(notice.mock.calls[0]?.join(' '))).toContain('is larger than 2048 bytes');
+    expect(logError).toHaveBeenCalledTimes(1);
+  };
+
+  it('drops a shared-node DAG of depth 30 with the data-cap notice', () => {
+    let node: Record<string, unknown> = { leaf: 1 };
+    for (let i = 0; i < 30; i++) {
+      node = { a: node, b: node };
+    }
+    dropsWithDataCapNotice({ root: node });
+  });
+
+  it('drops a sparse array of length 5e6 with the data-cap notice', () => {
+    dropsWithDataCapNotice({ list: new Array(5_000_000) });
   });
 });

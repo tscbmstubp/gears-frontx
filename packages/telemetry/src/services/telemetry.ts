@@ -115,7 +115,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
   // One set of receiver check state per client: the claims and the once-per-key notice lists.
   const receiveReportChecked = createReceiver({
     checks: createReceiverChecksState({
-      shellNamespace: (configRaw as { namespace?: string }).namespace,
+      shellNamespace: typeof configRaw.namespace === 'string' ? configRaw.namespace : undefined,
       inspector,
       logger,
       buildKind,
@@ -176,6 +176,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
   }
 
   // The shell's report handler calls this; the receipt never throws and returns nothing.
+  // @cpt-flow:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1
   // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-call
   function receiveReport(payload: unknown): void {
     receiveReportChecked(payload);

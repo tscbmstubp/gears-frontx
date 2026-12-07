@@ -367,7 +367,7 @@ This runs at the start attach point of `cpt-frontx-telemetry-algo-connector-deli
 1. [x] - `p1` - **IF** the client is destroyed, or the gate is closed, **RETURN** nothing at once - `inst-sp-check-closed`
 2. [x] - `p1` - Read the effective state, using `cpt-frontx-telemetry-algo-consent-gate-effective-state` - `inst-sp-read-state`
 3. [x] - `p1` - **IF** at least one connector has a record handler and the effective state is not granted - `inst-sp-check-hint`
-   1. [x] - `p1` - Show one development notice. With unknown and holding on, it says records for connectors wait in the hold, up to 1000, until `setConsent('granted')`, or that `consent.unsetCountsAsGranted` passes them at once. With unknown and holding off, or with denied, it says records for connectors are dropped until `setConsent('granted')` - `inst-sp-hint-notice`
+   1. [x] - `p1` - Show one development notice. With unknown and holding on, it says records for connectors wait in the hold, up to 1000 of the shell's own records and up to 500 microfrontend records, until `setConsent('granted')`, or that `consent.unsetCountsAsGranted` passes them at once. With unknown and holding off, or with denied, it says records for connectors are dropped until `setConsent('granted')` - `inst-sp-hint-notice`
 4. [x] - `p1` - Pass it to every connector, using `cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal`, even when it never changes later, so a connector learns the state it starts under - `inst-sp-pass`
 5. [x] - `p1` - **IF** the client was destroyed during that pass, **RETURN** at once: pass no kept identity, and let start install no listener and run no start step - `inst-sp-check-destroyed-after-state`
 6. [x] - `p1` - **IF** an identity was kept before start, handle it by the effective state read in step `inst-sp-read-state`, after the state has been passed - `inst-sp-check-kept`
@@ -568,7 +568,7 @@ At the start attach point, the gate **MUST** pass every connector with a consent
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-gate-start-hint`
 
-At the start pass, when at least one connector has a record handler and the effective state is not granted, the development build **MUST** show one notice that says what happens to records for connectors. With unknown and holding on, it says they wait in the hold, up to 1000, until `setConsent('granted')`, or that `consent.unsetCountsAsGranted` passes them at once. With unknown and holding off, or with denied, it says they are dropped until `setConsent('granted')`. It **MUST** show nothing when the state is granted or no connector has a record handler.
+At the start pass, when at least one connector has a record handler and the effective state is not granted, the development build **MUST** show one notice that says what happens to records for connectors. With unknown and holding on, it says they wait in the hold, up to 1000 of the shell's own records and up to 500 microfrontend records, until `setConsent('granted')`, or that `consent.unsetCountsAsGranted` passes them at once. With unknown and holding off, or with denied, it says they are dropped until `setConsent('granted')`. It **MUST** show nothing when the state is granted or no connector has a record handler.
 
 **Verification**: Unit tests on the gate module start a gate with a record handler under unknown with holding on, unknown with holding off and denied, and assert one notice each with the matching text. They assert no notice under granted, with `unsetCountsAsGranted` on, and with no record handler.
 

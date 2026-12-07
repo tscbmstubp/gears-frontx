@@ -55,16 +55,27 @@ test.afterAll(async () => {
 test('records handed over when the page became hidden reach the server', async ({ browser }) => {
   const context = await browser.newContext();
   const page = await context.newPage();
+  await page.clock.install();
   await page.goto(baseUrl);
   await page.waitForFunction(() => typeof window.__e2e !== 'undefined');
+  // The page's timers stand still from here, so the reporter's own hand-over delay cannot
+  // deliver the "before" records; only the page becoming hidden can.
+  await page.clock.pauseAt(Date.now() + 60_000);
 
   await page.evaluate((n) => {
     for (let i = 0; i < n; i += 1) window.__e2e.record(i, 'before');
   }, N);
   await page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
-    document.dispatchEvent(new Event('visibilitychange'));
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
   });
+  const arrivedBefore = () =>
+    posts.flatMap((p) => p.records).filter((r) => r.startsWith('before:')).length;
+  // The hide step alone hands the "before" records over; wait for one to reach the server
+  // while the page is still open, before the "after" records and the close.
+  await expect
+    .poll(arrivedBefore, { timeout: 5000, message: 'a "before" record reached the server after the hide step' })
+    .toBeGreaterThanOrEqual(1);
   await page.evaluate((m) => {
     for (let i = 0; i < m; i += 1) window.__e2e.record(i, 'after');
   }, M);
@@ -87,9 +98,9 @@ test('records handed over when the page became hidden reach the server', async (
         : 'in or before the shell page-hide flush post';
   }
   const report = {
-    handedOverOnHide: N,
+    recordedBeforeHide: N,
     arrivedFromHide: before,
-    handedOverOnPagehide: M,
+    recordedAfterHide: M,
     arrivedFromPagehide: after,
     order,
     posts: posts.map((p) => `#${p.arrival} seq=${p.seq} phase=${p.phase} [${p.records.join(',')}]`),

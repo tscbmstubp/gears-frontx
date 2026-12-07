@@ -89,16 +89,14 @@ function discard(_failure: unknown): undefined {
 // @cpt-flow:cpt-frontx-telemetry-flow-microfrontend-reporting-leave-page:p1
 export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
   options: TelemetryReporterOptions<C>,
-  // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-create
 ): TelemetryReporter<C> {
+  // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-create
   const { entryId, send, acceptsReportsSource } = options;
   const namespace = (options.namespace as string | undefined) ?? '';
   // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-create
 
   // @cpt-state:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1
-  // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-hold
   let state: ReporterState = 'NO_ANSWER';
-  // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-hold
   let buffer: TelemetryReportEntry[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   let removeSource: (() => void) | undefined;
@@ -185,6 +183,7 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
         time_produced: Date.now(),
       };
       // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-make-entry
+      // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-hold
       // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-evict-oldest
       if (buffer.length >= MAX_ENTRIES) {
         buffer.shift();
@@ -193,6 +192,7 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
       // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-add
       buffer.push(entry);
       // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-add
+      // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-hold
       // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-check-sending
       // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-sending
       if (state === 'SENDING') {

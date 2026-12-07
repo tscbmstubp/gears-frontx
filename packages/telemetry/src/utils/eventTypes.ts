@@ -50,10 +50,22 @@ export type TelemetryEventRecord = {
   context_timezone_name?: string;
   context_timezone_utc_offset?: number;
 
+  /** Set by the receiver for a microfrontend record; `logEvent` removes it from caller input. */
   context_mfe_namespace?: string;
+  /** Set by the receiver for a microfrontend record; `logEvent` removes it from caller input. */
   context_mfe_produced_time?: number;
+  /** Set by the receiver for a microfrontend record; `logEvent` removes it from caller input. */
   context_mfe_attribution?: 'declared';
 };
+
+/** The record fields only the receiver sets. */
+export type TelemetryMfeMarkKey =
+  | 'context_mfe_namespace'
+  | 'context_mfe_produced_time'
+  | 'context_mfe_attribution';
+
+/** The record a caller of `logEvent` may supply: every field except the receiver's own. */
+export type TelemetryCallerEventRecord = Omit<TelemetryEventRecord, TelemetryMfeMarkKey>;
 
 export type TelemetryApiRecord = {
   key: TelemetryRecord['id'];
@@ -72,5 +84,10 @@ export type TelemetryApiPayloadV2 = {
 export type TelemetryData = Record<string, unknown>;
 
 export type TelemetryLogEventParams =
+  | [name: TelemetryEventRecord['name'], data?: TelemetryEventRecord['data']]
+  | [options: TelemetryCallerEventRecord];
+
+/** The parameters of the internal record path, which also takes the receiver's own fields. */
+export type TelemetryRecordCallParams =
   | [name: TelemetryEventRecord['name'], data?: TelemetryEventRecord['data']]
   | [options: TelemetryEventRecord];
