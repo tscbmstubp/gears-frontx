@@ -86,7 +86,7 @@ The client's `acceptsReports()` method and the value it returns are specified by
 Out of scope, and touched only where a step meets them:
 - The flow tracker, the interaction recorders and error capture. They are later features. They bring the reporter's flow, dialog, action and error operations, the receiver's fixed list of package-defined names, and the field allowlist for each kind. The fixed list is empty in this feature, so the receiver drops every package-defined entry as an unknown name, on its own and not the whole payload.
 - The template wiring. Registering the transport and the payload schema, the shell handler that calls the receiver, and the accepts-reports signal in the shell's base domains all live in the templates repository.
-- Verified attribution, `cpt-frontx-telemetry-fr-mfe-verified-attribution`. It is not designed, because the runtime gives a handler no authenticated sender identity. Attribution is declared only.
+- Verifying which microfrontend sent a record. The runtime gives a handler no authenticated sender identity, so attribution is declared only.
 - Limiting how often a microfrontend sends. It is not designed: the DESIGN states it as a trust boundary. Payload size is capped, and a flooding microfrontend can push only other microfrontend records out of the consent hold, and can grow the collector queue where the collector is on.
 - The list and tab events, which the p3 requirement `cpt-frontx-telemetry-fr-list-tab-events` brings once the package offers them.
 
