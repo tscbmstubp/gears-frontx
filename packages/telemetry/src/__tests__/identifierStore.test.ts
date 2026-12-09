@@ -357,12 +357,23 @@ describe('session in browser storage', () => {
     expect(store.getSession()?.id).toBe(own?.id);
   });
 
-  it('counts another session that started at the reset time as from before the reset', () => {
+  it('takes the session another tab made at the reset time, so tabs applying one reset share it', () => {
     const { store, data } = setup();
     store.start('granted');
     store.resetIdentity();
-    const own = store.getSession();
     data.set(SESSION_KEY, storedSession('same-millisecond', T0));
+    expect(store.getSession()?.id).toBe('same-millisecond');
+    store.refreshSession();
+    expect(store.getSession()?.id).toBe('same-millisecond');
+  });
+
+  it('counts a session that started one millisecond before the reset as from before it', () => {
+    const { store, data } = setup();
+    store.start('granted');
+    vi.advanceTimersByTime(1);
+    store.resetIdentity();
+    const own = store.getSession();
+    data.set(SESSION_KEY, storedSession('one-millisecond-earlier', T0, Date.now()));
     expect(store.getSession()?.id).toBe(own?.id);
   });
 

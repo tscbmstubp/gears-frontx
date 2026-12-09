@@ -73,9 +73,6 @@ export function createIdentifierStore(params: {
   let resetPending = false;
   let resetApplied = false;
   let resetTime: number | undefined;
-  // Sessions this client made at the reset time itself. Their start time equals the reset time,
-  // so the reset rule would count them as from before the reset; they are its own, made after it.
-  const ownSessionsAtReset = new Set<string>();
   let sessionWriteFailed = false;
   let deviceStillToWrite = false;
   // The collector-only client reads the device identifier once, at the device plugin's setup.
@@ -101,23 +98,15 @@ export function createIdentifierStore(params: {
     }),
   };
 
-  // A stored session whose start time is not later than the reset time is from before the reset,
-  // unless this client made it at the reset time.
+  // A stored session that started earlier than the reset time is from before the reset. One that
+  // started at the reset time or later is taken: it is this client's own, or the session of
+  // another tab that applied the same reset, and the tabs then share it.
   function absentUnderResetRule(session: TelemetrySession) {
-    return (
-      resetTime !== undefined &&
-      session.startTime <= resetTime &&
-      !ownSessionsAtReset.has(session.id)
-    );
+    return resetTime !== undefined && session.startTime < resetTime;
   }
 
-  /** A new session starting now, remembered as this client's own when now is the reset time. */
   function makeSession(now: number): TelemetrySession {
-    const session = { id: crypto.randomUUID(), startTime: now, lastActivity: now };
-    if (resetTime !== undefined && now <= resetTime) {
-      ownSessionsAtReset.add(session.id);
-    }
-    return session;
+    return { id: crypto.randomUUID(), startTime: now, lastActivity: now };
   }
 
   function heldWithinWindow() {
@@ -187,7 +176,6 @@ export function createIdentifierStore(params: {
       resetPending = false;
       resetApplied = true;
       resetTime = Date.now();
-      ownSessionsAtReset.clear();
     }
     // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-reset:p1:inst-rs-before-start
     // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-apply-at-start
@@ -638,7 +626,6 @@ export function createIdentifierStore(params: {
     // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-again
     resetApplied = true;
     resetTime = now;
-    ownSessionsAtReset.clear();
     // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-again
     // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-apply
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-remember
