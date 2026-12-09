@@ -167,6 +167,11 @@ off only when it is exactly `false`. With
 `unsetCountsAsGranted` on, an unknown state, never set or set to `'unknown'`, counts as granted,
 so nothing is held.
 
+Whether records made before an answer may be kept and passed on after a grant is the application's
+decision under its own privacy rules. Set `consent.holdWhileUnknown: false` to keep nothing from
+before the answer. Either way a started client writes the device id and the session to
+`localStorage`; see *Identifiers the SDK stores*.
+
 At `start()` every connector's `onConsentChange` gets the effective state once, followed by an
 identity given before start if the state allows it. `onConsentChange` is called again only when
 the effective state changes; setting the same state passes nothing.
