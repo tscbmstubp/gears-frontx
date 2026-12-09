@@ -4,7 +4,7 @@ description: Feature specification of the telemetry identifier store: where the 
 
 # Feature: Identifier Storage
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-identifier-storage`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-identifier-storage`
 
 <!-- toc -->
 
@@ -119,7 +119,7 @@ The consent gate calls the store from four of the consent-gate feature's algorit
 
 ### Application Sets Consent And The Identifiers Follow
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-identifier-storage-follow-consent`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-identifier-storage-follow-consent`
 
 **Actor**: `cpt-frontx-telemetry-actor-application-developer`
 
@@ -137,19 +137,19 @@ The consent gate calls the store from four of the consent-gate feature's algorit
 - The application uses no connector and the client collects, the collector-only client: the store stays in browser storage and every rule in this flow is skipped.
 
 **Steps**:
-1. [ ] - `p1` - Developer creates the client with at least one application connector; the client builds the identifier store, which reads and writes nothing yet - `inst-fc-create`
-2. [ ] - `p1` - Developer may call `setConsent` before start; the gate keeps the state and the store does nothing - `inst-fc-consent-before-start`
-3. [ ] - `p1` - Developer starts the client; the gate's start pass gives the store its first mode, using `cpt-frontx-telemetry-algo-identifier-storage-start` - `inst-fc-start`
-4. [ ] - `p1` - Application records events; the session plugin takes the session through `cpt-frontx-telemetry-algo-identifier-storage-session-read` and the device plugin takes the device identifier through `cpt-frontx-telemetry-algo-identifier-storage-device-identifier` - `inst-fc-record`
-5. [ ] - `p1` - Application calls `setConsent(state)`; the gate's consent change tells the store the effective state, using `cpt-frontx-telemetry-algo-identifier-storage-consent-state`, before it passes anything to connectors - `inst-fc-set-consent`
-6. [ ] - `p1` - **IF** the effective state is granted and the store is in memory, the store switches to browser storage, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage` - `inst-fc-granted`
-7. [ ] - `p1` - **ELSE IF** the effective state is not granted, the store removes both keys and is in memory, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory` - `inst-fc-not-granted`
-8. [ ] - `p1` - Developer destroys the client; the gate's destroy drop closes the store, using `cpt-frontx-telemetry-algo-identifier-storage-destroy` - `inst-fc-destroy`
-9. [ ] - `p1` - **RETURN** nothing to the application; every call above returns as the consent-gate feature says - `inst-fc-return`
+1. [x] - `p1` - Developer creates the client with at least one application connector; the client builds the identifier store, which reads and writes nothing yet - `inst-fc-create`
+2. [x] - `p1` - Developer may call `setConsent` before start; the gate keeps the state and the store does nothing - `inst-fc-consent-before-start`
+3. [x] - `p1` - Developer starts the client; the gate's start pass gives the store its first mode, using `cpt-frontx-telemetry-algo-identifier-storage-start` - `inst-fc-start`
+4. [x] - `p1` - Application records events; the session plugin takes the session through `cpt-frontx-telemetry-algo-identifier-storage-session-read` and the device plugin takes the device identifier through `cpt-frontx-telemetry-algo-identifier-storage-device-identifier` - `inst-fc-record`
+5. [x] - `p1` - Application calls `setConsent(state)`; the gate's consent change tells the store the effective state, using `cpt-frontx-telemetry-algo-identifier-storage-consent-state`, before it passes anything to connectors - `inst-fc-set-consent`
+6. [x] - `p1` - **IF** the effective state is granted and the store is in memory, the store switches to browser storage, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage` - `inst-fc-granted`
+7. [x] - `p1` - **ELSE IF** the effective state is not granted, the store removes both keys and is in memory, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory` - `inst-fc-not-granted`
+8. [x] - `p1` - Developer destroys the client; the gate's destroy drop closes the store, using `cpt-frontx-telemetry-algo-identifier-storage-destroy` - `inst-fc-destroy`
+9. [x] - `p1` - **RETURN** nothing to the application; every call above returns as the consent-gate feature says - `inst-fc-return`
 
 ### Returning User With A Stored Grant
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-identifier-storage-returning-user`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-identifier-storage-returning-user`
 
 **Actor**: `cpt-frontx-telemetry-actor-end-user`
 
@@ -165,16 +165,16 @@ The consent gate calls the store from four of the consent-gate feature's algorit
 - Reading browser storage throws at start: the client makes its own identifiers and tries to write them.
 
 **Steps**:
-1. [ ] - `p1` - End user returns, having granted consent on an earlier visit - `inst-ru-user-returns`
-2. [ ] - `p1` - Application reads the answer it stored and calls `setConsent('granted')` before start - `inst-ru-set-before-start`
-3. [ ] - `p1` - Application starts the client; the store starts in browser storage, using `cpt-frontx-telemetry-algo-identifier-storage-start` - `inst-ru-start`
-4. [ ] - `p1` - The store takes over the stored device identifier and a valid stored session, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage` - `inst-ru-take-over`
-5. [ ] - `p1` - The session plugin finds the taken-over session at setup and records no session-start event; with no valid stored session the first refresh makes one and the event is recorded - `inst-ru-session-start`
-6. [ ] - `p1` - **RETURN** records that carry the device identifier from the earlier page load - `inst-ru-return`
+1. [x] - `p1` - End user returns, having granted consent on an earlier visit - `inst-ru-user-returns`
+2. [x] - `p1` - Application reads the answer it stored and calls `setConsent('granted')` before start - `inst-ru-set-before-start`
+3. [x] - `p1` - Application starts the client; the store starts in browser storage, using `cpt-frontx-telemetry-algo-identifier-storage-start` - `inst-ru-start`
+4. [x] - `p1` - The store takes over the stored device identifier and a valid stored session, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage` - `inst-ru-take-over`
+5. [x] - `p1` - The session plugin finds the taken-over session at setup and records no session-start event; with no valid stored session the first refresh makes one and the event is recorded - `inst-ru-session-start`
+6. [x] - `p1` - **RETURN** records that carry the device identifier from the earlier page load - `inst-ru-return`
 
 ### Application Resets The User
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-identifier-storage-reset`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-identifier-storage-reset`
 
 **Actor**: `cpt-frontx-telemetry-actor-application-developer`
 
@@ -191,17 +191,17 @@ The consent gate calls the store from four of the consent-gate feature's algorit
 - The application uses no connector: the reset clears the identity as the consent-gate feature says and leaves both identifiers as shipped.
 
 **Steps**:
-1. [ ] - `p1` - Application calls `resetIdentity()`; the gate's identity reset reaches the store, using `cpt-frontx-telemetry-algo-identifier-storage-identity-reset` - `inst-rs-call`
-2. [ ] - `p1` - **IF** the client has not started, the store remembers the reset and applies it at start, before it reads anything, using `cpt-frontx-telemetry-algo-identifier-storage-start` - `inst-rs-before-start`
-3. [ ] - `p1` - **ELSE** the store makes a new pair and writes it or removes both keys, as its mode requires - `inst-rs-after-start`
-4. [ ] - `p1` - Application records events; they carry the new pair. For a reset applied after start the session plugin records no session-start event for the new session. For a reset applied at start the first refresh makes the session, and the event is recorded as on a first visit - `inst-rs-record`
-5. [ ] - `p1` - **RETURN** nothing awaitable, as `resetIdentity()` does - `inst-rs-return`
+1. [x] - `p1` - Application calls `resetIdentity()`; the gate's identity reset reaches the store, using `cpt-frontx-telemetry-algo-identifier-storage-identity-reset` - `inst-rs-call`
+2. [x] - `p1` - **IF** the client has not started, the store remembers the reset and applies it at start, before it reads anything, using `cpt-frontx-telemetry-algo-identifier-storage-start` - `inst-rs-before-start`
+3. [x] - `p1` - **ELSE** the store makes a new pair and writes it or removes both keys, as its mode requires - `inst-rs-after-start`
+4. [x] - `p1` - Application records events; they carry the new pair. For a reset applied after start the session plugin records no session-start event for the new session. For a reset applied at start the first refresh makes the session, and the event is recorded as on a first visit - `inst-rs-record`
+5. [x] - `p1` - **RETURN** nothing awaitable, as `resetIdentity()` does - `inst-rs-return`
 
 ## 3. Processes / Business Logic (CDSL)
 
 ### Store Start
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-start`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-start`
 
 The consent gate's start pass calls this in a client with application connectors, after it reads the effective state and before it passes that state to connectors. The start pass runs before the plugins are set up and before the first session refresh, so the store has its mode and its device identifier before anything reads them. A client without application connectors does not call it: its store is in browser storage from construction and behaves as shipped.
 
@@ -210,21 +210,21 @@ The consent gate's start pass calls this in a client with application connectors
 **Output**: The store in browser storage or in memory, with a held device identifier
 
 **Steps**:
-1. [ ] - `p1` - **IF** the store is closed, **RETURN** nothing; nothing is read, written or removed - `inst-st-check-closed`
-2. [ ] - `p1` - **IF** a reset was called before start, remember now as the reset time and remember that this client has applied a reset, before anything is read from browser storage. The steps below then make or keep new identifiers: no stored device identifier is taken over, and a stored session whose start time is not later than now is absent. A reset applied at start makes no session itself: the first refresh makes one, and the session-start event is recorded as on a first visit - `inst-st-pending-reset`
-3. [ ] - `p1` - **IF** the effective state is granted - `inst-st-check-granted`
-   1. [ ] - `p1` - Switch to browser storage, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage`; the store holds no session yet, so it writes none and leaves the session to the first refresh - `inst-st-start-storage`
-   2. [ ] - `p1` - **IF** a reset was applied at this start and a write in that switch failed, remove both keys, as `inst-ir-write-failed` does, so browser storage keeps no pair from before the reset; the device identifier stays to be written with the next session write - `inst-st-reset-write-failed`
-4. [ ] - `p1` - **ELSE** the effective state is unknown or denied - `inst-st-check-not-granted`
-   1. [ ] - `p1` - Remove both keys without reading them, including ones an earlier run of the application wrote, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory` - `inst-st-remove-keys`
-   2. [ ] - `p1` - Make a new device identifier in memory for the page load - `inst-st-make-device`
-   3. [ ] - `p1` - Hold no session. The session plugin finds none at setup, the first refresh makes one, and the session-start event is recorded as on a first visit - `inst-st-no-session`
-5. [ ] - `p1` - The store has left not started: the step above set its mode, so nothing more is marked - `inst-st-mark-started`
-6. [ ] - `p1` - **RETURN** nothing - `inst-st-return`
+1. [x] - `p1` - **IF** the store is closed, **RETURN** nothing; nothing is read, written or removed - `inst-st-check-closed`
+2. [x] - `p1` - **IF** a reset was called before start, remember now as the reset time and remember that this client has applied a reset, before anything is read from browser storage. The steps below then make or keep new identifiers: no stored device identifier is taken over, and a stored session whose start time is not later than now is absent. A reset applied at start makes no session itself: the first refresh makes one, and the session-start event is recorded as on a first visit - `inst-st-pending-reset`
+3. [x] - `p1` - **IF** the effective state is granted - `inst-st-check-granted`
+   1. [x] - `p1` - Switch to browser storage, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage`; the store holds no session yet, so it writes none and leaves the session to the first refresh - `inst-st-start-storage`
+   2. [x] - `p1` - **IF** a reset was applied at this start and a write in that switch failed, remove both keys, as `inst-ir-write-failed` does, so browser storage keeps no pair from before the reset; the device identifier stays to be written with the next session write - `inst-st-reset-write-failed`
+4. [x] - `p1` - **ELSE** the effective state is unknown or denied - `inst-st-check-not-granted`
+   1. [x] - `p1` - Remove both keys without reading them, including ones an earlier run of the application wrote, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory` - `inst-st-remove-keys`
+   2. [x] - `p1` - Make a new device identifier in memory for the page load - `inst-st-make-device`
+   3. [x] - `p1` - Hold no session. The session plugin finds none at setup, the first refresh makes one, and the session-start event is recorded as on a first visit - `inst-st-no-session`
+5. [x] - `p1` - The store has left not started: the step above set its mode, so nothing more is marked - `inst-st-mark-started`
+6. [x] - `p1` - **RETURN** nothing - `inst-st-return`
 
 ### Effective State From The Gate
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-consent-state`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-consent-state`
 
 The consent gate's consent change calls this in a client with application connectors for every valid `setConsent` call, after the gate updates the set state and before it compares the effective state or passes anything to connectors. So it runs also when the effective state does not change.
 
@@ -233,56 +233,56 @@ The consent gate's consent change calls this in a client with application connec
 **Output**: The store in the mode the state requires, with both keys removed for a state that is not granted
 
 **Steps**:
-1. [ ] - `p1` - **IF** the store is closed, **RETURN** nothing - `inst-cs-check-closed`
-2. [ ] - `p1` - **IF** the store has not started, **RETURN** nothing; the start pass gives it the state the gate has then - `inst-cs-check-started`
-3. [ ] - `p1` - **IF** the effective state is granted - `inst-cs-check-granted`
-   1. [ ] - `p1` - **IF** the store is in memory, switch to browser storage, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage` - `inst-cs-to-storage`
-   2. [ ] - `p1` - **ELSE** the store is already in browser storage and nothing changes - `inst-cs-stay-storage`
-4. [ ] - `p1` - **ELSE** the effective state is unknown or denied - `inst-cs-check-not-granted`
-   1. [ ] - `p1` - Switch to memory, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory`. In memory already, this removes both keys again, also when this client never had a grant - `inst-cs-to-memory`
-5. [ ] - `p1` - **RETURN** nothing - `inst-cs-return`
+1. [x] - `p1` - **IF** the store is closed, **RETURN** nothing - `inst-cs-check-closed`
+2. [x] - `p1` - **IF** the store has not started, **RETURN** nothing; the start pass gives it the state the gate has then - `inst-cs-check-started`
+3. [x] - `p1` - **IF** the effective state is granted - `inst-cs-check-granted`
+   1. [x] - `p1` - **IF** the store is in memory, switch to browser storage, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage` - `inst-cs-to-storage`
+   2. [x] - `p1` - **ELSE** the store is already in browser storage and nothing changes - `inst-cs-stay-storage`
+4. [x] - `p1` - **ELSE** the effective state is unknown or denied - `inst-cs-check-not-granted`
+   1. [x] - `p1` - Switch to memory, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory`. In memory already, this removes both keys again, also when this client never had a grant - `inst-cs-to-memory`
+5. [x] - `p1` - **RETURN** nothing - `inst-cs-return`
 
 ### Switch To Browser Storage
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage`
 
 **Input**: The held device identifier and the held session, if any; the reset time and whether this client has applied a reset since its page loaded
 
 **Output**: The store in browser storage, with its held values taken over from browser storage or written to it
 
 **Steps**:
-1. [ ] - `p1` - Set the mode to browser storage, before any write below, since the write algorithm writes nothing outside browser-storage mode. A write below that fails leaves the store in browser storage with its held values - `inst-sw-set-mode`
-2. [ ] - `p1` - **TRY** read the stored device identifier and the stored session record - `inst-sw-read`
-3. [ ] - `p1` - **CATCH** a read that throws: log it through the shipped logger and go on as if nothing were stored - `inst-sw-read-failed`
-4. [ ] - `p1` - **IF** a device identifier is stored and this client has applied no reset since its page loaded - `inst-sw-check-device`
-   1. [ ] - `p1` - Take it over as the held device identifier - `inst-sw-take-device`
-5. [ ] - `p1` - **ELSE** this client keeps its own. A client that has applied a reset cannot tell whether the stored one is from before the reset - `inst-sw-own-device`
-   1. [ ] - `p1` - **IF** it holds no device identifier, make one - `inst-sw-make-device`
-   2. [ ] - `p1` - Write the held device identifier, using `cpt-frontx-telemetry-algo-identifier-storage-write` - `inst-sw-write-device`
-6. [ ] - `p1` - **IF** the stored session record is valid and is not absent under the reset rule - `inst-sw-check-session`
-   1. [ ] - `p1` - Take it over as the held session - `inst-sw-take-session`
-7. [ ] - `p1` - **ELSE IF** the store holds a session - `inst-sw-check-held-session`
-   1. [ ] - `p1` - Write it, using `cpt-frontx-telemetry-algo-identifier-storage-write` - `inst-sw-write-session`
-8. [ ] - `p1` - **RETURN** nothing; records already made keep the identifiers they were stamped with - `inst-sw-return`
+1. [x] - `p1` - Set the mode to browser storage, before any write below, since the write algorithm writes nothing outside browser-storage mode. A write below that fails leaves the store in browser storage with its held values - `inst-sw-set-mode`
+2. [x] - `p1` - **TRY** read the stored device identifier and the stored session record - `inst-sw-read`
+3. [x] - `p1` - **CATCH** a read that throws: log it through the shipped logger and go on as if nothing were stored - `inst-sw-read-failed`
+4. [x] - `p1` - **IF** a device identifier is stored and this client has applied no reset since its page loaded - `inst-sw-check-device`
+   1. [x] - `p1` - Take it over as the held device identifier - `inst-sw-take-device`
+5. [x] - `p1` - **ELSE** this client keeps its own. A client that has applied a reset cannot tell whether the stored one is from before the reset - `inst-sw-own-device`
+   1. [x] - `p1` - **IF** it holds no device identifier, make one - `inst-sw-make-device`
+   2. [x] - `p1` - Write the held device identifier, using `cpt-frontx-telemetry-algo-identifier-storage-write` - `inst-sw-write-device`
+6. [x] - `p1` - **IF** the stored session record is valid and is not absent under the reset rule - `inst-sw-check-session`
+   1. [x] - `p1` - Take it over as the held session - `inst-sw-take-session`
+7. [x] - `p1` - **ELSE IF** the store holds a session - `inst-sw-check-held-session`
+   1. [x] - `p1` - Write it, using `cpt-frontx-telemetry-algo-identifier-storage-write` - `inst-sw-write-session`
+8. [x] - `p1` - **RETURN** nothing; records already made keep the identifiers they were stamped with - `inst-sw-return`
 
 ### Switch To Memory
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory`
 
 **Input**: The store in either mode
 
 **Output**: The store in memory, with neither key in browser storage and its held values unchanged
 
 **Steps**:
-1. [ ] - `p1` - **TRY** remove the session key and the device key, without reading either - `inst-sm-remove`
-2. [ ] - `p1` - **CATCH** a removal that throws: log it through the shipped logger and go on - `inst-sm-remove-failed`
-3. [ ] - `p1` - Keep the held device identifier and the held session as they are - `inst-sm-keep`
-4. [ ] - `p1` - Set the mode to memory - `inst-sm-set-mode`
-5. [ ] - `p1` - **RETURN** nothing - `inst-sm-return`
+1. [x] - `p1` - **TRY** remove the session key and the device key, without reading either - `inst-sm-remove`
+2. [x] - `p1` - **CATCH** a removal that throws: log it through the shipped logger and go on - `inst-sm-remove-failed`
+3. [x] - `p1` - Keep the held device identifier and the held session as they are - `inst-sm-keep`
+4. [x] - `p1` - Set the mode to memory - `inst-sm-set-mode`
+5. [x] - `p1` - **RETURN** nothing - `inst-sm-return`
 
 ### Device Identifier For A Record
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-device-identifier`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-device-identifier`
 
 In a client with application connectors this is not reached before start: the device plugin is set up after the start pass.
 
@@ -291,14 +291,14 @@ In a client with application connectors this is not reached before start: the de
 **Output**: The device identifier the plugin stamps as `context_device_id`
 
 **Steps**:
-1. [ ] - `p1` - **IF** the client has no application connectors - `inst-dv-check-shipped`
-   1. [ ] - `p1` - At the device plugin's setup, read the stored device identifier; **IF** none is stored or the read throws, make one and write it. Log a read or write that throws through the shipped logger - `inst-dv-shipped-read`
-   2. [ ] - `p1` - **RETURN** that value; the plugin keeps it for every record of the page load - `inst-dv-shipped-return`
-2. [ ] - `p1` - **RETURN** the held device identifier, as the store's current value on every record. The store never reads browser storage for this; it reads the stored identifier only at start and on a switch to browser storage, so a later change of the held value reaches the next record - `inst-dv-return-held`
+1. [x] - `p1` - **IF** the client has no application connectors - `inst-dv-check-shipped`
+   1. [x] - `p1` - At the device plugin's setup, read the stored device identifier; **IF** none is stored or the read throws, make one and write it. Log a read or write that throws through the shipped logger - `inst-dv-shipped-read`
+   2. [x] - `p1` - **RETURN** that value; the plugin keeps it for every record of the page load - `inst-dv-shipped-return`
+2. [x] - `p1` - **RETURN** the held device identifier, as the store's current value on every record. The store never reads browser storage for this; it reads the stored identifier only at start and on a switch to browser storage, so a later change of the held value reaches the next record - `inst-dv-return-held`
 
 ### Session Read
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-session-read`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-session-read`
 
 The session manager's session accessor calls this. The session plugin calls the accessor at setup, to decide whether to record the session-start event, and for every record. In a client with application connectors this is not reached before start: the session plugin is set up after the start pass.
 
@@ -307,18 +307,18 @@ The session manager's session accessor calls this. The session plugin calls the 
 **Output**: The current session, or none
 
 **Steps**:
-1. [ ] - `p1` - **IF** the client has no application connectors, **RETURN** the stored session record if it is valid, as shipped; a read that throws gives no session - `inst-sr-shipped`
-2. [ ] - `p1` - **IF** the store is not started, closed or in memory, **RETURN** the held session if it is within the inactivity window, or none; before start the store holds none - `inst-sr-memory`
-3. [ ] - `p1` - **TRY** read the stored session record - `inst-sr-read`
-4. [ ] - `p1` - **CATCH** a read that throws: **RETURN** the held session if it is within the inactivity window, or none. The failed read is not logged, as shipped - `inst-sr-read-failed`
-5. [ ] - `p1` - **IF** the stored record is valid and is not absent under the reset rule - `inst-sr-check-stored`
-   1. [ ] - `p1` - Take it over as the held session and **RETURN** it, so tabs on the same storage share one session - `inst-sr-take-stored`
-6. [ ] - `p1` - **IF** the store holds a session within the inactivity window, **AND** the stored record is absent under the reset rule or a write has failed, **RETURN** the held session - `inst-sr-held-after-failure`
-7. [ ] - `p1` - **RETURN** none; the session plugin then refreshes, and the refresh decides whether the held session continues - `inst-sr-none`
+1. [x] - `p1` - **IF** the client has no application connectors, **RETURN** the stored session record if it is valid, as shipped; a read that throws gives no session - `inst-sr-shipped`
+2. [x] - `p1` - **IF** the store is not started, closed or in memory, **RETURN** the held session if it is within the inactivity window, or none; before start the store holds none - `inst-sr-memory`
+3. [x] - `p1` - **TRY** read the stored session record - `inst-sr-read`
+4. [x] - `p1` - **CATCH** a read that throws: **RETURN** the held session if it is within the inactivity window, or none. The failed read is not logged, as shipped - `inst-sr-read-failed`
+5. [x] - `p1` - **IF** the stored record is valid and is not absent under the reset rule - `inst-sr-check-stored`
+   1. [x] - `p1` - Take it over as the held session and **RETURN** it, so tabs on the same storage share one session - `inst-sr-take-stored`
+6. [x] - `p1` - **IF** the store holds a session within the inactivity window, **AND** the stored record is absent under the reset rule or a write has failed, **RETURN** the held session - `inst-sr-held-after-failure`
+7. [x] - `p1` - **RETURN** none; the session plugin then refreshes, and the refresh decides whether the held session continues - `inst-sr-none`
 
 ### Session Refresh
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-session-refresh`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-session-refresh`
 
 The session manager's refresh calls this. It keeps the rules of `cpt-frontx-telemetry-algo-event-collection-session-refresh`: a valid session continues, a missing or expired one gives a new session, last activity is set to now and the session is written. In a client with application connectors this is not reached before start: the first refresh and the activity listeners come after the start pass.
 
@@ -327,23 +327,23 @@ The session manager's refresh calls this. It keeps the rules of `cpt-frontx-tele
 **Output**: A held session whose last activity is now, written in browser-storage mode
 
 **Steps**:
-1. [ ] - `p1` - **IF** the client has no application connectors, run `cpt-frontx-telemetry-algo-event-collection-session-refresh` as shipped, reading and writing through the store, and **RETURN** - `inst-sf-shipped`
-2. [ ] - `p1` - **IF** the store is not started, **RETURN** nothing; nothing is made, read or written - `inst-sf-check-started`
-3. [ ] - `p1` - **IF** the store is closed or in memory - `inst-sf-check-memory`
-   1. [ ] - `p1` - **IF** the held session is within the inactivity window, continue it: keep its identifier and start time - `inst-sf-memory-continue`
-   2. [ ] - `p1` - **ELSE** make a new session with the start time now - `inst-sf-memory-new`
-   3. [ ] - `p1` - Set last activity to now and **RETURN**; nothing is written - `inst-sf-memory-return`
-4. [ ] - `p1` - **TRY** read the stored session record - `inst-sf-read`
-5. [ ] - `p1` - **CATCH** a read that throws: treat the stored record as unreadable. The failed read is not logged, as shipped - `inst-sf-read-failed`
-6. [ ] - `p1` - **IF** the stored record is valid and is not absent under the reset rule, continue it: take its identifier and start time - `inst-sf-continue-stored`
-7. [ ] - `p1` - **ELSE IF** the store holds a session, the held session is within the inactivity window, **AND** (the stored record is absent under the reset rule **OR** a write has failed **OR** the read threw), continue the held session and make no other - `inst-sf-continue-held`
-8. [ ] - `p1` - **ELSE** make a new session with the start time now - `inst-sf-new`
-9. [ ] - `p1` - Set last activity to now, hold the session, and write it, using `cpt-frontx-telemetry-algo-identifier-storage-write` - `inst-sf-write`
-10. [ ] - `p1` - **RETURN** nothing - `inst-sf-return`
+1. [x] - `p1` - **IF** the client has no application connectors, run `cpt-frontx-telemetry-algo-event-collection-session-refresh` as shipped, reading and writing through the store, and **RETURN** - `inst-sf-shipped`
+2. [x] - `p1` - **IF** the store is not started, **RETURN** nothing; nothing is made, read or written - `inst-sf-check-started`
+3. [x] - `p1` - **IF** the store is closed or in memory - `inst-sf-check-memory`
+   1. [x] - `p1` - **IF** the held session is within the inactivity window, continue it: keep its identifier and start time - `inst-sf-memory-continue`
+   2. [x] - `p1` - **ELSE** make a new session with the start time now - `inst-sf-memory-new`
+   3. [x] - `p1` - Set last activity to now and **RETURN**; nothing is written - `inst-sf-memory-return`
+4. [x] - `p1` - **TRY** read the stored session record - `inst-sf-read`
+5. [x] - `p1` - **CATCH** a read that throws: treat the stored record as unreadable. The failed read is not logged, as shipped - `inst-sf-read-failed`
+6. [x] - `p1` - **IF** the stored record is valid and is not absent under the reset rule, continue it: take its identifier and start time - `inst-sf-continue-stored`
+7. [x] - `p1` - **ELSE IF** the store holds a session, the held session is within the inactivity window, **AND** (the stored record is absent under the reset rule **OR** a write has failed **OR** the read threw), continue the held session and make no other - `inst-sf-continue-held`
+8. [x] - `p1` - **ELSE** make a new session with the start time now - `inst-sf-new`
+9. [x] - `p1` - Set last activity to now, hold the session, and write it, using `cpt-frontx-telemetry-algo-identifier-storage-write` - `inst-sf-write`
+10. [x] - `p1` - **RETURN** nothing - `inst-sf-return`
 
 ### Browser-Storage Write
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-write`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-write`
 
 In a client with application connectors this is reached before start only through the switch to browser storage that the start calls, and that switch sets the mode first.
 
@@ -352,22 +352,22 @@ In a client with application connectors this is reached before start only throug
 **Output**: The values written, or the failure remembered and logged
 
 **Steps**:
-1. [ ] - `p1` - **IF** the mode is not started, closed or memory, **RETURN** nothing; only browser-storage mode writes - `inst-wr-check-mode`
-2. [ ] - `p1` - **IF** a session write was asked - `inst-wr-check-session`
-   1. [ ] - `p1` - **TRY** write the held session - `inst-wr-write`
-   2. [ ] - `p1` - On success, forget that a write failed - `inst-wr-clear-session-failure`
-   3. [ ] - `p1` - **CATCH** a session write that throws: log it through the shipped logger, and remember that a write failed - `inst-wr-catch`
-3. [ ] - `p1` - **IF** a device write was asked, or a session write was asked and the device identifier is still to be written - `inst-wr-check-device`
-   1. [ ] - `p1` - **TRY** write the held device identifier - `inst-wr-write-device`
-   2. [ ] - `p1` - On success, forget that the device identifier is still to be written - `inst-wr-clear-device-pending`
-   3. [ ] - `p1` - **CATCH** a device write that throws - `inst-wr-catch-device`
-      1. [ ] - `p1` - Log it through the shipped logger - `inst-wr-log`
-      2. [ ] - `p1` - Remember that the device identifier is still to be written with the next session write - `inst-wr-remember`
-4. [ ] - `p1` - **RETURN** nothing; the held values stay as they are either way - `inst-wr-return`
+1. [x] - `p1` - **IF** the mode is not started, closed or memory, **RETURN** nothing; only browser-storage mode writes - `inst-wr-check-mode`
+2. [x] - `p1` - **IF** a session write was asked - `inst-wr-check-session`
+   1. [x] - `p1` - **TRY** write the held session - `inst-wr-write`
+   2. [x] - `p1` - On success, forget that a write failed - `inst-wr-clear-session-failure`
+   3. [x] - `p1` - **CATCH** a session write that throws: log it through the shipped logger, and remember that a write failed - `inst-wr-catch`
+3. [x] - `p1` - **IF** a device write was asked, or a session write was asked and the device identifier is still to be written - `inst-wr-check-device`
+   1. [x] - `p1` - **TRY** write the held device identifier - `inst-wr-write-device`
+   2. [x] - `p1` - On success, forget that the device identifier is still to be written - `inst-wr-clear-device-pending`
+   3. [x] - `p1` - **CATCH** a device write that throws - `inst-wr-catch-device`
+      1. [x] - `p1` - Log it through the shipped logger - `inst-wr-log`
+      2. [x] - `p1` - Remember that the device identifier is still to be written with the next session write - `inst-wr-remember`
+4. [x] - `p1` - **RETURN** nothing; the held values stay as they are either way - `inst-wr-return`
 
 ### Identity Reset Of The Identifiers
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-identity-reset`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-identity-reset`
 
 The consent gate's identity reset calls this in a client with application connectors, for the client's own `resetIdentity()`. It is one operation and knows nothing of tabs, so a reset reported from another tab can call the same operation.
 
@@ -376,19 +376,19 @@ The consent gate's identity reset calls this in a client with application connec
 **Output**: The result of a reset after start: a new held session and a new held device identifier; in browser-storage mode both written, in memory mode both keys removed. A reset applied at start gives a new held device identifier and no session
 
 **Steps**:
-1. [ ] - `p1` - **IF** the store is closed, **RETURN** nothing - `inst-ir-check-closed`
-2. [ ] - `p1` - **IF** the store has not started, remember that a reset was called and **RETURN** nothing; nothing is read or written, and the store applies it at start, using `cpt-frontx-telemetry-algo-identifier-storage-start` - `inst-ir-before-start`
-3. [ ] - `p1` - Remember now as the reset time and remember that this client has applied a reset since its page loaded. From then on a stored session whose start time is not later than the reset time is absent - `inst-ir-remember`
-4. [ ] - `p1` - Make a new device identifier and a new session, with the start time and last activity now. No session-start event is recorded for it, as for a session renewed after inactivity - `inst-ir-make-pair`
-5. [ ] - `p1` - **IF** the store is in browser storage - `inst-ir-check-storage`
-   1. [ ] - `p1` - Write the new session and the new device identifier, using `cpt-frontx-telemetry-algo-identifier-storage-write` - `inst-ir-write`
-   2. [ ] - `p1` - **IF** either write failed, remove both keys, as `inst-sm-remove` and `inst-sm-remove-failed` do, so a removal that throws is logged. Remember that a session write has failed, so the session read returns the held session and the next refresh continues it and writes it again. Remember also that the device identifier is still to be written, so it is written with the next session write and browser storage keeps no pair from before the reset - `inst-ir-write-failed`
-6. [ ] - `p1` - **ELSE** the store is in memory: remove both keys again, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory` - `inst-ir-memory-remove`
-7. [ ] - `p1` - **RETURN** nothing - `inst-ir-return`
+1. [x] - `p1` - **IF** the store is closed, **RETURN** nothing - `inst-ir-check-closed`
+2. [x] - `p1` - **IF** the store has not started, remember that a reset was called and **RETURN** nothing; nothing is read or written, and the store applies it at start, using `cpt-frontx-telemetry-algo-identifier-storage-start` - `inst-ir-before-start`
+3. [x] - `p1` - Remember now as the reset time and remember that this client has applied a reset since its page loaded. From then on a stored session whose start time is not later than the reset time is absent - `inst-ir-remember`
+4. [x] - `p1` - Make a new device identifier and a new session, with the start time and last activity now. No session-start event is recorded for it, as for a session renewed after inactivity - `inst-ir-make-pair`
+5. [x] - `p1` - **IF** the store is in browser storage - `inst-ir-check-storage`
+   1. [x] - `p1` - Write the new session and the new device identifier, using `cpt-frontx-telemetry-algo-identifier-storage-write` - `inst-ir-write`
+   2. [x] - `p1` - **IF** either write failed, remove both keys, as `inst-sm-remove` and `inst-sm-remove-failed` do, so a removal that throws is logged. Remember that a session write has failed, so the session read returns the held session and the next refresh continues it and writes it again. Remember also that the device identifier is still to be written, so it is written with the next session write and browser storage keeps no pair from before the reset - `inst-ir-write-failed`
+6. [x] - `p1` - **ELSE** the store is in memory: remove both keys again, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory` - `inst-ir-memory-remove`
+7. [x] - `p1` - **RETURN** nothing - `inst-ir-return`
 
 ### Store Destroy
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-destroy`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-destroy`
 
 The consent gate's destroy drop calls this in a client with application connectors. Records a destroy hook makes before then still read and write through the store as usual.
 
@@ -397,14 +397,14 @@ The consent gate's destroy drop calls this in a client with application connecto
 **Output**: A closed store
 
 **Steps**:
-1. [ ] - `p1` - Mark the store closed. From then on it reads, writes and removes nothing in browser storage, and a session read gives the held session from memory - `inst-ds-close`
-2. [ ] - `p1` - **RETURN** nothing; a consent change after destroy is ignored by the gate, so the keys stay as they are until a client next starts - `inst-ds-return`
+1. [x] - `p1` - Mark the store closed. From then on it reads, writes and removes nothing in browser storage, and a session read gives the held session from memory - `inst-ds-close`
+2. [x] - `p1` - **RETURN** nothing; a consent change after destroy is ignored by the gate, so the keys stay as they are until a client next starts - `inst-ds-return`
 
 ## 4. States (CDSL)
 
 ### Identifier Storage Mode State Machine
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-state-identifier-storage-mode`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-state-identifier-storage-mode`
 
 **States**: not started, memory, browser storage, closed
 
@@ -415,29 +415,29 @@ This machine is for a client with application connectors. A client without appli
 Session read, session refresh, the device identifier and the write are not reachable in the not-started state, because the plugins and the activity listeners are set up after the start pass. The one exception is the switch to browser storage the start calls, which leaves not started before it writes. Closed is terminal, and no transition returns to not started.
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** not started **TO** memory **WHEN** the start pass gives an effective state that is unknown or denied; both keys are removed unread and a new device identifier is made - `inst-md-start-memory`
-2. [ ] - `p1` - **FROM** not started **TO** browser storage **WHEN** the start pass gives a granted effective state; stored identifiers are taken over as the switch to browser storage allows - `inst-md-start-storage`
-3. [ ] - `p1` - **FROM** memory **TO** browser storage **WHEN** the effective state changes to granted; the held values are written where browser storage has none - `inst-md-memory-storage`
-4. [ ] - `p1` - **FROM** browser storage **TO** memory **WHEN** the effective state changes to unknown or denied; both keys are removed and the held values are kept - `inst-md-storage-memory`
-5. [ ] - `p1` - **FROM** memory **TO** memory **WHEN** a state that is not granted is set again, or an identity reset is applied; both keys are removed again - `inst-md-memory-memory`
-6. [ ] - `p1` - **FROM** browser storage **TO** browser storage **WHEN** granted is set again, which changes nothing, or an identity reset is applied, which writes the new pair - `inst-md-storage-storage`
-7. [ ] - `p1` - **FROM** not started **TO** not started **WHEN** consent is set or a reset is called before start; nothing is read or written, and a reset is remembered for start - `inst-md-before-start`
-8. [ ] - `p1` - **FROM** not started, memory or browser storage **TO** closed **WHEN** the destroy drop runs; nothing is read, written or removed afterwards - `inst-md-close`
+1. [x] - `p1` - **FROM** not started **TO** memory **WHEN** the start pass gives an effective state that is unknown or denied; both keys are removed unread and a new device identifier is made - `inst-md-start-memory`
+2. [x] - `p1` - **FROM** not started **TO** browser storage **WHEN** the start pass gives a granted effective state; stored identifiers are taken over as the switch to browser storage allows - `inst-md-start-storage`
+3. [x] - `p1` - **FROM** memory **TO** browser storage **WHEN** the effective state changes to granted; the held values are written where browser storage has none - `inst-md-memory-storage`
+4. [x] - `p1` - **FROM** browser storage **TO** memory **WHEN** the effective state changes to unknown or denied; both keys are removed and the held values are kept - `inst-md-storage-memory`
+5. [x] - `p1` - **FROM** memory **TO** memory **WHEN** a state that is not granted is set again, or an identity reset is applied; both keys are removed again - `inst-md-memory-memory`
+6. [x] - `p1` - **FROM** browser storage **TO** browser storage **WHEN** granted is set again, which changes nothing, or an identity reset is applied, which writes the new pair - `inst-md-storage-storage`
+7. [x] - `p1` - **FROM** not started **TO** not started **WHEN** consent is set or a reset is called before start; nothing is read or written, and a reset is remembered for start - `inst-md-before-start`
+8. [x] - `p1` - **FROM** not started, memory or browser storage **TO** closed **WHEN** the destroy drop runs; nothing is read, written or removed afterwards - `inst-md-close`
 
 ### Reset Marker State Machine
 
-- [ ] `p2` - **ID**: `cpt-frontx-telemetry-state-identifier-storage-reset`
+- [x] `p2` - **ID**: `cpt-frontx-telemetry-state-identifier-storage-reset`
 
 **States**: none, pending, applied
 
 **Initial State**: none
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** none **TO** pending **WHEN** a reset is called before start - `inst-rm-pending`
-2. [ ] - `p1` - **FROM** pending **TO** pending **WHEN** another reset is called before start; the store keeps one pending reset - `inst-rm-pending-again`
-3. [ ] - `p1` - **FROM** pending **TO** applied **WHEN** the store starts; the reset time is set before anything is read - `inst-rm-apply-at-start`
-4. [ ] - `p1` - **FROM** none **TO** applied **WHEN** a reset is called after start; the reset time is set - `inst-rm-apply`
-5. [ ] - `p1` - **FROM** applied **TO** applied **WHEN** another reset is applied; the reset time moves to it, and the client still takes over no stored device identifier for the rest of its page load - `inst-rm-again`
+1. [x] - `p1` - **FROM** none **TO** pending **WHEN** a reset is called before start - `inst-rm-pending`
+2. [x] - `p1` - **FROM** pending **TO** pending **WHEN** another reset is called before start; the store keeps one pending reset - `inst-rm-pending-again`
+3. [x] - `p1` - **FROM** pending **TO** applied **WHEN** the store starts; the reset time is set before anything is read - `inst-rm-apply-at-start`
+4. [x] - `p1` - **FROM** none **TO** applied **WHEN** a reset is called after start; the reset time is set - `inst-rm-apply`
+5. [x] - `p1` - **FROM** applied **TO** applied **WHEN** another reset is applied; the reset time moves to it, and the client still takes over no stored device identifier for the rest of its page load - `inst-rm-again`
 
 ## 5. Definitions of Done
 
@@ -445,7 +445,7 @@ Unit tests that need to see what a record cannot, such as the mode, the reset ti
 
 ### The Client Without Connectors Is As Shipped
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-shipped-without-connectors`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-shipped-without-connectors`
 
 A client without application connectors that collects, the collector-only client, **MUST** keep the store in browser storage and **MUST** behave as shipped: the device plugin reads the device identifier once at setup, a session read that throws gives no session, and an identity reset leaves both identifiers as they are. The collector-only client **MUST** produce the same keys and record fields as the shipped collector.
 
@@ -461,7 +461,7 @@ A client without application connectors that collects, the collector-only client
 
 ### The Mode Follows The Effective State
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-mode-follows-consent`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-mode-follows-consent`
 
 In a client with application connectors, the store **MUST** be in browser storage while the effective state is granted and in memory while it is unknown or denied. It **MUST** take its first mode at start from the state the gate has then, including a state set before start, and **MUST NOT** read, write or remove anything before start.
 
@@ -478,7 +478,7 @@ In a client with application connectors, the store **MUST** be in browser storag
 
 ### Start In Memory
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-memory-start`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-memory-start`
 
 Starting in memory, the store **MUST** remove both keys without reading them, **MUST** make a device identifier in memory, and **MUST** hold no session until the first refresh makes one, so the session plugin records the session-start event. The inactivity rule **MUST** apply to the in-memory session.
 
@@ -493,7 +493,7 @@ Starting in memory, the store **MUST** remove both keys without reading them, **
 
 ### Switch To Browser Storage
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-switch-to-storage`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-switch-to-storage`
 
 On a start granted and on a switch to browser storage, the store **MUST** take over a stored device identifier and a valid stored session, and **MUST** write its own in-memory value where browser storage has none. A client that has applied a reset since its page loaded **MUST NOT** take over a stored device identifier and **MUST** write its own.
 
@@ -508,7 +508,7 @@ On a start granted and on a switch to browser storage, the store **MUST** take o
 
 ### Switch To Memory And Repeated Removal
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-switch-to-memory`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-switch-to-memory`
 
 On a switch to memory, the store **MUST** remove both keys and keep its held values. In memory, it **MUST** remove both keys again every time a state that is not granted is set, also when the client never had a grant, and on every identity reset.
 
@@ -523,7 +523,7 @@ On a switch to memory, the store **MUST** remove both keys and keep its held val
 
 ### The Device Identifier
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-device-identifier`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-device-identifier`
 
 In a client with application connectors, the store **MUST** hold the device identifier in memory in both modes and give the device plugin that value on every record. It **MUST** read the stored identifier only at start and on a switch to browser storage. It **MUST** write it when it makes one in browser-storage mode, on a switch to browser storage, and again with the next session write after a failed write.
 
@@ -538,7 +538,7 @@ In a client with application connectors, the store **MUST** hold the device iden
 
 ### The Session In Browser Storage
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-session`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-session`
 
 In browser-storage mode, the store **MUST** read the stored session on every record and every refresh, so clients on the same storage share one session. A missing or expired record **MUST** give a new session. Where the stored record is absent under the reset rule, or a write has failed, a refresh **MUST** continue the held session and **MUST NOT** make another.
 
@@ -553,7 +553,7 @@ In browser-storage mode, the store **MUST** read the stored session on every rec
 
 ### The Identity Reset Of The Identifiers
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-identity-reset`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-identity-reset`
 
 In a client with application connectors, `resetIdentity()` called after start **MUST** make a new session and a new device identifier, **MUST** write them in browser-storage mode, and **MUST** record no session-start event. It **MUST** remember the reset time and treat a stored session whose start time is not later than it as absent. When the write fails, it **MUST** remove both keys and write the device identifier again with the next session write. A reset called before start **MUST** be applied at start, before anything is read from browser storage. It makes a new device identifier and no session: the first refresh makes the session, and the session-start event **MUST** be recorded as on a first visit. When a write at that start fails, the store **MUST** remove both keys.
 
@@ -569,7 +569,7 @@ In a client with application connectors, `resetIdentity()` called after start **
 
 ### Storage Failures Keep Records Whole
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-storage-failure`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-storage-failure`
 
 When a browser-storage read, write or removal throws, the store **MUST** keep working from its held values. A record **MUST** still carry a session and a device identifier, and no throw **MUST** reach the application. Every failed write, every failed removal and a failed read during a switch to browser storage **MUST** go to the shipped logger. A failed session read on a record or a refresh **MUST** stay silent, as shipped.
 
@@ -589,7 +589,7 @@ When a browser-storage read, write or removal throws, the store **MUST** keep wo
 
 ### Only The Store Touches The Keys
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-single-owner`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-single-owner`
 
 Only the identifier store **MUST** read, write or remove the two keys. The session manager and the device plugin **MUST** go through it, in both kinds of client.
 
@@ -604,7 +604,7 @@ Only the identifier store **MUST** read, write or remove the two keys. The sessi
 
 ### The Gate Tells The Store First
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-gate-tells-store`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-gate-tells-store`
 
 In a client with application connectors, the consent gate **MUST** tell the store the effective state at start, at every change, and every time a state that is not granted is set again, before it passes a change to connectors. It **MUST** have the store replace the identifiers on every `resetIdentity()` and close the store at the destroy drop.
 
@@ -623,7 +623,7 @@ In a client with application connectors, the consent gate **MUST** tell the stor
 
 ### The Collector Beside Connectors Carries The Store's Identifiers
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-collector-beside-connectors`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-collector-beside-connectors`
 
 In a client with application connectors and the collector on, the collector's records **MUST** carry the session and device identifiers the store holds, in memory or stored, and **MUST** follow a reset with them.
 
@@ -638,7 +638,7 @@ In a client with application connectors and the collector on, the collector's re
 
 ### Nothing After Destroy
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-destroy`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-destroy`
 
 After the destroy drop, the store **MUST** read, write and remove nothing. A consent change made then **MUST** leave the keys as they are.
 
@@ -652,14 +652,14 @@ After the destroy drop, the store **MUST** read, write and remove nothing. A con
 
 ### Every Ordering Keeps The Three Promises
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-ordering`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-ordering`
 
 The store **MUST** keep three promises for one client and a fresh client on the same browser storage, in every ordering of their events:
 - While the effective state is not granted in a started client that is not destroyed, browser storage holds neither key. A removal that throws is logged, and this promise is checked without that failure.
 - After a reset, the client never stamps a session or a device identifier made before it.
 - A client that starts granted with a stored device identifier, and with no reset called before start, keeps it, in memory and in browser storage.
 
-**Verification**: One test runs every sequence of up to 5 events drawn from these, and a seeded random walk of longer sequences, on a real client with a storage stand-in and fake timers: start, consent granted, consent denied, consent unknown, reset, record, storage full on, storage full off, destroy, and a new client start on the same storage after the first client is destroyed. Consent and reset can come before start. It checks the first promise after every event, the second on every record, and the third at every start. It runs once with empty storage and once with a stored device identifier and a valid session, each with `unsetCountsAsGranted` off and on. A broken promise fails the test and prints the ordering.
+**Verification**: One test runs every sequence of up to 5 events drawn from these, and a seeded random walk of longer sequences, on a real client with a storage stand-in and fake timers: start, consent granted, consent denied, consent unknown, reset, record, storage full on, storage full off, destroy, and a new client on the same storage after the first client is destroyed, which the later events then act on. Consent and reset can come before start. An event that cannot apply at its place, such as a start of a started client or a record with no started client, is left out of a sequence, since that sequence does what the shorter one does. It checks the first promise after every event, the second on every record, and the third at every start. It runs once with empty storage and once with a stored device identifier and a valid session, each with `unsetCountsAsGranted` off and on. A broken promise fails the test and prints the ordering.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-identifier-storage-start`
@@ -673,7 +673,7 @@ The store **MUST** keep three promises for one client and a fresh client on the 
 
 ### Existing Tests And Artifact Checks Pass
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-checks-pass`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-checks-pass`
 
 The package's existing tests **MUST** keep passing, and `cfs validate` **MUST** report no error.
 
@@ -684,18 +684,18 @@ The package's existing tests **MUST** keep passing, and `cfs validate` **MUST** 
 
 ## 6. Acceptance Criteria
 
-- [ ] A client without application connectors that collects keeps both identifiers in browser storage and behaves as shipped; a production build in the state without a connector stores nothing, as the connector-delivery feature says.
-- [ ] In a client with application connectors, browser storage holds neither key while the effective state is unknown or denied, and the store removes both keys again each time such a state is set.
-- [ ] A client with application connectors reads and writes nothing before start, and takes its first mode from the state the gate has at start.
-- [ ] A client that starts in memory records the session-start event and stamps an in-memory pair that the inactivity rule governs.
-- [ ] A grant writes the held pair or takes over valid stored ones; a client that has applied a reset takes over no stored device identifier.
-- [ ] The device identifier is read from browser storage only at start and on a switch to browser storage.
-- [ ] After a reset, records carry a new session and a new device identifier, and no session from before the reset is stamped. A reset applied after start records no session-start event; a reset called before start records it as on a first visit.
-- [ ] A reset called before start is applied at start, before anything is read.
-- [ ] A storage read, write or removal that throws leaves every record with a session and a device identifier; a failed write, a failed removal and a failed read during a switch are logged.
-- [ ] Only the store reads or writes the two keys.
-- [ ] The consent gate tells the store the effective state before it passes a change to connectors.
-- [ ] The collector beside connectors carries the store's identifiers.
-- [ ] After destroy the store does nothing.
-- [ ] The ordering test finds no ordering that breaks the three promises.
-- [ ] The package's existing tests pass and `cfs validate` reports no error.
+- [x] A client without application connectors that collects keeps both identifiers in browser storage and behaves as shipped; a production build in the state without a connector stores nothing, as the connector-delivery feature says.
+- [x] In a client with application connectors, browser storage holds neither key while the effective state is unknown or denied, and the store removes both keys again each time such a state is set.
+- [x] A client with application connectors reads and writes nothing before start, and takes its first mode from the state the gate has at start.
+- [x] A client that starts in memory records the session-start event and stamps an in-memory pair that the inactivity rule governs.
+- [x] A grant writes the held pair or takes over valid stored ones; a client that has applied a reset takes over no stored device identifier.
+- [x] The device identifier is read from browser storage only at start and on a switch to browser storage.
+- [x] After a reset, records carry a new session and a new device identifier, and no session from before the reset is stamped. A reset applied after start records no session-start event; a reset called before start records it as on a first visit.
+- [x] A reset called before start is applied at start, before anything is read.
+- [x] A storage read, write or removal that throws leaves every record with a session and a device identifier; a failed write, a failed removal and a failed read during a switch are logged.
+- [x] Only the store reads or writes the two keys.
+- [x] The consent gate tells the store the effective state before it passes a change to connectors.
+- [x] The collector beside connectors carries the store's identifiers.
+- [x] After destroy the store does nothing.
+- [x] The ordering test finds no ordering that breaks the three promises.
+- [x] The package's existing tests pass and `cfs validate` reports no error.

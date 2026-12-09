@@ -106,7 +106,7 @@ it cannot be started again.
 | `acceptsReports()`     | `boolean`         | Whether this client takes reports anywhere. Fixed at construction.                  |
 | `getRecords()`         | `TelemetryRecord[]` | The latest enriched records (up to 1000) in a development build; `[]` in production. |
 | `setConsent(state)`    | `void`            | Set the consent state: `'unknown'`, `'granted'` or `'denied'`. Governs connectors only. Never throws; an invalid value is ignored and logged. See *Consent*. |
-| `resetIdentity()`      | `void`            | Clear the user id from later events and tell connectors the identity is cleared, as consent allows. Never throws. |
+| `resetIdentity()`      | `void`            | Clear the user id from later events and tell connectors the identity is cleared, as consent allows. With connectors, also replace the session and the device id. Never throws. |
 | `plugin(...plugins)`   | `TelemetryService`| Register plugins. Falsy entries are ignored, so `cond && myPlugin()` is safe.       |
 | `destroy()`            | `void`            | Run the `destroy` hooks, send the queue, then call every connector's `onFlush` and `onShutdown`, remove listeners (page listeners included), stop collecting. |
 
@@ -169,8 +169,11 @@ so nothing is held.
 
 Whether records made before an answer may be kept and passed on after a grant is the application's
 decision under its own privacy rules. Set `consent.holdWhileUnknown: false` to keep nothing from
-before the answer. Either way a started client writes the device id and the session to
-`localStorage`; see *Identifiers the SDK stores*.
+before the answer.
+
+Consent also decides where a client with connectors keeps the device id and the session. While the
+effective state is granted they are in `localStorage`; while it is unknown or denied they live in
+memory only and both keys are removed. See *Identifiers the SDK stores*.
 
 At `start()` every connector's `onConsentChange` gets the effective state once, followed by an
 identity given before start if the state allows it. `onConsentChange` is called again only when
@@ -178,7 +181,9 @@ the effective state changes; setting the same state passes nothing.
 
 `identify(id)` keeps stamping later records as before, and passes the identity to connectors as
 consent allows. `resetIdentity()` clears the stamp and passes a cleared identity (`undefined`):
-at once when granted, held for the grant when unknown, dropped when denied.
+at once when granted, held for the grant when unknown, dropped when denied. In a client with
+connectors it also replaces the session and the device id with new ones, so the next user's records
+share neither with the previous user's.
 
 A call to `setConsent`, `identify` or `resetIdentity` made from a connector handler waits until the
 current gate step finishes, then runs in order. After `destroy()` nothing reaches connectors.
@@ -266,6 +271,9 @@ connectors received. In production `getRecords()` returns `[]`.
   `context_mfe_attribution: 'declared'` to the record.
 - Consent hold: records from microfrontends have their own limit of 500 in the hold, separate from
   the 1000 for the shell's own records.
+- Identifier storage: a client with connectors keeps the device id and the session in
+  `localStorage` only while consent is granted, and in memory otherwise. `resetIdentity()` replaces
+  both in such a client. A client without connectors stores them as before.
 
 - `destroy()`: when no teardown hook threw, an error from the final send is thrown after the
   connectors are flushed and shut down, not at once.
@@ -450,8 +458,23 @@ user typed, and `identify()` does not affect it, but it does correlate every eve
 across sessions, reloads and signed-out visits. Treat it as personal data in your own privacy
 assessment, and disclose it wherever you disclose cookies.
 
-`enabled: false` does not stop either key from being written - it only skips the POST (see
-`enabled` above). Gate `start()` itself on consent if the device id must not be written before then.
+A client with connectors writes the two keys only while consent is granted:
+
+- **Granted** (set before or after `start()`, or unknown with `consent.unsetCountsAsGranted: true`):
+  both keys are in `localStorage`. A stored device id and a stored session that is still active are
+  taken over, so a returning user keeps them. Call `setConsent('granted')` before `start()` for
+  that; a client that starts without the grant removes the stored keys.
+- **Unknown or denied**: both keys are removed, and removed again each time such a state is set.
+  Records still carry a device id and a session. They live in memory and end with the page.
+- `resetIdentity()` replaces both. Under a grant the new pair is written; otherwise it stays in
+  memory.
+- When `localStorage` throws, records keep their identifiers from memory.
+
+A client without connectors, which sends through the collector only, writes both keys from
+`start()` whatever the consent state, and `resetIdentity()` leaves them as they are. For that
+client, `enabled: false` does not stop either key from being written - it only skips the POST (see
+`enabled` above) - so gate `start()` itself on consent if the device id must not be written before
+then.
 
 To forget a device, remove the key, then build a new client and `start()` it — a client is
 single-use, so the id is minted by the next client's `start()`:

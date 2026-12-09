@@ -21,6 +21,7 @@
 
 // Consent gate. The pass-through stage hands each record to the consent rules, which drop,
 // hold or pass one frozen copy according to the effective consent state.
+import type { IdentifierStore } from '../managers/identifierStore';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import type { TelemetryLoggerService } from '../utils/logger';
 import type { TelemetryUserId } from '../utils/eventTypes';
@@ -155,6 +156,8 @@ export function createConsentGate(params: {
   inspector: Pick<Inspector, 'notice'>;
   /** Whether any connector has a record handler; the start pass hints at consent only then. */
   hasRecordHandler?: boolean;
+  /** The identifier store of a client with application connectors; absent otherwise. */
+  identifierStore?: Pick<IdentifierStore, 'start' | 'consentState' | 'resetIdentity' | 'destroy'>;
 }): ConsentGate {
   const state: ConsentGateState = {
     consent: 'unknown',
@@ -483,6 +486,11 @@ export function createConsentGate(params: {
     const before = effectiveState();
     setState(next);
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-update
+    // Told on every valid call, also when the effective state stays the same, and before any
+    // connector hears of a change: a state that is not granted, set again, removes both keys again.
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-tell-store
+    params.identifierStore?.consentState(effectiveState());
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-tell-store
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-check-same
     const after = effectiveState();
     // @cpt-begin:cpt-frontx-telemetry-state-consent-gate-consent-state:p1:inst-cs-same-state
@@ -642,6 +650,10 @@ export function createConsentGate(params: {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-strip-held
     state.hold = state.hold.map((held) => ({ copy: removeUserFields(held.copy, true), marked: held.marked }));
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-strip-held
+    // Before start the store remembers the reset and applies it at start, before it reads anything.
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-replace-identifiers
+    params.identifierStore?.resetIdentity();
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-replace-identifiers
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-before-start
     if (!deps.isDispatchOpen()) {
       state.keptIdentity = undefined;
@@ -698,6 +710,11 @@ export function createConsentGate(params: {
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-read-state
       const effective = effectiveState();
       // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-read-state
+      // The store takes its first mode before any connector is called and before a plugin reads
+      // either identifier.
+      // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-tell-store
+      params.identifierStore?.start(effective);
+      // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-tell-store
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-check-hint
       if (params.hasRecordHandler && effective !== 'granted') {
         // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-start-notice
@@ -758,6 +775,9 @@ export function createConsentGate(params: {
     state.keptIdentity = undefined;
     state.queue = [];
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-destroy-drop:p1:inst-dd-drop-all
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-destroy-drop:p1:inst-dd-close-store
+    params.identifierStore?.destroy();
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-destroy-drop:p1:inst-dd-close-store
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-destroy-drop:p1:inst-dd-close
     state.closed = true;
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-destroy-drop:p1:inst-dd-close

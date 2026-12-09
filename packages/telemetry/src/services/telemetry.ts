@@ -1,7 +1,11 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-gate-collector-unchanged:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-gate-tells-store:p1
+// @cpt-flow:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1
+// @cpt-flow:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-gate-input-validation:p1
 import { createEventsManager } from '../managers/events';
 import { createPluginsManager } from '../managers/plugins';
+import { createIdentifierStore } from '../managers/identifierStore';
 import { createSessionManager } from '../managers/session';
 import { createUserInfoManager } from '../managers/userInfo';
 import { telemetryAppInfoPlugin } from '../plugins/appInfo';
@@ -84,8 +88,18 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
   // (`unsetCountsAsGranted` false, `holdWhileUnknown` true).
   // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-create-client
   // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-init-gate
+  // Built here and silent until start: it reads and writes nothing in browser storage yet. Only a
+  // client with application connectors has its store follow the consent gate.
+  // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-create
+  const identifierStore = createIdentifierStore({
+    config,
+    logger,
+    followsConsent: config.connectors.length > 0,
+  });
+  // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-create
   const gate = createConsentGate({
     consent: configRaw.consent,
+    identifierStore: identifierStore.followsConsent ? identifierStore : undefined,
     inspector,
     hasRecordHandler: config.connectors.some((connector) => !!connector.onRecord),
   });
@@ -108,7 +122,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
   };
   // @cpt-end:cpt-frontx-telemetry-flow-event-collection-instrument:p1:inst-normalize-config
   // @cpt-begin:cpt-frontx-telemetry-flow-event-collection-instrument:p1:inst-construct-managers
-  const sessionManager = createSessionManager(context);
+  const sessionManager = createSessionManager(identifierStore);
   const eventsManager = createEventsManager(context);
   const userInfoManager = createUserInfoManager(context);
   const pluginsManager = createPluginsManager(context, sessionManager, eventsManager);
@@ -277,14 +291,20 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     try {
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-ask-user
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-call-set-consent
+      // A returning user's stored grant is set here before `start()`, so the identifier store
+      // starts in browser storage and keeps the stored identifiers.
+      // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-set-before-start
       gate.setConsent(state, gateDeps);
+      // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-set-before-start
       // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-call-set-consent
       // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-ask-user
     } catch (error) {
       logger.logError('Telemetry: setConsent failed inside the consent gate.', error);
     }
     // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-return
+    // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-return
     return;
+    // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-return
     // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-return
   }
 
@@ -419,7 +439,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     // @cpt-begin:cpt-frontx-telemetry-algo-event-collection-start:p1:inst-register-builtins
     plugin(
       sessionPlugin(),
-      devicePlugin(),
+      devicePlugin(identifierStore),
       config.navigationCapture && navigationPlugin(),
       telemetryAppInfoPlugin(),
       autocapturePlugin(),
