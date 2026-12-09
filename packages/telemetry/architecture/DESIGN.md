@@ -76,7 +76,7 @@ Requirements that significantly influence architecture decisions.
 | `cpt-frontx-telemetry-fr-declared-events` | The client takes the application's event catalog as a type parameter. Its typed record call accepts only declared names and their data shapes, so a wrong name or shape fails type-checking before the application runs. The shipped untyped `logEvent` keeps working unchanged. The client and the reporter can each be created with a catalog version, one value for every event a namespace declares in one build. Each declared-event record carries it, so a backend can tell apart the data shapes of two builds that are live at once. A declared name is lower case, which the catalog type checks. After the namespace it names an object and then what happened to it, in the past tense, as in `orders.order_created`; that order is a convention the connection guide states and the templates check where code is written. |
 | `cpt-frontx-telemetry-fr-event-namespace` | An event name is a list of segments separated by a dot. Events the package defines use the reserved first segment `frontx`, which the catalog type refuses for declared names. Until the decision record retires them, the catalog type also refuses, as declared names, the names the shipped package records itself: `page_view`, `session_start`, and any name starting with `autocapture_`. A microfrontend's catalog type requires every name to start with that microfrontend's namespace. The shell's client is created with a namespace for the shell's own declared events, and the shell's catalog type requires its names to start with it. The report payload marks each entry as a package-defined record or a declared event, and `cpt-frontx-telemetry-component-mfe-receiver` checks these rules again at runtime: it accepts `frontx` names only for package-defined records and only from a fixed list, the flow, dialog, action and error events, refuses a declared event whose name is in `frontx`, is a shipped record name or is outside the payload's namespace, and refuses a payload whose namespace equals the shell's. It keeps one entry identity per namespace, so a second microfrontend claiming a taken namespace is refused, while a remount with the same entry identity is accepted. |
 | `cpt-frontx-telemetry-fr-flow-declaration` | `cpt-frontx-telemetry-component-flow-tracker` is created from a declaration: a stable flow identity and an ordered list of steps, with a form declared as a one-step flow. The tracker only observes; presenting steps and moving between them stay with the application. |
-| `cpt-frontx-telemetry-fr-flow-events` | The flow tracker assigns the attempt identity when the flow starts, times each step and the whole attempt on a monotonic clock, and records the eight flow events with flow, step, step position, step count and attempt identity. Step validation failed takes a field identity and a failure kind only; it has no parameter for the entered value or the message shown. |
+| `cpt-frontx-telemetry-fr-flow-events` | The flow tracker assigns the attempt identity when the flow starts, times each step and the whole attempt on a monotonic clock, and records the eight flow events with flow, step, step position, step count and attempt identity. It also numbers the records of an attempt: flow started is 1 and each later record of that attempt is one higher, so a backend can put them in order whatever their times and whatever order they arrive in. Step validation failed takes a field identity and a failure kind only; it has no parameter for the entered value or the message shown. |
 | `cpt-frontx-telemetry-fr-no-abandonment-event` | The flow tracker installs no page lifecycle listener, so a hidden or unloaded page records nothing. Flow discarded is recorded only from the application's explicit cancel call, and no abandonment event exists. |
 | `cpt-frontx-telemetry-fr-uniform-flow-events` | Flow events carry package-defined names in the reserved `frontx` segment, and the same tracker writes them in the shell and inside a microfrontend. The microfrontend's namespace travels as attribution on the record, never in the event name. |
 | `cpt-frontx-telemetry-fr-dialog-events` | `cpt-frontx-telemetry-component-interaction-recorders` records dialog opened and dialog closed under a dialog identity the developer assigns. |
@@ -266,7 +266,7 @@ The impact on the design is that the reporter holds what it records, within its 
 
 | Entity | Description | Schema |
 |--------|-------------|--------|
-| Record | One event as sent: SDK-assigned identity and trigger time, caller-supplied name and data, and the context fields plugins contribute. The additions bring a flow record's attempt identity, a microfrontend record's declared namespace attribution and its reported time. They are additive to the external record schema, which keeps every existing field | [eventTypes.ts](../src/utils/eventTypes.ts) |
+| Record | One event as sent: SDK-assigned identity and trigger time, caller-supplied name and data, and the context fields plugins contribute. The additions bring a flow record's attempt identity and its sequence number in the attempt, a microfrontend record's declared namespace attribution and its reported time. They are additive to the external record schema, which keeps every existing field | [eventTypes.ts](../src/utils/eventTypes.ts) |
 | Batch envelope | The request body — a record set, and in the second version a batch-level block holding fields common to every record | [eventTypes.ts](../src/utils/eventTypes.ts) |
 | Session | Session identifier, start time and last-activity time, kept in browser storage, or in memory while a client with application connectors has no grant | [types.ts](../src/utils/types.ts) |
 | Normalized configuration | Every option resolved to a concrete value, the only configuration any component sees | [types.ts](../src/utils/types.ts) |
@@ -280,7 +280,7 @@ The impact on the design is that the reporter holds what it records, within its 
 | Tab message | What one tab's client tells the application's other tabs on the same storage prefix: that consent changed, or that the identity was reset. It carries its kind and nothing else: no consent state and no identifier | Tab sync module; no source file yet |
 | Telemetry state | Whether the client has a connector, fixed at construction. The collector counts as a connector for the three states only, and is on by default only when the application supplies no connector. The delivery flag is outside the states: with the collector as the only connector and the flag off, the client is in the shipped delivery-suppression mode instead. From the state, that mode and the kind of build, the client derives the one value the shell sets as the accepts-reports signal for microfrontends, accepts reports. A shell without telemetry has no client at all | Package types, main entry; no source file yet |
 | Flow declaration | A stable flow identity and an ordered list of step identities; a form is a declaration with one step | Package types, both entry points; no source file yet |
-| Attempt | One run through a declared flow: an attempt identity assigned at flow start, the current step, and the monotonic start times of the step and of the attempt. It lives in memory inside its tracker only | Flow tracker module; no source file yet |
+| Attempt | One run through a declared flow: an attempt identity assigned at flow start, the current step, the sequence number of the last record written, and the monotonic start times of the step and of the attempt. It lives in memory inside its tracker only | Flow tracker module; no source file yet |
 | Report payload | One batch a microfrontend hands to the shell: its namespace, its entry identity (the microfrontend's identifier as registered with the runtime, without a version or an instance number), optionally the catalog version of its declared events, and at most 100 records, each marked as a package-defined record or a declared event, with name, data and production time | JSON Schema exported by the main entry as plain data; no source file yet |
 
 **Relationships**:
@@ -294,7 +294,7 @@ The impact on the design is that the reporter holds what it records, within its 
 - Consent state → Record: the consent state decides whether a connector receives a record, whether it waits in the hold, or whether it is dropped.
 - Consent state → Identifier storage mode: in a client with application connectors, the effective state sets the mode at start and at every change; granted means browser storage, unknown or denied means memory.
 - Tab message → Consent state: a consent message makes the receiving client read the consent source again; the message itself never sets the state.
-- Flow declaration → Attempt: each start of a declared flow opens a new attempt; every flow record carries the attempt identity.
+- Flow declaration → Attempt: each start of a declared flow opens a new attempt; every flow record carries the attempt identity and its sequence number in that attempt.
 - Report payload → Record: the receiver turns each accepted payload entry into a record of the shell's client, which assigns its identifier and trigger time and enriches it; the production time travels as a separate reported time.
 - Microfrontend mark → Record: the receiver marks every record it accepts as a microfrontend record, and nothing in a payload can remove, change or avoid the mark, so every record that arrives through the receiver reaches the consent gate marked. The mark is not a record field. It travels beside the record from the receiver through the client and the events manager to the consent gate, which uses it to choose between the shell limit and the microfrontend limit in the hold. Plugins, the collector and connectors never see it or change it.
 
@@ -762,8 +762,9 @@ Gives forms and multi-step flows one vocabulary, so every flow yields the same e
 
 - Is created from a flow declaration: a stable flow identity and an ordered list of steps; a form is a one-step flow.
 - Assigns the attempt identity when the flow starts.
+- Numbers the records of an attempt from 1, in the order it writes them, and puts the number on each. The number is the tracker's own count, so it is the same whether the sink is the client or the reporter, and it does not depend on the trigger time the shell assigns on receipt.
 - Times each step and the whole attempt on a monotonic clock, so step completed and flow completed carry the time spent.
-- Records flow started, step viewed, step validation failed, step failed, step completed, step went back, flow completed and flow discarded, each with flow, step, step position, step count and attempt identity, under package-defined names in the reserved `frontx` segment.
+- Records flow started, step viewed, step validation failed, step failed, step completed, step went back, flow completed and flow discarded, each with flow, step, step position, step count, attempt identity and sequence number, under package-defined names in the reserved `frontx` segment.
 - Takes a field identity and a failure kind for step validation failed, and nothing else.
 - Records flow discarded only when the application reports an explicit cancel.
 - Writes to the sink that created it: the client in the shell, the reporter in a microfrontend.
@@ -1256,9 +1257,9 @@ sequenceDiagram
     User->>UI: opens the flow
     UI->>Tr: start
     Tr->>Tr: assign attempt identity, start the attempt clock
-    Tr->>Sink: flow started
+    Tr->>Sink: flow started, sequence number 1
     UI->>Tr: step viewed
-    Tr->>Sink: step viewed (flow, step, position, count, attempt)
+    Tr->>Sink: step viewed (flow, step, position, count, attempt, sequence number 2)
     User->>UI: submits with an invalid field
     UI->>Tr: validation failed (field identity, failure kind)
     Tr->>Sink: step validation failed, no value and no message
@@ -1282,7 +1283,7 @@ sequenceDiagram
     end
 ```
 
-**Description**: One attempt through a declared flow, from the tracker's point of view. The application owns the user interface and tells the tracker what happened; the tracker adds the attempt identity, positions and timings, and writes the eight flow events to its sink. In the shell the sink is the client; inside a microfrontend it is the reporter, so the events carry the same names in both. An attempt that never completes and was never cancelled records nothing more, and the Product Analyst reads it as abandoned in the backend.
+**Description**: One attempt through a declared flow, from the tracker's point of view. The application owns the user interface and tells the tracker what happened; the tracker adds the attempt identity, positions, sequence numbers and timings, and writes the eight flow events to its sink. In the shell the sink is the client; inside a microfrontend it is the reporter, so the events carry the same names in both. An attempt that never completes and was never cancelled records nothing more, and the Product Analyst reads it as incomplete in the backend: the user may have left, may still be in the flow, or the completion record may not have been delivered.
 
 ### 3.7 Database schemas & tables
 
