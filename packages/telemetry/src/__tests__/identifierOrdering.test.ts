@@ -61,8 +61,15 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
   vi.stubGlobal('localStorage', stand.storage);
   let now = T0;
   vi.setSystemTime(now);
-  // Every identifier seen so far, in browser storage or on a record.
+  // Every identifier that exists so far: seen in browser storage or on a record, or made by a
+  // client, so an identifier that stayed in memory and was never recorded counts too.
   const seen = new Set<string>();
+  const makeId = crypto.randomUUID.bind(crypto);
+  const minted = vi.spyOn(crypto, 'randomUUID').mockImplementation(() => {
+    const id = makeId();
+    seen.add(id);
+    return id;
+  });
   const clients: ClientState[] = [];
 
   const storedIds = () => {
@@ -225,6 +232,7 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
     for (const client of clients) {
       client.telemetry.destroy();
     }
+    minted.mockRestore();
   }
   return { applicable };
 }

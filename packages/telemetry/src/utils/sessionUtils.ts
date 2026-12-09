@@ -22,14 +22,18 @@ export function isWithinWindow(session: TelemetrySession, sessionDuration: numbe
 
 /**
  * The stored session record when it is valid: all three fields, both times timestamps, and inside
- * the inactivity window. Throws when the raw value is not JSON; the identifier store, the only
- * reader of browser storage, decides what a throw means.
+ * the inactivity window. A value that is not JSON is not a valid record; it never throws.
  */
 export function parseStoredSession(
   sessionRaw: string | null,
   sessionDuration: number,
 ): TelemetrySession | undefined {
-  const session = sessionRaw ? (JSON.parse(sessionRaw) as TelemetrySession) : null;
+  let session: TelemetrySession | null = null;
+  try {
+    session = sessionRaw ? (JSON.parse(sessionRaw) as TelemetrySession) : null;
+  } catch {
+    return;
+  }
 
   if (!session) {
     return;

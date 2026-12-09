@@ -6,13 +6,15 @@ import type { IdentifierStore } from '../managers/identifierStore';
 // @cpt-dod:cpt-frontx-telemetry-dod-event-collection-builtin-context:p1
 // @cpt-flow:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1
 // The device identifier comes from the identifier store. The collector-only client's store reads
-// it from browser storage once, at this setup, as shipped; a client with application connectors
+// it from browser storage once, at this setup, and keeps it; a client with application connectors
 // gets the store's current value on every record.
 export function devicePlugin(store: Pick<IdentifierStore, 'getDeviceId'>): TelemetryPlugin {
   return {
     name: 'device',
     setup: (context: TelemetryPluginContext) => {
       const parsed = Bowser.getParser(window.navigator.userAgent);
+      // Called here for its effect in the collector-only client: the one read of the stored device
+      // identifier, or the making and writing of one, happens at setup and not on the first record.
       store.getDeviceId();
 
       context.addHook('event', onEvent);

@@ -259,6 +259,8 @@ describe('identity reset through the client', () => {
     expect(h.stored()).toEqual(after);
     h.activity();
     expect(h.record()).toEqual(after);
+    // The store gives the session plugin nothing to record a start for; this also guards the
+    // plugin, which records the event only at start.
     expect(h.names.filter((name) => name === 'session_start')).toHaveLength(starts);
   });
 
@@ -330,24 +332,36 @@ describe('identity reset through the client', () => {
 
 describe('storage failures keep records whole', () => {
   it.each(['get', 'set', 'remove'] as const)('a %s that throws reaches no caller', (op) => {
-    for (const startState of ['granted', 'unknown'] as const) {
+    for (const startState of ['granted', 'unknown', 'denied'] as const) {
       const h = harness();
       h.fail[op] = true;
       h.telemetry.setConsent(startState);
+      // Every record on the way carries both identifiers.
+      const whole = () => {
+        const made = h.record();
+        expect(made?.device).toBeTruthy();
+        expect(made?.session).toBeTruthy();
+      };
       const run = () => {
         h.telemetry.start();
-        h.record();
+        whole();
         h.telemetry.setConsent('granted');
+        whole();
         h.activity();
+        whole();
         h.telemetry.setConsent('denied');
+        whole();
         h.telemetry.resetIdentity();
+        whole();
         h.telemetry.setConsent('granted');
+        whole();
         h.telemetry.resetIdentity();
+        whole();
       };
       expect(run).not.toThrow();
-      const made = h.record();
-      expect(made?.device).toBeTruthy();
-      expect(made?.session).toBeTruthy();
+      // The client catches and logs a throw from the gate; a store that threw would show here.
+      const caught = errors.mock.calls.filter((call: unknown[]) => String(call[0]).includes('failed inside the consent gate'));
+      expect(caught).toEqual([]);
       h.telemetry.destroy();
     }
   });
@@ -359,7 +373,8 @@ describe('storage failures keep records whole', () => {
     errors.mockClear();
     h.fail.set = true;
     h.telemetry.setConsent('granted');
-    expect(errors).toHaveBeenCalled();
+    // The device write, the session write, and the device write tried again with the session.
+    expect(errors).toHaveBeenCalledTimes(3);
     h.fail.set = false;
     errors.mockClear();
     h.fail.remove = true;
@@ -369,7 +384,8 @@ describe('storage failures keep records whole', () => {
     errors.mockClear();
     h.fail.get = true;
     h.telemetry.setConsent('granted');
-    expect(errors).toHaveBeenCalledTimes(1);
+    // One for each of the two reads.
+    expect(errors).toHaveBeenCalledTimes(2);
   });
 
   it('stays silent for a failed session read on a record or a refresh', () => {
@@ -431,9 +447,11 @@ describe('the collector beside connectors', () => {
     const h = harness({ config: { collector: true, url: 'https://collector.example/events' } });
     h.telemetry.start();
     const first = h.record();
+    expect(h.data.size).toBe(0);
     h.telemetry.resetIdentity();
     const second = h.record();
     expect(second?.device).not.toBe(first?.device);
+    expect(second?.session).not.toBe(first?.session);
     expect(h.data.size).toBe(0);
     h.telemetry.destroy();
     const sent = fetchMock.mock.calls.map((call) => String((call[1] as { body: string }).body)).join('\n');
