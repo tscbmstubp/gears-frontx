@@ -4,7 +4,7 @@ description: Feature specification of the telemetry consent gate: the consent st
 
 # Feature: Consent Gate And Identity Under Consent
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-consent-gate`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-consent-gate`
 
 <!-- toc -->
 
@@ -286,7 +286,7 @@ Applying the rules to a record and the start pass mark the gate busy in the same
 
 ### Consent Change
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-gate-consent-change`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-gate-consent-change`
 
 **Input**: A new consent state from `setConsent(state)`
 
@@ -296,7 +296,7 @@ Applying the rules to a record and the start pass mark the gate busy in the same
 1. [x] - `p1` - **IF** the client is destroyed, or the gate is closed, **RETURN** nothing; the call is ignored and nothing is kept, held or passed. Destroyed means the client's lifecycle, which is set the moment destroy begins, so a call from a flush or shutdown handler during teardown is ignored too - `inst-chg-check-destroyed`
 2. [x] - `p1` - **IF** the value is not `'unknown'`, `'granted'` or `'denied'`, report an error through the shipped logger and **RETURN** nothing; nothing changes and nothing is passed - `inst-chg-check-valid`
 3. [x] - `p1` - Note the effective state before the call, using `cpt-frontx-telemetry-algo-consent-gate-effective-state`, then update the set state - `inst-chg-update`
-4. [ ] - `p1` - In a client with application connectors, tell the identifier store the effective state after the update, using `cpt-frontx-telemetry-algo-identifier-storage-consent-state`, before the comparison below and before anything reaches a connector. The store acts also when the effective state is the same, so a state that is not granted, set again, removes both keys again. Before start the store does nothing, and the start pass tells it the state - `inst-chg-tell-store`
+4. [x] - `p1` - In a client with application connectors, tell the identifier store the effective state after the update, using `cpt-frontx-telemetry-algo-identifier-storage-consent-state`, before the comparison below and before anything reaches a connector. The store acts also when the effective state is the same, so a state that is not granted, set again, removes both keys again. Before start the store does nothing, and the start pass tells it the state - `inst-chg-tell-store`
 5. [x] - `p1` - Read the effective state again. **IF** it equals the earlier one, **RETURN** nothing; connectors receive nothing and the hold stays as it is - `inst-chg-check-same`
 6. [x] - `p1` - Pass the new effective state to every connector at once, using `cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal`. Before start, dispatch is WAITING, so no connector is called and the state is kept for the start pass - `inst-chg-pass-state`
 7. [x] - `p1` - **IF** the effective state is now granted - `inst-chg-check-granted`
@@ -334,7 +334,7 @@ Applying the rules to a record and the start pass mark the gate busy in the same
 
 ### Identity Reset
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-gate-identity-reset`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-gate-identity-reset`
 
 A reset follows the same rule as an identify with no identifier.
 
@@ -346,7 +346,7 @@ A reset follows the same rule as an identify with no identifier.
 1. [x] - `p1` - Clear the identifier the shipped user-info path stamps. This needs a new clear operation on the user-info manager, which today only sets the identifier; the code names that function. After it, records no longer carry `context_user_id` from that path - `inst-rst-clear-stamp`
 2. [x] - `p1` - **IF** the client is destroyed, or the gate is closed, **RETURN** nothing; nothing is kept, held or passed - `inst-rst-check-closed`
 3. [x] - `p1` - Replace every record in the hold with a frozen copy without the user fields `cpt-frontx-telemetry-algo-consent-gate-regrant-removal` removes, keeping its place in the hold. The hold has records only while consent is unknown, so a record made before the reset is not passed on a later grant with the earlier user's fields - `inst-rst-strip-held`
-4. [ ] - `p1` - In a client with application connectors, have the identifier store replace the session and the device identifier, using `cpt-frontx-telemetry-algo-identifier-storage-identity-reset`. Before start the store remembers the reset and applies it at start, before it reads anything - `inst-rst-replace-identifiers`
+4. [x] - `p1` - In a client with application connectors, have the identifier store replace the session and the device identifier, using `cpt-frontx-telemetry-algo-identifier-storage-identity-reset`. Before start the store remembers the reset and applies it at start, before it reads anything - `inst-rst-replace-identifiers`
 5. [x] - `p1` - **IF** dispatch is WAITING, which means the client has not started and never means closed, clear the kept identity and **RETURN** nothing. Connectors cannot have received a set identity before start, so nothing is passed for it at start - `inst-rst-before-start`
 6. [x] - `p1` - Read the effective state, using `cpt-frontx-telemetry-algo-consent-gate-effective-state` - `inst-rst-read-state`
 7. [x] - `p1` - **IF** the effective state is granted - `inst-rst-check-granted`
@@ -359,7 +359,7 @@ A reset follows the same rule as an identify with no identifier.
 
 ### Start-Time Consent Pass
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-gate-start-pass`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-gate-start-pass`
 
 This runs at the start attach point of `cpt-frontx-telemetry-algo-connector-delivery-start`, between `inst-open-dispatch` and `inst-install-page-listeners`. A connector's consent handler runs inside it and may call `destroy()`, so the pass checks for that after each step that calls connectors. This is the rule `inst-stop-if-destroyed` of `cpt-frontx-telemetry-algo-connector-delivery-start` states for the shipped start steps.
 
@@ -370,7 +370,7 @@ This runs at the start attach point of `cpt-frontx-telemetry-algo-connector-deli
 **Steps**:
 1. [x] - `p1` - **IF** the client is destroyed, or the gate is closed, **RETURN** nothing at once - `inst-sp-check-closed`
 2. [x] - `p1` - Read the effective state, using `cpt-frontx-telemetry-algo-consent-gate-effective-state` - `inst-sp-read-state`
-3. [ ] - `p1` - In a client with application connectors, give the identifier store its first mode from that effective state, using `cpt-frontx-telemetry-algo-identifier-storage-start`, before any connector is called and before the plugins read either identifier - `inst-sp-tell-store`
+3. [x] - `p1` - In a client with application connectors, give the identifier store its first mode from that effective state, using `cpt-frontx-telemetry-algo-identifier-storage-start`, before any connector is called and before the plugins read either identifier - `inst-sp-tell-store`
 4. [x] - `p1` - **IF** at least one connector has a record handler and the effective state is not granted - `inst-sp-check-hint`
    1. [x] - `p1` - Show one development notice. With unknown and holding on, it says records for connectors wait in the hold, up to 1000 of the shell's own records and up to 500 microfrontend records, until `setConsent('granted')`, or that `consent.unsetCountsAsGranted` passes them at once. With unknown and holding off, or with denied, it says records for connectors are dropped until `setConsent('granted')` - `inst-sp-hint-notice`
 5. [x] - `p1` - Pass it to every connector, using `cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal`, even when it never changes later, so a connector learns the state it starts under - `inst-sp-pass`
@@ -384,7 +384,7 @@ This runs at the start attach point of `cpt-frontx-telemetry-algo-connector-deli
 
 ### Destroy Drop
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-gate-destroy-drop`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-gate-destroy-drop`
 
 This runs at the destroy attach point of `cpt-frontx-telemetry-algo-connector-delivery-destroy`, between `inst-close-dispatch` and `inst-remove-page-listeners`.
 
@@ -394,7 +394,7 @@ This runs at the destroy attach point of `cpt-frontx-telemetry-algo-connector-de
 
 **Steps**:
 1. [x] - `p1` - Drop every held record, the held identity, the kept identity and every queued call. Nothing is passed to any connector - `inst-dd-drop-all`
-2. [ ] - `p1` - In a client with application connectors, close the identifier store, using `cpt-frontx-telemetry-algo-identifier-storage-destroy`, so it reads, writes and removes nothing in browser storage afterwards - `inst-dd-close-store`
+2. [x] - `p1` - In a client with application connectors, close the identifier store, using `cpt-frontx-telemetry-algo-identifier-storage-destroy`, so it reads, writes and removes nothing in browser storage afterwards - `inst-dd-close-store`
 3. [x] - `p1` - Mark the gate closed. This is a second guard beside the client's destroyed state, which every gate entry point checks first, so a later `setConsent`, `identify` or `resetIdentity` is ignored and nothing reaches dispatch. Dispatch's own CLOSED state never counts as "before start" in any step - `inst-dd-close`
 4. [x] - `p1` - **RETURN** nothing; destroy goes on to remove the page-lifecycle listeners - `inst-dd-return`
 
@@ -757,7 +757,7 @@ The gate **MUST** read the effective state before it copies a record. A record t
 - [x] A denial passes the consent change and drops the held records and the held identity.
 - [x] At start, every connector receives the effective state once, and a development build hints at what happens to records when consent is not granted and a connector has a record handler.
 - [x] A connector that destroys the client in its consent handler during start leaves no page listener, receives no identity, and no shipped start step runs.
-- [ ] `resetIdentity()` clears the stamped identifier and passes a cleared identity change under granted, holds a cleared identity under unknown for the grant, and drops it under denial. In a client with application connectors it also has the identifier store replace the session and the device identifier.
+- [x] `resetIdentity()` clears the stamped identifier and passes a cleared identity change under granted, holds a cleared identity under unknown for the grant, and drops it under denial. In a client with application connectors it also has the identifier store replace the session and the device identifier.
 - [x] After a denial, records the gate receives, passed or held, carry none of the six user fields until a new identity is passed; a held record keeps that decision on release, and records received after the new identity is passed carry it.
 - [x] An identity supplied before start is kept and handled by the effective state at the start pass: passed after the consent state when granted, kept held when unknown, dropped when denied.
 - [x] Every gate entry point ignores a call once the client is destroyed, destroy drops what the gate holds, and nothing reaches connectors after dispatch closes.

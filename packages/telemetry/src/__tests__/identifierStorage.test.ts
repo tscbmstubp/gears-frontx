@@ -1,0 +1,474 @@
+// Verifies identifier storage through the client: cpt-frontx-telemetry-flow-identifier-storage-follow-consent,
+// cpt-frontx-telemetry-flow-identifier-storage-returning-user, cpt-frontx-telemetry-flow-identifier-storage-reset,
+// and the consent gate's calls into the store: cpt-frontx-telemetry-algo-consent-gate-start-pass,
+// cpt-frontx-telemetry-algo-consent-gate-consent-change, cpt-frontx-telemetry-algo-consent-gate-identity-reset,
+// cpt-frontx-telemetry-algo-consent-gate-destroy-drop
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
+import { createTelemetryWithBuildKind } from '../services/telemetry';
+import type { TelemetryRecord } from '../utils/eventTypes';
+import type { LogEvent, TelemetryConfig, TelemetryPlugin } from '../utils/types';
+import { DEVICE_KEY, SESSION_KEY, storageStandIn, storedSession } from './helpers/storageStandIn';
+
+const T0 = new Date('2030-01-01T00:00:00Z').getTime();
+const MINUTE = 60_000;
+const SESSION_DURATION = 30 * MINUTE;
+
+const baseConfig: TelemetryConfig = {
+  appName: 'app',
+  appVersion: '1',
+  autocapture: false,
+  navigationCapture: false,
+  verbose: true,
+};
+
+const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({}) });
+let errors: ReturnType<typeof vi.spyOn>;
+// Every client a test builds is destroyed after it: a client left started keeps its activity
+// listeners on the window and would write its session into the next test's storage.
+const built: { destroy: () => void }[] = [];
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(T0);
+  vi.stubGlobal('fetch', fetchMock);
+  fetchMock.mockClear();
+  for (const method of ['info', 'groupCollapsed', 'log', 'groupEnd'] as const) {
+    vi.spyOn(console, method).mockImplementation(() => {});
+  }
+  errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  for (const telemetry of built.splice(0)) {
+    telemetry.destroy();
+  }
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+// A client on a storage stand-in, with a probe plugin that makes records and sees every record
+// name. `record()` returns the stamped record; before start it returns nothing.
+function harness(
+  options: {
+    initial?: Record<string, string>;
+    connectors?: TelemetryConnector[];
+    config?: Partial<TelemetryConfig>;
+  } = {},
+) {
+  const stand = storageStandIn(options.initial);
+  vi.stubGlobal('localStorage', stand.storage);
+  const names: string[] = [];
+  let logEvent: LogEvent | undefined;
+  const probe: TelemetryPlugin = {
+    name: 'probe',
+    setup: (context) => {
+      logEvent = context.logEvent;
+      context.addHook('event', (record: TelemetryRecord) => {
+        names.push(record.name);
+      });
+    },
+  };
+  const consentCalls: { state: TelemetryConsentState; keys: string[] }[] = [];
+  const connector: TelemetryConnector = {
+    onConsentChange: (state) => {
+      consentCalls.push({ state, keys: [...stand.data.keys()].sort() });
+    },
+  };
+  const telemetry = createTelemetryWithBuildKind(
+    { ...baseConfig, connectors: options.connectors ?? [connector], ...options.config },
+    'development',
+  ).plugin(probe);
+  built.push(telemetry);
+  const record = () => {
+    const made = logEvent?.('probe');
+    return made && { session: made.context_session_id, device: made.context_device_id };
+  };
+  const stored = () => ({
+    device: stand.data.get(DEVICE_KEY),
+    session: (JSON.parse(stand.data.get(SESSION_KEY) ?? 'null') as { id: string } | null)?.id,
+  });
+  const activity = () => {
+    window.dispatchEvent(new Event('click'));
+    vi.advanceTimersByTime(200);
+  };
+  return { ...stand, telemetry, record, stored, names, consentCalls, activity };
+}
+
+const collectorOnly = { connectors: [] as TelemetryConnector[] };
+
+describe('a client without application connectors', () => {
+  it('reads the device identifier once at setup and stamps it on every record', () => {
+    const h = harness({ ...collectorOnly, initial: { [DEVICE_KEY]: 'old-device' } });
+    h.telemetry.start();
+    const deviceReads = () => h.calls.filter((c) => c.op === 'get' && c.key === DEVICE_KEY).length;
+    expect(deviceReads()).toBe(1);
+    h.data.set(DEVICE_KEY, 'outside-device');
+    expect(h.record()?.device).toBe('old-device');
+    expect(h.record()?.device).toBe('old-device');
+    expect(deviceReads()).toBe(1);
+  });
+
+  it('continues a stored session and records no session-start event', () => {
+    const h = harness({
+      ...collectorOnly,
+      initial: { [SESSION_KEY]: storedSession('old-session', T0 - MINUTE) },
+    });
+    h.telemetry.start();
+    expect(h.record()?.session).toBe('old-session');
+    expect(h.names).not.toContain('session_start');
+  });
+
+  it('leaves records without a session when the session read throws', () => {
+    const h = harness(collectorOnly);
+    h.telemetry.start();
+    expect(h.record()?.session).toBeTruthy();
+    h.fail.get = true;
+    const made = h.record();
+    expect(made).toBeDefined();
+    expect(made?.session).toBeUndefined();
+  });
+
+  it('keeps both keys and both record fields through consent changes and a reset', () => {
+    const h = harness(collectorOnly);
+    h.telemetry.start();
+    const before = h.record();
+    const keys = h.stored();
+    h.telemetry.setConsent('denied');
+    h.telemetry.resetIdentity();
+    expect(h.stored()).toEqual(keys);
+    expect(h.record()).toEqual(before);
+    expect(keys).toEqual({ device: before?.device, session: before?.session });
+  });
+});
+
+describe('the mode follows the effective state', () => {
+  it.each<[TelemetryConsentState | undefined, boolean, boolean]>([
+    ['granted', false, true],
+    ['unknown', false, false],
+    ['denied', false, false],
+    [undefined, false, false],
+    [undefined, true, true],
+    ['unknown', true, true],
+    ['denied', true, false],
+  ])('consent %s before start, unsetCountsAsGranted %s: stored %s', (state, unset, expectStored) => {
+    const h = harness({ config: { consent: { unsetCountsAsGranted: unset } } });
+    if (state) {
+      h.telemetry.setConsent(state);
+    }
+    expect(h.calls).toEqual([]);
+    h.telemetry.start();
+    const made = h.record();
+    expect(made?.device).toBeTruthy();
+    expect(made?.session).toBeTruthy();
+    expect(h.stored()).toEqual(
+      expectStored ? { device: made?.device, session: made?.session } : { device: undefined, session: undefined },
+    );
+  });
+
+  it('writes on a grant, removes on a denial, and keeps the same pair on records', () => {
+    const h = harness();
+    h.telemetry.start();
+    const first = h.record();
+    expect(h.data.size).toBe(0);
+    h.telemetry.setConsent('granted');
+    expect(h.stored()).toEqual(first);
+    expect(h.record()).toEqual(first);
+    h.telemetry.setConsent('denied');
+    expect(h.data.size).toBe(0);
+    expect(h.record()).toEqual(first);
+    h.telemetry.setConsent('granted');
+    expect(h.stored()).toEqual(first);
+    h.telemetry.setConsent('unknown');
+    expect(h.data.size).toBe(0);
+  });
+});
+
+describe('start in memory', () => {
+  it('removes stored keys unread, records the session-start event and applies the inactivity rule', () => {
+    const h = harness({
+      initial: { [DEVICE_KEY]: 'old-device', [SESSION_KEY]: storedSession('old-session', T0 - MINUTE) },
+    });
+    h.telemetry.start();
+    expect(h.data.size).toBe(0);
+    expect(h.calls.some((c) => c.op === 'get')).toBe(false);
+    const first = h.record();
+    expect(first?.device).not.toBe('old-device');
+    expect(first?.session).not.toBe('old-session');
+    expect(h.names.filter((name) => name === 'session_start')).toHaveLength(1);
+    vi.advanceTimersByTime(SESSION_DURATION + MINUTE);
+    const later = h.record();
+    expect(later?.session).toBeTruthy();
+    expect(later?.session).not.toBe(first?.session);
+    expect(later?.device).toBe(first?.device);
+    expect(h.data.size).toBe(0);
+  });
+});
+
+describe('a returning user with a stored grant', () => {
+  const stored = { [DEVICE_KEY]: 'old-device', [SESSION_KEY]: storedSession('old-session', T0 - MINUTE) };
+
+  it('takes over the stored pair and records no session-start event', () => {
+    const h = harness({ initial: stored });
+    h.telemetry.setConsent('granted');
+    h.telemetry.start();
+    expect(h.record()).toEqual({ device: 'old-device', session: 'old-session' });
+    expect(h.names).not.toContain('session_start');
+  });
+
+  it('keeps the stored device identifier and opens a session when the stored one expired', () => {
+    const h = harness({
+      initial: { ...stored, [SESSION_KEY]: storedSession('old-session', T0 - 2 * SESSION_DURATION) },
+    });
+    h.telemetry.setConsent('granted');
+    h.telemetry.start();
+    const made = h.record();
+    expect(made?.device).toBe('old-device');
+    expect(made?.session).not.toBe('old-session');
+    expect(h.names.filter((name) => name === 'session_start')).toHaveLength(1);
+  });
+
+  it('makes its own identifiers when reading browser storage throws at start', () => {
+    const h = harness({ initial: stored });
+    h.fail.get = true;
+    h.telemetry.setConsent('granted');
+    expect(() => h.telemetry.start()).not.toThrow();
+    const made = h.record();
+    expect(made?.device).toBeTruthy();
+    expect(made?.device).not.toBe('old-device');
+    expect(made?.session).toBeTruthy();
+    expect(errors).toHaveBeenCalled();
+  });
+});
+
+describe('identity reset through the client', () => {
+  it('under granted: a new stored pair and no session-start event', () => {
+    const h = harness();
+    h.telemetry.setConsent('granted');
+    h.telemetry.start();
+    const before = h.record();
+    const starts = h.names.filter((name) => name === 'session_start').length;
+    h.telemetry.resetIdentity();
+    const after = h.record();
+    expect(after?.device).not.toBe(before?.device);
+    expect(after?.session).not.toBe(before?.session);
+    expect(h.stored()).toEqual(after);
+    h.activity();
+    expect(h.record()).toEqual(after);
+    expect(h.names.filter((name) => name === 'session_start')).toHaveLength(starts);
+  });
+
+  it('under unknown: a new pair from memory and no key', () => {
+    const h = harness();
+    h.telemetry.start();
+    const before = h.record();
+    h.telemetry.resetIdentity();
+    const after = h.record();
+    expect(after?.device).not.toBe(before?.device);
+    expect(after?.session).not.toBe(before?.session);
+    expect(h.data.size).toBe(0);
+  });
+
+  it('with browser storage full: both keys go, and the next refresh writes the new pair', () => {
+    const h = harness();
+    h.telemetry.setConsent('granted');
+    h.telemetry.start();
+    h.record();
+    h.fail.set = true;
+    h.telemetry.resetIdentity();
+    expect(h.data.size).toBe(0);
+    const after = h.record();
+    h.fail.set = false;
+    h.activity();
+    expect(h.stored()).toEqual(after);
+  });
+
+  it('called before start: neither stored identifier is taken over and the first session starts as on a first visit', () => {
+    const h = harness({
+      initial: { [DEVICE_KEY]: 'old-device', [SESSION_KEY]: storedSession('old-session', T0 - MINUTE) },
+    });
+    h.telemetry.setConsent('granted');
+    h.telemetry.resetIdentity();
+    expect(h.calls).toEqual([]);
+    h.telemetry.start();
+    const made = h.record();
+    expect(made?.device).not.toBe('old-device');
+    expect(made?.session).not.toBe('old-session');
+    expect(h.stored()).toEqual(made);
+    expect(h.names.filter((name) => name === 'session_start')).toHaveLength(1);
+  });
+
+  it('called before start with browser storage full: both keys are gone after start', () => {
+    const h = harness({
+      initial: { [DEVICE_KEY]: 'old-device', [SESSION_KEY]: storedSession('old-session', T0 - MINUTE) },
+    });
+    h.telemetry.setConsent('granted');
+    h.telemetry.resetIdentity();
+    h.fail.set = true;
+    h.telemetry.start();
+    expect(h.data.size).toBe(0);
+    expect(h.record()?.device).not.toBe('old-device');
+  });
+
+  it('never stamps a session that started before the reset and appears later', () => {
+    const h = harness();
+    h.telemetry.setConsent('granted');
+    h.telemetry.start();
+    vi.advanceTimersByTime(MINUTE);
+    h.telemetry.resetIdentity();
+    const after = h.record();
+    h.data.set(SESSION_KEY, storedSession('before-reset', T0, Date.now()));
+    expect(h.record()?.session).toBe(after?.session);
+    h.activity();
+    expect(h.stored().session).toBe(after?.session);
+  });
+});
+
+describe('storage failures keep records whole', () => {
+  it.each(['get', 'set', 'remove'] as const)('a %s that throws reaches no caller', (op) => {
+    for (const startState of ['granted', 'unknown'] as const) {
+      const h = harness();
+      h.fail[op] = true;
+      h.telemetry.setConsent(startState);
+      const run = () => {
+        h.telemetry.start();
+        h.record();
+        h.telemetry.setConsent('granted');
+        h.activity();
+        h.telemetry.setConsent('denied');
+        h.telemetry.resetIdentity();
+        h.telemetry.setConsent('granted');
+        h.telemetry.resetIdentity();
+      };
+      expect(run).not.toThrow();
+      const made = h.record();
+      expect(made?.device).toBeTruthy();
+      expect(made?.session).toBeTruthy();
+      h.telemetry.destroy();
+    }
+  });
+
+  it('logs a failed write, a failed removal and a failed read during a switch', () => {
+    const h = harness();
+    h.telemetry.start();
+    h.record();
+    errors.mockClear();
+    h.fail.set = true;
+    h.telemetry.setConsent('granted');
+    expect(errors).toHaveBeenCalled();
+    h.fail.set = false;
+    errors.mockClear();
+    h.fail.remove = true;
+    h.telemetry.setConsent('denied');
+    expect(errors).toHaveBeenCalledTimes(2);
+    h.fail.remove = false;
+    errors.mockClear();
+    h.fail.get = true;
+    h.telemetry.setConsent('granted');
+    expect(errors).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays silent for a failed session read on a record or a refresh', () => {
+    const h = harness();
+    h.telemetry.setConsent('granted');
+    h.telemetry.start();
+    h.record();
+    errors.mockClear();
+    h.fail.get = true;
+    expect(h.record()?.session).toBeTruthy();
+    h.activity();
+    expect(errors).not.toHaveBeenCalled();
+  });
+});
+
+describe('the gate tells the store first', () => {
+  it('a connector sees no key at start under unknown and on a denial, and both on a grant', () => {
+    const h = harness({
+      initial: { [DEVICE_KEY]: 'old-device', [SESSION_KEY]: storedSession('old-session', T0 - MINUTE) },
+    });
+    h.telemetry.start();
+    h.record();
+    h.telemetry.setConsent('granted');
+    h.telemetry.setConsent('denied');
+    expect(h.consentCalls).toEqual([
+      { state: 'unknown', keys: [] },
+      { state: 'granted', keys: [DEVICE_KEY, SESSION_KEY].sort() },
+      { state: 'denied', keys: [] },
+    ]);
+  });
+
+  it('removes the keys again when denied is set twice, while the connector hears one change', () => {
+    const h = harness();
+    h.telemetry.start();
+    h.telemetry.setConsent('denied');
+    h.data.set(DEVICE_KEY, 'outside-device');
+    h.data.set(SESSION_KEY, storedSession('outside-session', T0));
+    h.telemetry.setConsent('denied');
+    expect(h.data.size).toBe(0);
+    expect(h.consentCalls.map((call) => call.state)).toEqual(['unknown', 'denied']);
+  });
+
+  it('does nothing in browser storage after destroy', () => {
+    const h = harness();
+    h.telemetry.setConsent('granted');
+    h.telemetry.start();
+    const made = h.record();
+    h.telemetry.destroy();
+    const callsAtDestroy = h.calls.length;
+    h.telemetry.setConsent('denied');
+    h.telemetry.resetIdentity();
+    expect(h.calls.length).toBe(callsAtDestroy);
+    expect(h.stored()).toEqual(made);
+  });
+});
+
+describe('the collector beside connectors', () => {
+  it('carries the pair the store holds, and follows a reset', () => {
+    const h = harness({ config: { collector: true, url: 'https://collector.example/events' } });
+    h.telemetry.start();
+    const first = h.record();
+    h.telemetry.resetIdentity();
+    const second = h.record();
+    expect(second?.device).not.toBe(first?.device);
+    expect(h.data.size).toBe(0);
+    h.telemetry.destroy();
+    const sent = fetchMock.mock.calls.map((call) => String((call[1] as { body: string }).body)).join('\n');
+    for (const pair of [first, second]) {
+      expect(sent).toContain(String(pair?.device));
+      expect(sent).toContain(String(pair?.session));
+    }
+  });
+});
+
+describe('only the store touches browser storage', () => {
+  it('no other module under src references it', () => {
+    const src = join(dirname(fileURLToPath(import.meta.url)), '..');
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir)) {
+        const path = join(dir, entry);
+        if (statSync(path).isDirectory()) {
+          if (entry !== '__tests__') {
+            walk(path);
+          }
+        } else if (path.endsWith('.ts')) {
+          files.push(path);
+        }
+      }
+    };
+    walk(src);
+    const code = (path: string) =>
+      readFileSync(path, 'utf8')
+        .split('\n')
+        .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+        .join('\n');
+    const offenders = files
+      .filter((path) => /\b(localStorage|sessionStorage)\b/.test(code(path)))
+      .map((path) => relative(src, path));
+    expect(offenders).toEqual(['managers/identifierStore.ts']);
+  });
+});
