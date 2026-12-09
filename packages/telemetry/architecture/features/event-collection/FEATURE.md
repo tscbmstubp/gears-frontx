@@ -67,7 +67,7 @@ Realizes the collection and delivery requirements of the SDK and the sequence `c
 | Actor | Role in Feature |
 |-------|-----------------|
 | `cpt-frontx-telemetry-actor-application-developer` | Creates and configures the client, registers plugins, identifies the user, starts collection, logs domain events, tears the client down |
-| `cpt-frontx-telemetry-actor-end-user` | Their activity continues or ends a session; their browser holds the session and device identifiers |
+| `cpt-frontx-telemetry-actor-end-user` | Their activity continues or ends a session; in a client without application connectors their browser holds the session and device identifiers; with application connectors the identifier-storage feature decides where they are kept |
 | `cpt-frontx-telemetry-actor-collector` | Receives delivered batches |
 
 ### 1.4 References
@@ -266,7 +266,7 @@ Realizes the collection and delivery requirements of the SDK and the sequence `c
 
 **Input**: The stored session record, if any, and the configured inactivity window
 
-**Output**: A stored session record whose last-activity time is now
+**Output**: A stored session record whose last-activity time is now, in a client without application connectors; with application connectors the identifier-storage feature decides where the session is kept
 
 **Steps**:
 1. [x] - `p1` - Read the stored session record for this client's storage keys - `inst-read-session`
@@ -444,7 +444,7 @@ The system **MUST** send only to the endpoint resolved from normalized configura
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-event-collection-session`
 
-The system **MUST** persist the session record in browser storage, continue it while within the configured inactivity window, mint a new identifier once that window has elapsed without observed activity, and treat scroll, keydown and click as activity, debounced so a burst costs one write. A failed write **MUST** be reported through the logger — surfaced only when verbose logging is on — and **MUST NOT** stop collection.
+In a client without application connectors the system **MUST** persist the session record in browser storage; with application connectors the identifier-storage feature decides where the session is kept. The system **MUST** continue it while within the configured inactivity window, mint a new identifier once that window has elapsed without observed activity, and treat scroll, keydown and click as activity, debounced so a burst costs one write. A failed write **MUST** be reported through the logger — surfaced only when verbose logging is on — and **MUST NOT** stop collection.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-event-collection-session-refresh`
