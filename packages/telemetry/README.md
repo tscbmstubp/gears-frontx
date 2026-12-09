@@ -105,7 +105,7 @@ it cannot be started again.
 | `record(name, data)`   | `undefined`       | Record a declared event from the catalog. Never throws. See *Declared events*.      |
 | `acceptsReports()`     | `boolean`         | Whether this client takes reports anywhere. Fixed at construction.                  |
 | `getRecords()`         | `TelemetryRecord[]` | The latest enriched records (up to 1000) in a development build; `[]` in production. |
-| `setConsent(state)`    | `void`            | Set the consent state: `'unknown'`, `'granted'` or `'denied'`. Governs connectors only. Never throws; an invalid value is ignored and logged. See *Consent*. |
+| `setConsent(state)`    | `void`            | Set the consent state: `'unknown'`, `'granted'` or `'denied'`. Governs what connectors receive and, in a client with connectors, where the device id and the session are kept. Never throws; an invalid value is ignored and logged. See *Consent*. |
 | `resetIdentity()`      | `void`            | Clear the user id from later events and tell connectors the identity is cleared, as consent allows. With connectors, also replace the session and the device id. Never throws. |
 | `plugin(...plugins)`   | `TelemetryService`| Register plugins. Falsy entries are ignored, so `cond && myPlugin()` is safe.       |
 | `destroy()`            | `void`            | Run the `destroy` hooks, send the queue, then call every connector's `onFlush` and `onShutdown`, remove listeners (page listeners included), stop collecting. |
@@ -144,7 +144,7 @@ A connector is an object the application writes for its own analytics backend. P
 The client keeps one consent state, `TelemetryConsentState`: `'unknown'` (the start value),
 `'granted'` or `'denied'`. The application sets it with `setConsent(state)`, before or after
 `start()`. Only the application shell decides consent; a microfrontend cannot change it. Consent
-governs connectors only:
+governs what connectors receive:
 
 - **Granted**: records and identity changes reach connectors at once.
 - **Unknown**: records are held, up to 1000 of the shell's own records and up to 500 microfrontend
@@ -188,9 +188,11 @@ share neither with the previous user's.
 A call to `setConsent`, `identify` or `resetIdentity` made from a connector handler waits until the
 current gate step finishes, then runs in order. After `destroy()` nothing reaches connectors.
 
-The shipped collector is unaffected: it does not read the consent state, so an application that
-uses only the collector delivers as before. Gate it yourself by calling `start()` only once the
-user has agreed.
+The shipped collector does not read the consent state, so an application that uses only the
+collector delivers as before. Gate it yourself by calling `start()` only once the user has agreed.
+A collector switched on beside connectors also sends whatever the consent state is. Its records
+carry the same device id and session as the connectors' records, from memory while consent is not
+granted.
 
 `collector` switches the shipped collector (the queue and its POST). It defaults to on without
 connectors and off with them; turn it on to run both side by side (a development build says so in
@@ -446,12 +448,13 @@ attribute or an element hook on any subtree that renders personal data.
 ### Identifiers the SDK stores
 
 Two keys in `localStorage`, both owned by the SDK. `storagePrefix` is inserted into each when set,
-so a second client on the same origin can keep its own:
+so a second client on the same origin can keep its own. A client with connectors keeps them there
+only while consent is granted; the rules follow the table.
 
 | key | holds | lifetime |
 | --- | --- | --- |
-| `telemetry_device_id` | a UUID sent as `context_device_id` on **every** record | persists until the key is removed |
-| `telemetry_session` | the current session id, start time and last activity | replaced when `sessionDuration` elapses without activity |
+| `telemetry_device_id` | a UUID sent as `context_device_id` on **every** record | persists until the key is removed; with connectors, also removed whenever consent is not granted and replaced by `resetIdentity()` |
+| `telemetry_session` | the current session id, start time and last activity | replaced when `sessionDuration` elapses without activity; with connectors, also removed whenever consent is not granted and replaced by `resetIdentity()` |
 
 `context_device_id` is a persistent pseudonymous identifier: it is not derived from anything the
 user typed, and `identify()` does not affect it, but it does correlate every event from this browser

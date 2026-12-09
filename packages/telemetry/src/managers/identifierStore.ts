@@ -73,6 +73,9 @@ export function createIdentifierStore(params: {
   let resetPending = false;
   let resetApplied = false;
   let resetTime: number | undefined;
+  // Sessions this client made at the reset time itself. Their start time equals the reset time,
+  // so the reset rule would count them as from before the reset; they are its own, made after it.
+  const ownSessionsAtReset = new Set<string>();
   let sessionWriteFailed = false;
   let deviceStillToWrite = false;
   // The collector-only client reads the device identifier once, at the device plugin's setup.
@@ -98,9 +101,23 @@ export function createIdentifierStore(params: {
     }),
   };
 
-  // A stored session whose start time is not later than the reset time is from before the reset.
+  // A stored session whose start time is not later than the reset time is from before the reset,
+  // unless this client made it at the reset time.
   function absentUnderResetRule(session: TelemetrySession) {
-    return resetTime !== undefined && session.startTime <= resetTime;
+    return (
+      resetTime !== undefined &&
+      session.startTime <= resetTime &&
+      !ownSessionsAtReset.has(session.id)
+    );
+  }
+
+  /** A new session starting now, remembered as this client's own when now is the reset time. */
+  function makeSession(now: number): TelemetrySession {
+    const session = { id: crypto.randomUUID(), startTime: now, lastActivity: now };
+    if (resetTime !== undefined && now <= resetTime) {
+      ownSessionsAtReset.add(session.id);
+    }
+    return session;
   }
 
   function heldWithinWindow() {
@@ -114,22 +131,31 @@ export function createIdentifierStore(params: {
     return parseStoredSession(localStorage.getItem(sessionKey), config.sessionDuration);
   }
 
-  /** Reads both keys for a switch to browser storage; a read that throws counts as nothing stored. */
-  function readStoredPair(): { storedDeviceId: string | null; storedSession: TelemetrySession | undefined } {
+  /**
+   * Reads both keys for a switch to browser storage, each on its own: a read that throws is
+   * logged and that value counts as not stored, whatever the other read gave.
+   */
+  function readStoredPair() {
+    let storedDeviceId: string | null = null;
+    let storedSession: TelemetrySession | undefined;
     // What an earlier page load stored under a grant is found here.
     // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-user-returns
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-read
-    try {
-      return { storedDeviceId: localStorage.getItem(deviceKey), storedSession: readStoredSession() };
-    }
-    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-read
-    // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-user-returns
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-read-failed
-    catch (error) {
-      logger.logError(error);
-      return { storedDeviceId: null, storedSession: undefined };
+    try {
+      storedDeviceId = localStorage.getItem(deviceKey);
+    } catch (error) {
+      logger.logError('Telemetry: reading the stored device identifier failed.', error);
+    }
+    try {
+      storedSession = readStoredSession();
+    } catch (error) {
+      logger.logError('Telemetry: reading the stored session failed.', error);
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-read-failed
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-read
+    // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-user-returns
+    return { storedDeviceId, storedSession };
   }
 
   function removeKeys() {
@@ -139,7 +165,7 @@ export function createIdentifierStore(params: {
       try {
         localStorage.removeItem(key);
       } catch (error) {
-        logger.logError(error);
+        logger.logError('Telemetry: removing a stored identifier failed.', error);
       }
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory:p1:inst-sm-remove-failed
@@ -149,11 +175,9 @@ export function createIdentifierStore(params: {
   // @cpt-algo:cpt-frontx-telemetry-algo-identifier-storage-start:p1
   function start(effective: TelemetryConsentState) {
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-check-closed
-    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-close
     if (mode !== 'not-started' || !followsConsent) {
       return;
     }
-    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-close
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-check-closed
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-pending-reset
     // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-apply-at-start
@@ -163,6 +187,7 @@ export function createIdentifierStore(params: {
       resetPending = false;
       resetApplied = true;
       resetTime = Date.now();
+      ownSessionsAtReset.clear();
     }
     // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-reset:p1:inst-rs-before-start
     // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-apply-at-start
@@ -273,10 +298,11 @@ export function createIdentifierStore(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-set-mode
     const { storedDeviceId, storedSession } = readStoredPair();
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-check-device
-    // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-take-over
     if (storedDeviceId && !resetApplied) {
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-take-device
+      // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-take-over
       heldDeviceId = storedDeviceId;
+      // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-take-over
       // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-take-device
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-check-device
@@ -294,10 +320,11 @@ export function createIdentifierStore(params: {
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-check-session
     if (storedSession && !absentUnderResetRule(storedSession)) {
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-take-session
+      // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-take-over
       heldSession = storedSession;
+      // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-take-over
       // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-take-session
     }
-    // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-take-over
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-check-session
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-check-held-session
     else if (heldSession) {
@@ -356,9 +383,11 @@ export function createIdentifierStore(params: {
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-device-identifier:p1:inst-dv-check-shipped
     // Never read from browser storage here: only start and a switch to browser storage read it.
+    // The start gives the store a device identifier before any plugin asks. A caller that asks
+    // without a start, which the client never does, still gets a value and not none.
+    heldDeviceId ??= crypto.randomUUID();
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-device-identifier:p1:inst-dv-return-held
     // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-record
-    heldDeviceId ??= crypto.randomUUID();
     return heldDeviceId;
     // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-record
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-device-identifier:p1:inst-dv-return-held
@@ -386,7 +415,7 @@ export function createIdentifierStore(params: {
       stored = readStoredSession();
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-read:p1:inst-sr-read
-    // The failed read is not logged, as shipped.
+    // A failed session read on a record or a refresh is not logged.
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-read:p1:inst-sr-read-failed
     catch {
       return heldWithinWindow();
@@ -416,7 +445,7 @@ export function createIdentifierStore(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-read:p1:inst-sr-none
   }
 
-  // The refresh of the collector-only client, as shipped.
+  // The refresh of the collector-only client: it reads and writes browser storage every time.
   // @cpt-algo:cpt-frontx-telemetry-algo-event-collection-session-refresh:p1
   // @cpt-state:cpt-frontx-telemetry-state-event-collection-session:p2
   function refreshShipped() {
@@ -480,11 +509,7 @@ export function createIdentifierStore(params: {
       // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-memory-continue
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-memory-new
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-memory-return
-      heldSession = {
-        id: held?.id ?? crypto.randomUUID(),
-        startTime: held?.startTime ?? now,
-        lastActivity: now,
-      };
+      heldSession = held ? { ...held, lastActivity: now } : makeSession(now);
       return;
       // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-memory-return
       // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-memory-new
@@ -497,7 +522,7 @@ export function createIdentifierStore(params: {
       stored = readStoredSession();
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-read
-    // The failed read is not logged, as shipped.
+    // A failed session read on a record or a refresh is not logged.
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-read-failed
     catch {
       readThrew = true;
@@ -517,11 +542,9 @@ export function createIdentifierStore(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-continue-held
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-new
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-write
-    heldSession = {
-      id: continued?.id ?? crypto.randomUUID(),
-      startTime: continued?.startTime ?? now,
-      lastActivity: now,
-    };
+    heldSession = continued
+      ? { id: continued.id, startTime: continued.startTime, lastActivity: now }
+      : makeSession(now);
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-new
     write({ session: true });
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-write
@@ -551,7 +574,7 @@ export function createIdentifierStore(params: {
       }
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-catch
       catch (error) {
-        logger.logError(error);
+        logger.logError('Telemetry: writing the session to browser storage failed.', error);
         sessionWriteFailed = true;
         written = false;
       }
@@ -571,7 +594,7 @@ export function createIdentifierStore(params: {
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-catch-device
       catch (error) {
         // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-log
-        logger.logError(error);
+        logger.logError('Telemetry: writing the device identifier to browser storage failed.', error);
         // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-log
         // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-remember
         deviceStillToWrite = true;
@@ -598,6 +621,7 @@ export function createIdentifierStore(params: {
     // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-reset:p1:inst-rs-call
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-check-closed
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-before-start
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-before-start
     // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-pending
     // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-pending-again
     if (mode === 'not-started') {
@@ -606,6 +630,7 @@ export function createIdentifierStore(params: {
     }
     // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-pending-again
     // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-pending
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-before-start
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-before-start
     const now = Date.now();
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-remember
@@ -613,6 +638,7 @@ export function createIdentifierStore(params: {
     // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-again
     resetApplied = true;
     resetTime = now;
+    ownSessionsAtReset.clear();
     // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-again
     // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-apply
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-remember
@@ -620,12 +646,14 @@ export function createIdentifierStore(params: {
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-make-pair
     // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-reset:p1:inst-rs-after-start
     heldDeviceId = crypto.randomUUID();
-    heldSession = { id: crypto.randomUUID(), startTime: now, lastActivity: now };
+    heldSession = makeSession(now);
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-make-pair
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-check-storage
     if (mode === 'storage') {
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write
+      // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-storage-storage
       const written = write({ session: true, device: true });
+      // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-storage-storage
       // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write
       // Browser storage keeps no pair from before the reset; the next refresh writes the new one.
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write-failed
@@ -638,9 +666,11 @@ export function createIdentifierStore(params: {
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-check-storage
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-memory-remove
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-memory-memory
     else {
       switchToMemory();
     }
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-memory-memory
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-memory-remove
     // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-reset:p1:inst-rs-after-start
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-return
@@ -654,11 +684,13 @@ export function createIdentifierStore(params: {
   function destroy() {
     // From here on nothing is read, written or removed; a session read gives the held session.
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-destroy:p1:inst-ds-close
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-close
     // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-destroy
     if (followsConsent) {
       mode = 'closed';
     }
     // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-destroy
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-close
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-destroy:p1:inst-ds-close
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-destroy:p1:inst-ds-return
     return;

@@ -58,11 +58,12 @@ describe('mode', () => {
     const { store } = setup();
     store.start('unknown');
     const seen: string[] = [];
-    for (const state of ['granted', 'granted', 'denied', 'unknown', 'granted', 'unknown', 'denied'] as const) {
+    const states = ['granted', 'granted', 'denied', 'denied', 'granted', 'unknown', 'unknown', 'denied', 'unknown', 'granted'] as const;
+    for (const state of states) {
       store.consentState(state);
       seen.push(store.internals().mode);
     }
-    expect(seen).toEqual(['storage', 'storage', 'memory', 'memory', 'storage', 'memory', 'memory']);
+    expect(seen).toEqual(states.map((state) => (state === 'granted' ? 'storage' : 'memory')));
   });
 
   it('is closed for good after destroy, from any state', () => {
@@ -200,9 +201,22 @@ describe('switch to browser storage', () => {
     const { store, fail, logger, data } = setup({ [DEVICE_KEY]: 'old-device' });
     fail.get = true;
     store.start('granted');
-    expect(logger.logError).toHaveBeenCalledTimes(1);
+    // One log for each of the two reads.
+    expect(logger.logError).toHaveBeenCalledTimes(2);
     expect(store.getDeviceId()).not.toBe('old-device');
     expect(data.get(DEVICE_KEY)).toBe(store.getDeviceId());
+  });
+
+  it('keeps a stored device identifier when the stored session record is not JSON', () => {
+    const { store, logger, data } = setup({ [DEVICE_KEY]: 'old-device', [SESSION_KEY]: '{not json' });
+    store.start('granted');
+    expect(store.getDeviceId()).toBe('old-device');
+    expect(data.get(DEVICE_KEY)).toBe('old-device');
+    expect(logger.logError).not.toHaveBeenCalled();
+    expect(store.getSession()).toBeUndefined();
+    store.refreshSession();
+    expect(store.getSession()).toBeDefined();
+    expect(JSON.parse(data.get(SESSION_KEY) ?? '{}').id).toBe(store.getSession()?.id);
   });
 });
 
@@ -316,6 +330,42 @@ describe('session in browser storage', () => {
     expect(store.getSession()?.id).toBe(afterReset?.id);
   });
 
+  it('follows its own reset session in browser storage, made at the reset time itself', () => {
+    const { store, data } = setup();
+    store.start('granted');
+    store.refreshSession();
+    store.resetIdentity();
+    const own = store.getSession();
+    expect(own?.startTime).toBe(store.internals().resetTime);
+    // Another tab keeps the same session alive while this one is idle past the window.
+    vi.advanceTimersByTime(config.sessionDuration + MINUTE);
+    data.set(SESSION_KEY, storedSession(String(own?.id), T0, Date.now()));
+    expect(store.getSession()?.id).toBe(own?.id);
+    store.refreshSession();
+    expect(store.getSession()?.id).toBe(own?.id);
+  });
+
+  it('follows the session its first refresh made after a reset applied at start', () => {
+    const { store, data } = setup();
+    store.resetIdentity();
+    store.start('granted');
+    store.refreshSession();
+    const own = store.getSession();
+    expect(own?.startTime).toBe(store.internals().resetTime);
+    vi.advanceTimersByTime(config.sessionDuration + MINUTE);
+    data.set(SESSION_KEY, storedSession(String(own?.id), T0, Date.now()));
+    expect(store.getSession()?.id).toBe(own?.id);
+  });
+
+  it('counts another session that started at the reset time as from before the reset', () => {
+    const { store, data } = setup();
+    store.start('granted');
+    store.resetIdentity();
+    const own = store.getSession();
+    data.set(SESSION_KEY, storedSession('same-millisecond', T0));
+    expect(store.getSession()?.id).toBe(own?.id);
+  });
+
   it('takes a stored session that started after the reset', () => {
     const { store, data } = setup();
     store.start('granted');
@@ -398,6 +448,19 @@ describe('identity reset', () => {
     store.refreshSession();
     expect(session()?.id).toBe(held?.id);
     expect(data.get(DEVICE_KEY)).toBe(store.getDeviceId());
+  });
+
+  it('logs the removals that throw when the reset write fails', () => {
+    const { store, fail, logger } = setup();
+    store.start('granted');
+    store.refreshSession();
+    logger.logError.mockClear();
+    fail.set = true;
+    fail.remove = true;
+    store.resetIdentity();
+    // The session write, the device write, and the removal of each key.
+    expect(logger.logError).toHaveBeenCalledTimes(4);
+    expect(store.getSession()).toBeDefined();
   });
 
   it('called before start is applied at start, before anything is read', () => {
