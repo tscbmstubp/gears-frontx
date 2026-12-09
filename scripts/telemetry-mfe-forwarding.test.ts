@@ -34,6 +34,8 @@ import type { TelemetryConnector, TelemetryReportPayload } from '@gears-frontx/t
 import { createTelemetryReporter, type TelemetryReporter } from '@gears-frontx/telemetry/reporter';
 
 const DOMAIN_ID = 'gts.frontx.mfes.ext.domain.v1~test.telemetryforwarding.fixture.screens.v1';
+/** A domain that only receives reports: nothing is ever registered into it. */
+const RECEIVER_DOMAIN_ID = 'gts.frontx.mfes.ext.domain.v1~test.telemetryforwarding.fixture.reports.v1';
 const ENTRY_ID = 'gts.frontx.mfes.mfe.entry.v1~test.telemetryforwarding.fixture.billing.v1';
 const EXT_ID = 'gts.frontx.mfes.ext.extension.v1~test.telemetryforwarding.fixture.billing.v1';
 const REPORT_ACTION = 'gts.frontx.mfes.comm.action.v1~test.telemetryforwarding.comm.report.v1~';
@@ -70,7 +72,7 @@ class NoopContainerHooks implements ContainerHooks {
 
 class DomainImpl extends ExtensionDomainImplementation {
   readonly strategy: ConcurrentMountStrategy;
-  constructor(ctx: DomainContext, reportHandler: ActionHandler) {
+  constructor(ctx: DomainContext, reportHandler: ActionHandler | undefined) {
     super();
     this.strategy = new ConcurrentMountStrategy(ctx.mounter, new NoopContainerHooks());
     ctx.registerHandler(
@@ -81,7 +83,9 @@ class DomainImpl extends ExtensionDomainImplementation {
       ctx.typeSystem.resolveUnmountExtActionId(),
       ActionHandler.fromFunction((_t, p) => this.strategy.unmount!(p as { subject: string })),
     );
-    ctx.registerHandler(REPORT_ACTION, reportHandler);
+    if (reportHandler) {
+      ctx.registerHandler(REPORT_ACTION, reportHandler);
+    }
   }
   protected getMountStrategies() {
     return [this.strategy];
@@ -89,7 +93,7 @@ class DomainImpl extends ExtensionDomainImplementation {
 }
 
 class DomainFactory extends ExtensionDomainImplementationFactory {
-  constructor(private readonly reportHandler: ActionHandler) {
+  constructor(private readonly reportHandler: ActionHandler | undefined) {
     super();
   }
   build(ctx: DomainContext): DomainImpl {
@@ -143,9 +147,12 @@ function shellClient() {
 
 /**
  * Wires shell and microfrontend. The microfrontend's `send` runs the report action through its
- * bridge; `sends` counts the calls. `answer` is what the accepts-reports source answers.
+ * bridge; `sends` counts the calls. `answer` is what the accepts-reports source answers. With
+ * `separateReceiver`, the domain the microfrontend is mounted in neither lists nor handles the
+ * report action; a second domain with no extensions does, and the microfrontend targets that one.
  */
-async function wire(answer: boolean) {
+async function wire(answer: boolean, separateReceiver = false) {
+  const targetDomainId = separateReceiver ? RECEIVER_DOMAIN_ID : DOMAIN_ID;
   const { client, records } = shellClient();
   const sends: TelemetryReportPayload[] = [];
   const order: string[] = [];
@@ -166,7 +173,7 @@ async function wire(answer: boolean) {
         send: (payload: TelemetryReportPayload) => {
           sends.push(payload);
           return bridge.executeActionsChain({
-            action: { type: REPORT_ACTION, target: DOMAIN_ID, payload },
+            action: { type: REPORT_ACTION, target: targetDomainId, payload },
           });
         },
         acceptsReportsSource: (l: SourceListener) => {
@@ -187,21 +194,27 @@ async function wire(answer: boolean) {
   });
   const registry = createMfeRegistryFactory().build({ typeSystem: plugin, mfeHandlers: [handler] });
   plugin.register({ id: ENTRY_ID, requiredProperties: [], actions: [], domainActions: [] } satisfies MfeEntry);
-  const domain: ExtensionDomain = {
-    id: DOMAIN_ID,
-    actions: [
-      plugin.resolveLoadExtActionId(),
-      plugin.resolveMountExtActionId(),
-      plugin.resolveUnmountExtActionId(),
-      REPORT_ACTION,
-    ],
+  const lifecycleActions = [
+    plugin.resolveLoadExtActionId(),
+    plugin.resolveMountExtActionId(),
+    plugin.resolveUnmountExtActionId(),
+  ];
+  const domainOf = (id: string, receivesReports: boolean): ExtensionDomain => ({
+    id,
+    actions: receivesReports ? [...lifecycleActions, REPORT_ACTION] : lifecycleActions,
     extensionsActions: [],
     sharedProperties: [],
     defaultActionTimeout: 5000,
     lifecycleStages: [],
     extensionsLifecycleStages: [],
-  };
-  registry.registerDomain(domain, new DomainFactory(reportHandler));
+  });
+  registry.registerDomain(
+    domainOf(DOMAIN_ID, !separateReceiver),
+    new DomainFactory(separateReceiver ? undefined : reportHandler),
+  );
+  if (separateReceiver) {
+    registry.registerDomain(domainOf(RECEIVER_DOMAIN_ID, true), new DomainFactory(reportHandler));
+  }
   await registry.registerExtension({ id: EXT_ID, domain: DOMAIN_ID, entry: ENTRY_ID } satisfies Extension);
   const mounter = registry.getMounter(DOMAIN_ID);
   mounter.attach(document.createElement('div'));
@@ -234,6 +247,19 @@ describe('microfrontend reporting through the real runtime', () => {
     reporter().flush();
     await settle();
 
+    const got = received(records);
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ name: 'billing.paid', context_mfe_namespace: NAMESPACE });
+  });
+
+  it('a report sent to a domain other than the one the microfrontend is mounted in reaches the connector', async () => {
+    const { records, sends, reporter } = await wire(true, true);
+
+    reporter().record('billing.paid', { amount: 3 });
+    reporter().flush();
+    await settle();
+
+    expect(sends).toHaveLength(1);
     const got = received(records);
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ name: 'billing.paid', context_mfe_namespace: NAMESPACE });
