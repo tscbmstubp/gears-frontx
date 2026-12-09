@@ -59,8 +59,8 @@ Requirements that significantly influence architecture decisions.
 | `cpt-frontx-telemetry-fr-batched-delivery` | A scheduler owned by the events manager debounces the drain and is reset by each new record; a document visibility listener and the teardown path both force an immediate drain, and the request carries `keepalive`. |
 | `cpt-frontx-telemetry-fr-collector-endpoint` | The events manager resolves the endpoint from normalized configuration only, and selects between two envelope builders on the configured envelope version. |
 | `cpt-frontx-telemetry-fr-delivery-disable` | The drain builds the envelope and empties the queue before consulting the delivery flag, so suppressing delivery changes exactly one step and leaves collection behaviour identical. |
-| `cpt-frontx-telemetry-fr-session-continuity` | `cpt-frontx-telemetry-component-session-manager` stores the session in browser storage and derives its continuation from observed activity on scroll, keypress and click, debounced so that activity bursts cost one write. |
-| `cpt-frontx-telemetry-fr-device-identity` | Storage keys are derived from the configured infix, and the device identifier is read or minted through the same storage helpers the session uses, then contributed by a built-in plugin like any other field. |
+| `cpt-frontx-telemetry-fr-session-continuity` | `cpt-frontx-telemetry-component-session-manager` stores the session in browser storage and derives its continuation from observed activity on scroll, keypress and click, debounced so that activity bursts cost one write. In a client with application connectors it reads and writes the session through `cpt-frontx-telemetry-component-identifier-store`, which keeps it in memory until consent is granted. |
+| `cpt-frontx-telemetry-fr-device-identity` | Storage keys are derived from the configured infix, and the device identifier is read or minted through the same storage helpers the session uses, then contributed by a built-in plugin like any other field. The helpers belong to `cpt-frontx-telemetry-component-identifier-store`. In a client with application connectors it keeps the device identifier in memory until consent is granted, and the device plugin takes the identifier from it on every record, so a later change is picked up. |
 | `cpt-frontx-telemetry-fr-builtin-context` | `cpt-frontx-telemetry-component-builtin-plugins` supplies session, device, navigation and application-info plugins, registered by the client at start through the ordinary plugin surface. |
 | `cpt-frontx-telemetry-fr-locale-source` | The locale plugin holds a reference to the application's source and reads it inside the enrichment hook, so the value is resolved per record rather than captured at setup. |
 | `cpt-frontx-telemetry-fr-plugin-registration` | `cpt-frontx-telemetry-component-plugins-manager` keys plugins by name, filters falsy entries at registration, and runs every setup during the client's start. |
@@ -73,7 +73,7 @@ Requirements that significantly influence architecture decisions.
 | `cpt-frontx-telemetry-fr-connector-mapping` | The connector contract, `cpt-frontx-telemetry-interface-connector`, is a set of optional handlers: one for a record, a measurement, an identity change (set or cleared), a consent change, a flush request and a shutdown request. Nothing calls the measurement handler until performance measurement, a p2 requirement, is designed. The package hands over its own typed records and never shapes them for a backend, so mapping, batching and transport all live in the connector, as `cpt-frontx-telemetry-constraint-no-backend-knowledge` requires. |
 | `cpt-frontx-telemetry-fr-telemetry-states` | `cpt-frontx-telemetry-component-client` fixes the state at construction. The collector counts as a configured connector unless it is switched off. A new, additive configuration option switches it on or off. By default it is on only when the application supplies no connector, so shipped clients, which supply none, keep it on. When the application supplies connectors, the collector is off unless the application turns it on, and when the collector and application connectors are both active, a development notice says so. With the collector off, a record is not queued, drained or posted, whether or not connectors exist. The state comes from three exclusive cases. With no application connector and the collector off, the client is in the state without a connector. With the collector as the only connector and the delivery flag off, the client is outside the three states, in the shipped delivery-suppression mode. In every other case it is in the state with a connector. No telemetry means the shell creates no client, which is template wiring. In the state without a connector, a production build's start registers no plugins, installs no listeners and writes nothing to storage, so nothing is captured or stored, and recording calls return at once. The client exposes one value for microfrontends, accepts reports, by one rule: true in the state with a connector, in the delivery-suppression mode, and in development builds, and false otherwise. The shell sets the accepts-reports signal from that value, and a shell with no client sets it to false. The collector counts as a configured connector for these three states and for nothing else. The shipped delivery flag stays outside them. In the delivery-suppression mode the client behaves as shipped, so plugins register, records are enriched and the queue drains, but nothing is posted, and the development no-connector notice is not shown. Accepts reports is true in that mode too, because collection continues. With connectors the application supplies, the flag silences only the collector, and the client is in the state with a connector. The mode is verified by a unit test with the collector as the only connector and the flag off, asserting that records are enriched and drained, nothing is posted, accepts reports is true and no notice is shown. |
 | `cpt-frontx-telemetry-fr-dev-visibility` | `cpt-frontx-telemetry-component-dev-inspector` shows each enriched record in the browser console, one grouped entry per record, keeps a bounded in-memory list that tests read through the record-list method, and in the state without a connector shows a notice that none is configured. The main entry is built twice. A `development` export condition resolves to a build with the dev inspector and the development notices, and the default condition resolves to a build without them. Bundlers that resolve the `development` condition in development get the first build: Vite does, so Vitest test runs count as development, and webpack 5 does too. Node and other resolvers get the production build. In the production build the record-list method still exists and returns an empty list, so the typed surface is the same in both builds. Verification: a production bundle of a sample consumer contains no inspector code, and a development build of that consumer shows the no-connector notice. |
-| `cpt-frontx-telemetry-fr-declared-events` | The client takes the application's event catalog as a type parameter. Its typed record call accepts only declared names and their data shapes, so a wrong name or shape fails type-checking before the application runs. The shipped untyped `logEvent` keeps working unchanged. |
+| `cpt-frontx-telemetry-fr-declared-events` | The client takes the application's event catalog as a type parameter. Its typed record call accepts only declared names and their data shapes, so a wrong name or shape fails type-checking before the application runs. The shipped untyped `logEvent` keeps working unchanged. The client and the reporter can each be created with a catalog version, one value for every event a namespace declares in one build. Each declared-event record carries it, so a backend can tell apart the data shapes of two builds that are live at once. A declared name is lower case, which the catalog type checks. After the namespace it names an object and then what happened to it, in the past tense, as in `orders.order_created`; that order is a convention the connection guide states and the templates check where code is written. |
 | `cpt-frontx-telemetry-fr-event-namespace` | An event name is a list of segments separated by a dot. Events the package defines use the reserved first segment `frontx`, which the catalog type refuses for declared names. Until the decision record retires them, the catalog type also refuses, as declared names, the names the shipped package records itself: `page_view`, `session_start`, and any name starting with `autocapture_`. A microfrontend's catalog type requires every name to start with that microfrontend's namespace. The shell's client is created with a namespace for the shell's own declared events, and the shell's catalog type requires its names to start with it. The report payload marks each entry as a package-defined record or a declared event, and `cpt-frontx-telemetry-component-mfe-receiver` checks these rules again at runtime: it accepts `frontx` names only for package-defined records and only from a fixed list, the flow, dialog, action and error events, refuses a declared event whose name is in `frontx`, is a shipped record name or is outside the payload's namespace, and refuses a payload whose namespace equals the shell's. It keeps one entry identity per namespace, so a second microfrontend claiming a taken namespace is refused, while a remount with the same entry identity is accepted. |
 | `cpt-frontx-telemetry-fr-flow-declaration` | `cpt-frontx-telemetry-component-flow-tracker` is created from a declaration: a stable flow identity and an ordered list of steps, with a form declared as a one-step flow. The tracker only observes; presenting steps and moving between them stay with the application. |
 | `cpt-frontx-telemetry-fr-flow-events` | The flow tracker assigns the attempt identity when the flow starts, times each step and the whole attempt on a monotonic clock, and records the eight flow events with flow, step, step position, step count and attempt identity. Step validation failed takes a field identity and a failure kind only; it has no parameter for the entered value or the message shown. |
@@ -86,8 +86,8 @@ Requirements that significantly influence architecture decisions.
 | `cpt-frontx-telemetry-fr-mfe-report-scope` | The reporter offers flow, dialog, action and error recording and the microfrontend's declared events, and has no identify, reset or consent operation. The receiver drops any record outside that scope, so a hand-built payload cannot produce one either. |
 | `cpt-frontx-telemetry-fr-mfe-declared-attribution` | The receiver stamps the payload's namespace on every record it accepts, as declared attribution marked as not verified. |
 | `cpt-frontx-telemetry-fr-mfe-no-loss-on-removal` | The reporter hands over what it holds synchronously when the template wiring calls its flush inside the microfrontend's unmount, before its dispose, when the page becomes hidden, and on pagehide. The runtime spike showed that a hand-over made synchronously inside unmount arrives, while one scheduled on a timer during unmount is dropped. A payload the shell handles while the page is hidden is followed by another connector flush and by the collector's forced drain, so records handed over after the shell's own page-hide flush and drain still get one and don't wait for the debounce. The page-close hand-over is best effort. Records the reporter still holds because the shell has not answered are dropped at dispose, as the reporter's scope states; this happens only when a microfrontend unmounts before the shell sets the accepts-reports signal. Unit tests verify that the reporter hands over when the page becomes hidden, and that a payload handled while the page is hidden is followed by a flush request to every connector and a forced collector drain. Unit tests cannot show browser timing, so the package's browser end-to-end test measures the page-close hand-over. |
-| `cpt-frontx-telemetry-fr-consent-gate` | `cpt-frontx-telemetry-component-consent-gate` sits between enrichment and connector dispatch. It keeps the one consent state the application sets, unknown, granted or denied, which applies to every record kind alike, error events included. It works from the effective state: when the application configures that an unset state counts as granted, an unknown state is effectively granted, so the gate has no unknown state and holds nothing. It passes a record to dispatch at once while consent is effectively granted. While consent is effectively unknown, it holds records within two separate limits, each first in, first out by arrival at the gate: the shell limit, at most 1000 of the shell's own records, and the microfrontend limit, at most 500 records the receiver marked as microfrontend records. A full limit drops its own oldest record, so the shell's own records and microfrontend records never displace each other. On a grant it passes the records held in both limits to dispatch together, in arrival order; on a denial it empties both. The application can switch the hold off, so nothing produced before an answer is kept. The gate passes every change of the effective state to connectors at once. At start, it passes every connector the effective consent state once, so connectors learn it even when it never changes. Neither the reporter nor the receiver can change consent or identity. Verified by a unit test that, with that configuration and no consent set, a test connector receives records and the identity at once and nothing is held. |
-| `cpt-frontx-telemetry-fr-identity-consent` | The consent gate follows the effective consent state: it holds an identity the application supplies while consent is unknown, passes it to connectors as an identity change on grant, and drops it on denial. With an unset state configured to count as granted, it passes the identity at once. The client's identity reset goes through the gate under the same rule: the gate passes a cleared identity change to connectors, and while consent is unknown it replaces any held identity with a held cleared identity, which a grant passes after the consent change and a denial drops. After a denial and then a new grant, the gate keeps removing the user fields from the records it passes to connectors until the application supplies an identity again and the gate has passed it, because the shipped user-info path may still stamp the earlier identifier. This applies to connectors the application supplies; the collector path is unchanged. |
+| `cpt-frontx-telemetry-fr-consent-gate` | `cpt-frontx-telemetry-component-consent-gate` sits between enrichment and connector dispatch. It keeps the one consent state the application sets, unknown, granted or denied, which applies to every record kind alike, error events included. It works from the effective state: when the application configures that an unset state counts as granted, an unknown state is effectively granted, so the gate has no unknown state and holds nothing. It passes a record to dispatch at once while consent is effectively granted. While consent is effectively unknown, it holds records within two separate limits, each first in, first out by arrival at the gate: the shell limit, at most 1000 of the shell's own records, and the microfrontend limit, at most 500 records the receiver marked as microfrontend records. A full limit drops its own oldest record, so the shell's own records and microfrontend records never displace each other. On a grant it passes the records held in both limits to dispatch together, in arrival order; on a denial it empties both. The application can switch the hold off, so nothing produced before an answer is kept. The gate passes every change of the effective state to connectors at once. At start, it passes every connector the effective consent state once, so connectors learn it even when it never changes. Neither the reporter nor the receiver can change consent or identity. Verified by a unit test that, with that configuration and no consent set, a test connector receives records and the identity at once and nothing is held. In a client with application connectors the gate also sets where the session and device identifiers are kept: `cpt-frontx-telemetry-component-identifier-store` keeps them in browser storage while consent is effectively granted, and in memory, with the stored ones removed, while it is unknown or denied. The application can supply a consent source, a function that returns the answer it stored. The client reads it at start, so an application with a stored grant starts granted and a returning user keeps their identifiers. It reads it again when `cpt-frontx-telemetry-component-tab-sync` reports a consent change made in another tab, so the change takes effect there without a reload. Verified by unit tests that browser storage holds neither identifier while consent is unknown or denied, that stored identifiers stay when the source returns granted at start, and that a consent change in one client reaches a second client on the same storage prefix. |
+| `cpt-frontx-telemetry-fr-identity-consent` | The consent gate follows the effective consent state: it holds an identity the application supplies while consent is unknown, passes it to connectors as an identity change on grant, and drops it on denial. With an unset state configured to count as granted, it passes the identity at once. The client's identity reset goes through the gate under the same rule: the gate passes a cleared identity change to connectors, and while consent is unknown it replaces any held identity with a held cleared identity, which a grant passes after the consent change and a denial drops. After a denial and then a new grant, the gate keeps removing the user fields from the records it passes to connectors until the application supplies an identity again and the gate has passed it, because the shipped user-info path may still stamp the earlier identifier. An identity reset made in one tab reaches the application's other open tabs through `cpt-frontx-telemetry-component-tab-sync`, and each applies it as its own reset. This applies to connectors the application supplies; the collector path is unchanged. |
 
 #### NFR Allocation
 
@@ -268,18 +268,20 @@ The impact on the design is that the reporter holds what it records, within its 
 |--------|-------------|--------|
 | Record | One event as sent: SDK-assigned identity and trigger time, caller-supplied name and data, and the context fields plugins contribute. The additions bring a flow record's attempt identity, a microfrontend record's declared namespace attribution and its reported time. They are additive to the external record schema, which keeps every existing field | [eventTypes.ts](../src/utils/eventTypes.ts) |
 | Batch envelope | The request body — a record set, and in the second version a batch-level block holding fields common to every record | [eventTypes.ts](../src/utils/eventTypes.ts) |
-| Session | Session identifier, start time and last-activity time, persisted in browser storage | [types.ts](../src/utils/types.ts) |
+| Session | Session identifier, start time and last-activity time, kept in browser storage, or in memory while a client with application connectors has no grant | [types.ts](../src/utils/types.ts) |
 | Normalized configuration | Every option resolved to a concrete value, the only configuration any component sees | [types.ts](../src/utils/types.ts) |
 | Plugin | A name and a setup function | [types.ts](../src/utils/types.ts) |
 | Plugin context | What a plugin's setup receives: normalized configuration, an event logger, session accessors, a logger, and a hook registrar | [types.ts](../src/utils/types.ts) |
 | Element-hook result | An optional capture veto, optional service attribution, and optional custom data | [elementHook.ts](../src/plugins/autocapture/elementHook.ts) |
-| Event catalog | The application's declared event names and the shape of each one's data, given to the client or the reporter as a type parameter; it exists only at type level. Every name starts with the namespace of the shell or the microfrontend that declares it, and no name is in `frontx` or is a name the shipped package records itself | Package types, main entry; no source file yet |
+| Event catalog | The application's declared event names and the shape of each one's data, given to the client or the reporter as a type parameter; it exists only at type level. Every name starts with the namespace of the shell or the microfrontend that declares it, and no name is in `frontx` or is a name the shipped package records itself. Names are lower case. The catalog version is apart from the type: a short string given where the client or the reporter is created, and carried on each declared-event record | Package types, main entry; no source file yet |
 | Connector | An application-written object with optional handlers for a record, a measurement, an identity change (set or cleared), a consent change, a flush request and a shutdown request | Package types, main entry; no source file yet |
-| Consent state | One value, unknown, granted or denied as the application set it, which applies to every part of the application alike, plus two options: whether an unset state counts as granted, and whether records are held while consent is unknown. The gate works from the effective state, the value after the first option is applied | Package types, main entry; no source file yet |
+| Consent state | One value, unknown, granted or denied as the application set it, which applies to every part of the application alike, plus two options: whether an unset state counts as granted, and whether records are held while consent is unknown. The gate works from the effective state, the value after the first option is applied. The application can also supply a consent source, a function that returns the answer it stored, which the client reads at start and when another tab reports a change | Package types, main entry; no source file yet |
+| Identifier storage mode | Where a client keeps its session and device identifiers: browser storage or memory. A client without application connectors is always in browser storage, as shipped. A client with them is in browser storage while consent is effectively granted, and in memory otherwise | Identifier store module; no source file yet |
+| Tab message | What one tab's client tells the application's other tabs on the same storage prefix: that consent changed, or that the identity was reset. It carries its kind and nothing else: no consent state and no identifier | Tab sync module; no source file yet |
 | Telemetry state | Whether the client has a connector, fixed at construction. The collector counts as a connector for the three states only, and is on by default only when the application supplies no connector. The delivery flag is outside the states: with the collector as the only connector and the flag off, the client is in the shipped delivery-suppression mode instead. From the state, that mode and the kind of build, the client derives the one value the shell sets as the accepts-reports signal for microfrontends, accepts reports. A shell without telemetry has no client at all | Package types, main entry; no source file yet |
 | Flow declaration | A stable flow identity and an ordered list of step identities; a form is a declaration with one step | Package types, both entry points; no source file yet |
 | Attempt | One run through a declared flow: an attempt identity assigned at flow start, the current step, and the monotonic start times of the step and of the attempt. It lives in memory inside its tracker only | Flow tracker module; no source file yet |
-| Report payload | One batch a microfrontend hands to the shell: its namespace, its entry identity (the microfrontend's identifier as registered with the runtime, without a version or an instance number) and at most 100 records, each marked as a package-defined record or a declared event, with name, data and production time | JSON Schema exported by the main entry as plain data; no source file yet |
+| Report payload | One batch a microfrontend hands to the shell: its namespace, its entry identity (the microfrontend's identifier as registered with the runtime, without a version or an instance number), optionally the catalog version of its declared events, and at most 100 records, each marked as a package-defined record or a declared event, with name, data and production time | JSON Schema exported by the main entry as plain data; no source file yet |
 
 **Relationships**:
 - Client → Normalized configuration: built once at construction and shared, unmodified, with every manager and every plugin.
@@ -290,6 +292,8 @@ The impact on the design is that the reporter holds what it records, within its 
 - Event catalog → Record: constrains, at type level, the name and data of a record made through the typed record call; it adds nothing at runtime.
 - Telemetry state → Connector: the state is the state with a connector when an application connector is supplied, or the collector is on and the delivery flag is not off; the collector is on by default only when no application connector is supplied; with the collector as the only connector and the flag off, the client is outside the three states, in the shipped delivery-suppression mode.
 - Consent state → Record: the consent state decides whether a connector receives a record, whether it waits in the hold, or whether it is dropped.
+- Consent state → Identifier storage mode: in a client with application connectors, the effective state sets the mode at start and at every change; granted means browser storage, unknown or denied means memory.
+- Tab message → Consent state: a consent message makes the receiving client read the consent source again; the message itself never sets the state.
 - Flow declaration → Attempt: each start of a declared flow opens a new attempt; every flow record carries the attempt identity.
 - Report payload → Record: the receiver turns each accepted payload entry into a record of the shell's client, which assigns its identifier and trigger time and enriches it; the production time travels as a separate reported time.
 - Microfrontend mark → Record: the receiver marks every record it accepts as a microfrontend record, and nothing in a payload can remove, change or avoid the mark, so every record that arrives through the receiver reaches the consent gate marked. The mark is not a record field. It travels beside the record from the receiver through the client and the events manager to the consent gate, which uses it to choose between the shell limit and the microfrontend limit in the hold. Plugins, the collector and connectors never see it or change it.
@@ -318,6 +322,13 @@ graph LR
     Events -.->|every record| Inspector
     Gate -->|granted records, identity, consent| Dispatch
     Gate -.->|dev notices| Inspector
+    Gate -->|storage mode| IdStore[Identifier store]
+    Session -->|session record| IdStore
+    Builtin -->|device identifier| IdStore
+    Client --> TabSync[Tab sync]
+    Gate -->|consent changed, identity reset| TabSync
+    TabSync -->|another tab's change| Client
+    TabSync -.->|dev notices| Inspector
     Client --> Flow[Flow tracker]
     Client --> Interact[Interaction recorders]
     Flow -->|record| Events
@@ -355,7 +366,10 @@ Gives the application one object to hold and one lifecycle to manage, and confin
 - Builds the consent gate, connector dispatch, error capture and the microfrontend receiver, and in development builds the dev inspector.
 - Passes the receiver's records to the events manager with the microfrontend mark beside each one, on an internal path that no public client method offers, so nothing outside the receiver can set or clear the mark.
 - Creates flow trackers and interaction recorders on the application's call, with itself as their sink.
-- Takes consent changes and the application-supplied identity and passes them to the consent gate, alongside the shipped user-info path.
+- Takes consent changes and the application-supplied identity and passes them to the consent gate, alongside the shipped user-info path. A consent change is accepted before start.
+- Builds the identifier store and, when an application connector is supplied, tab sync.
+- At start, before the plugins are set up and the session is first read, reads the consent source when the application supplied one and has not already set consent through the consent method, and passes the result to the consent gate. A source that throws or returns anything but a consent state counts as unknown and is logged.
+- Applies a change tab sync reports from another tab. For a consent change it reads the consent source and passes the result to the gate; for an identity reset it runs its own identity reset. Neither is announced again.
 - Offers an identity reset. It clears the identifier the shipped user-info path stamps, and passes a cleared identity change to the consent gate, which passes it on to connectors or, while consent is unknown, holds it in place of any held identity until a grant passes it or a denial drops it.
 
 ##### Responsibility boundaries
@@ -373,6 +387,8 @@ Gives the application one object to hold and one lifecycle to manage, and confin
 - `cpt-frontx-telemetry-component-plugins-manager` — delegates registration to it and triggers its setup pass during start
 - `cpt-frontx-telemetry-component-builtin-plugins` — registers them itself during start
 - `cpt-frontx-telemetry-component-consent-gate` — builds it, passes consent and identity changes to it, and has it drop what it holds on destroy
+- `cpt-frontx-telemetry-component-identifier-store` — builds it; the session manager and the device plugin reach browser storage through it
+- `cpt-frontx-telemetry-component-tab-sync` — builds it when an application connector is supplied, applies the changes it reports from other tabs, and closes it on destroy
 - `cpt-frontx-telemetry-component-connector-dispatch` — builds it with the supplied connectors and triggers its destroy-time flush and shutdown
 - `cpt-frontx-telemetry-component-error-capture` — builds it, has it install its listeners at start when an application connector is supplied, and has it remove them on destroy
 - `cpt-frontx-telemetry-component-mfe-receiver` — builds it, exposes it for the template's handler, and takes its records with the microfrontend mark beside each one on the internal path
@@ -433,7 +449,7 @@ Makes session a property of observed user activity rather than of page lifetime,
 
 ##### Responsibility scope — Session Manager
 
-- Reads and writes the session record — identifier, start time, last activity — in browser storage.
+- Reads and writes the session record — identifier, start time, last activity — through the identifier store, which keeps it in browser storage or in memory.
 - Continues an existing session or mints a new identifier, depending on whether the stored record is still within the inactivity window.
 - Observes scroll, keypress and click as activity, debounced so an activity burst costs one write.
 - Exposes session accessors for plugins, and detaches its listeners on teardown.
@@ -449,6 +465,7 @@ Makes session a property of observed user activity rather than of page lifetime,
 - `cpt-frontx-telemetry-component-client` — started, refreshed and detached by it
 - `cpt-frontx-telemetry-component-plugins-manager` — its session accessors reach plugins through the context it builds
 - `cpt-frontx-telemetry-component-builtin-plugins` — read by the session plugin, which emits the session-start event
+- `cpt-frontx-telemetry-component-identifier-store` — reads and writes the session record through it
 
 #### User Info Manager
 
@@ -511,7 +528,7 @@ Supplies the context that makes an event stream answerable — session, device, 
 ##### Responsibility scope — Built-In Plugins
 
 - Session: stamps the current session onto records and emits an event when a session begins.
-- Device: derives browser, operating system and platform fields from the user agent, plus viewport and timezone.
+- Device: stamps the device identifier, which it takes from the identifier store on every record, and derives browser, operating system and platform fields from the user agent, plus viewport and timezone.
 - Navigation: emits an event on every path change, including History API transitions and back-forward navigation, and refreshes the session as it does, so a path change counts as activity. Registered only when configuration leaves navigation capture on, so switching it off costs the plugin nothing.
 - Application info: stamps application name and version, and prepends the application to the service call chain, warning when a hook-supplied chain does not contain its own service.
 - Locale: reads the application's locale source per record and normalizes it, falling back to the browser's reported language.
@@ -528,6 +545,7 @@ Supplies the context that makes an event stream answerable — session, device, 
 - `cpt-frontx-telemetry-component-plugins-manager` — registered and set up through it
 - `cpt-frontx-telemetry-component-events-manager` — enriches records through its hook, and logs its own events through it
 - `cpt-frontx-telemetry-component-session-manager` — the session plugin reads session state from it
+- `cpt-frontx-telemetry-component-identifier-store` — the device plugin takes the device identifier from it
 
 #### Autocapture
 
@@ -608,6 +626,8 @@ Applies the end user's consent choice at one point, between enrichment and every
 - Holds records while consent is unknown within two separate limits, each first in, first out by arrival at the gate. The shell limit holds up to 1000 of the shell's own records; when it is full, a new shell record drops the oldest held shell record. The microfrontend limit holds up to 500 records that arrive with the receiver's microfrontend mark; when it is full, a new microfrontend record drops the oldest held microfrontend record. Neither limit ever displaces the other's records: a microfrontend flood costs only microfrontend records, and shell volume never costs microfrontend records. Records the shell's own listeners make from a microfrontend's activity, through autocapture, navigation or error capture, carry no mark; they are the shell's own records and count against the shell limit. A microfrontend record's reported time never orders, drops or releases anything. The first time the shell limit is full and drops a record, the gate raises one development notice, and later drops raise none. A microfrontend record dropped because the microfrontend limit is full raises a development notice at most once for each period in which consent is unknown. The application can switch holding off, so nothing produced before an answer is kept; records produced while consent is unknown are then dropped. The switch applies to both limits.
 - On grant, passes the records held in both limits to dispatch together, in the order they arrived at the gate; on denial, empties both limits.
 - Passes every change of the effective state to connectors at once. At client start, passes every connector the effective state once, so a connector learns it even when it never changes.
+- In a client with application connectors, tells the identifier store the effective state at start and at every change, before it passes the change to connectors, so the session and device identifiers are in browser storage only while consent is granted.
+- After a consent change or an identity reset the application made in this tab has been applied, has tab sync announce it to the application's other tabs. A change applied from another tab is not announced again.
 - Runs one operation at a time. A call to change consent or identity that a connector handler makes during a gate operation waits and runs right after it, in arrival order. One operation runs at most 100 such waiting calls and drops the rest, so handlers that keep making them cannot keep the gate running.
 - Holds an application-supplied identity while consent is unknown, passes it as an identity change on grant, and drops it on denial.
 - Handles the client's identity reset by the same rule: passes a cleared identity change to connectors, and while consent is unknown holds a cleared identity in place of any held identity, passed on grant and dropped on denial.
@@ -618,6 +638,7 @@ Applies the end user's consent choice at one point, between enrichment and every
 ##### Responsibility boundaries — Consent Gate
 
 - Does NOT decide, ask for or remember consent; the application does and tells the client.
+- Does NOT read the consent source or listen to other tabs; the client does both and passes the gate the result.
 - Does NOT gate the collector path, whose consent stays on client start; `cpt-frontx-telemetry-fr-consent-gate` limits the gate to connectors the application supplies.
 - Does NOT accept consent or identity from a microfrontend; neither the reporter nor the receiver can change consent or identity.
 - Does NOT hold a record after passing it to dispatch.
@@ -629,7 +650,73 @@ Applies the end user's consent choice at one point, between enrichment and every
 - `cpt-frontx-telemetry-component-client` — built by it, receives consent changes and the application's identity through it, and drops what it holds on its destroy
 - `cpt-frontx-telemetry-component-error-capture` — its error events pass the gate like every other record
 - `cpt-frontx-telemetry-component-mfe-receiver` — marks the microfrontend records, which the gate holds within the microfrontend limit
+- `cpt-frontx-telemetry-component-identifier-store` — tells it the effective consent state, which sets where the identifiers are kept
+- `cpt-frontx-telemetry-component-tab-sync` — has it announce a consent change and an identity reset made in this tab
 - `cpt-frontx-telemetry-component-dev-inspector` — shows the gate's development notices: one at client start, when a connector handles records and consent is not granted, that says whether records for connectors wait in the hold or are dropped; one at the first drop from the full shell limit, with no notice for later drops; one the first time the gate drops calls to change consent or identity because connector handlers keep making them; and, for a microfrontend record dropped because the microfrontend limit is full, at most one for each period in which consent is unknown
+
+#### Identifier Store
+
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-component-identifier-store`
+
+##### Why this component exists — Identifier Store
+
+Keeps the session and device identifiers out of browser storage until the end user has allowed them, without changing what the session manager and the device plugin do with them.
+
+##### Responsibility scope — Identifier Store
+
+- Is the only part that reads or writes the two storage keys the package owns, the session record and the device identifier, both derived from the configured storage prefix. The session manager and the device plugin go through it.
+- Has two modes, browser storage and memory. In a client without application connectors it is always in browser storage and behaves as shipped.
+- In a client with application connectors, takes its mode from the consent gate: browser storage while the effective consent state is granted, memory while it is unknown or denied. It takes its first mode at start, after the client has read the consent source, and reads and writes nothing before that.
+- In memory mode, removes both keys from browser storage, whichever client or delivery wrote them, and keeps the identifiers in memory for the page load. The session's inactivity rule applies to the in-memory session as it does to the stored one.
+- On a switch to browser storage, takes over an identifier that is already stored and still valid, and writes its own in-memory one where storage has none. Tabs that learn of a grant one after another therefore end on the same session and the same device identifier.
+- In browser-storage mode reads the stored value on every use, one keyed read, so a value another tab writes is taken up.
+- On a switch to memory, removes both keys and keeps the current values in memory.
+- Treats a storage read or write that throws as the shipped helpers do: the error is logged and the in-memory value is used.
+
+##### Responsibility boundaries — Identifier Store
+
+- Does NOT decide its mode; the consent gate does.
+- Does NOT change records already made. A record held while consent is unknown keeps the identifiers it was stamped with, also when the tab takes over another tab's identifiers on the grant.
+- Does NOT store the user identifier, the consent answer or any record.
+- Does NOT mint a new device identifier on an identity reset, so two users who sign in on one browser share it, as shipped.
+
+##### Related components (by ID) — Identifier Store
+
+- `cpt-frontx-telemetry-component-consent-gate` — takes its mode from it
+- `cpt-frontx-telemetry-component-session-manager` — holds the session record for it
+- `cpt-frontx-telemetry-component-builtin-plugins` — gives the device plugin the device identifier
+- `cpt-frontx-telemetry-component-client` — built by it
+
+#### Tab Sync
+
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-component-tab-sync`
+
+##### Why this component exists — Tab Sync
+
+Carries a consent change and an identity reset from the tab where the application made them to its other open tabs, so no tab keeps delivering under an answer the user has withdrawn or stamping a user who has signed out.
+
+##### Responsibility scope — Tab Sync
+
+- Exists only in a client with application connectors. At start it opens one `BroadcastChannel` named from the storage prefix, so two applications on one origin with different prefixes do not hear each other. It closes the channel on destroy.
+- Announces two kinds of message when the consent gate asks: consent changed, and identity reset. A message carries its kind and nothing else.
+- On a consent message from another tab, tells the client, which reads the consent source and applies the answer in this tab. The identifiers then follow: after a grant this tab takes over the identifiers the first tab stored, and after a denial it removes them.
+- On an identity-reset message from another tab, tells the client, which runs its own identity reset.
+- Ignores anything else on the channel.
+- When the application supplied no consent source, raises one development notice at start: this tab cannot learn a consent change made in another tab, so the application has to pass it to each tab itself. Identity resets still cross.
+- In a browser without `BroadcastChannel`, does nothing and raises one development notice.
+
+##### Responsibility boundaries — Tab Sync
+
+- Does NOT carry a consent state, a user identifier or a record. The receiving tab reads the answer from the application's own store, so a message any script on the origin can forge only makes a tab read that answer again. A microfrontend therefore still cannot change consent. A forged reset clears the identity in the open tabs; that loses attribution and exposes nothing.
+- Does NOT carry `identify`. After a reset the other tabs are anonymous until their own application code identifies the user.
+- Does NOT reach another browser, another browser profile or another origin.
+- Does NOT exist in a client without application connectors, which stays as shipped.
+
+##### Related components (by ID) — Tab Sync
+
+- `cpt-frontx-telemetry-component-client` — built by it, tells it of another tab's change, and is closed on its destroy
+- `cpt-frontx-telemetry-component-consent-gate` — announces a consent change and an identity reset for it
+- `cpt-frontx-telemetry-component-dev-inspector` — has its development notices shown by it
 
 #### Dev Inspector
 
@@ -645,7 +732,8 @@ Makes instrumentation observable while it is being written and testable while it
 - Shows each enriched record in the browser console, one grouped entry per record, in every mode, including the shipped delivery-suppression mode, and whatever the consent state, including a microfrontend's records, which a development build's client accepts in every mode.
 - Keeps a bounded in-memory list of the records produced, at most 1000, dropping the oldest first, which tests read through the record-list method.
 - In the state without a connector, shows a notice that no connector is configured. When the collector and application connectors are both active, shows a notice that says so.
-- Shows the development notices the events manager and the receiver raise: a hook that threw during enrichment, once per hook; a record made inside a connector handler; a refused namespace claim; a declared entry over its size cap; a namespace, entry identity or event name over its length limit; and a claim beyond the limit on claimed namespaces.
+- Shows the development notices the events manager and the receiver raise: a hook that threw during enrichment, once per hook; a record made inside a connector handler; a refused namespace claim; a declared entry over its size cap; a namespace, entry identity or event name over its length limit; a catalog version over its length limit; and a claim beyond the limit on claimed namespaces.
+- Shows tab sync's development notices: one at client start when the application supplied no consent source, and one when the browser has no `BroadcastChannel`.
 - Shows the consent gate's development notices: one at client start, when a connector handles records and consent is not granted, that says whether records for connectors wait in the hold or are dropped; one at the first drop from the full shell limit, with no notice for later drops; one the first time the gate drops calls to change consent or identity because connector handlers keep making them; and, for a microfrontend record dropped because the microfrontend limit is full, at most one for each period in which consent is unknown.
 
 ##### Responsibility boundaries — Dev Inspector
@@ -659,6 +747,7 @@ Makes instrumentation observable while it is being written and testable while it
 - `cpt-frontx-telemetry-component-events-manager` — receives every enriched record and its development notices from it
 - `cpt-frontx-telemetry-component-client` — built by it in development builds only
 - `cpt-frontx-telemetry-component-mfe-receiver` — shows its notices
+- `cpt-frontx-telemetry-component-tab-sync` — shows its development notices
 - `cpt-frontx-telemetry-component-consent-gate` — shows its development notices: one at client start, when a connector handles records and consent is not granted, that says whether records for connectors wait in the hold or are dropped; one at the first drop from the full shell limit, with no notice for later drops; one the first time the gate drops calls to change consent or identity because connector handlers keep making them; and, for a microfrontend record dropped because the microfrontend limit is full, at most one for each period in which consent is unknown
 
 #### Flow Tracker
@@ -761,7 +850,7 @@ Lets a microfrontend report what happens inside it to the shell's telemetry, wit
 ##### Responsibility scope — Microfrontend Reporter
 
 - Lives in the second entry point and imports nothing from the client, so a microfrontend carries only the reporter and the recorders it uses.
-- Is created by the template wiring with the microfrontend's namespace, its entry identity, a send function and a source for the shell's accepts-reports value. The entry identity is the microfrontend's identifier as registered with the runtime, without a version or an instance number.
+- Is created by the template wiring with the microfrontend's namespace, its entry identity, a send function and a source for the shell's accepts-reports value, and optionally with the catalog version of the microfrontend's declared events, which it puts on every payload. The entry identity is the microfrontend's identifier as registered with the runtime, without a version or an instance number.
 - Offers flow, dialog, action and error recording, and the microfrontend's declared events, typed by a catalog whose names start with its namespace.
 - Stamps each record with the time it was produced.
 - Buffers at most 100 records and hands them over as one payload per batch: on a short timer, when the buffer reaches 100, synchronously when its flush is called inside the microfrontend's unmount, when the page becomes hidden, and on pagehide.
@@ -801,6 +890,7 @@ Gives microfrontend records one way into the shell's client, where every check r
 - Refuses a payload whose namespace equals the shell's.
 - Keeps one entry identity per namespace and refuses a payload from a different entry that claims a namespace already taken, with a development notice. A remount with the same entry identity is accepted.
 - Stamps the namespace on each accepted record as declared attribution, marked as not verified.
+- Stamps the payload's catalog version on each accepted declared event, as the microfrontend declared it, like the namespace. A payload without a version gives its records none. A version longer than 32 characters is left off, with a development notice, and the records are kept.
 - Marks every accepted record as a microfrontend record, so the consent gate holds it within the microfrontend limit and never lets it displace the shell's own held records. Nothing in a payload can remove, change or avoid the mark, so every record that arrives through the receiver reaches the consent gate marked, and a microfrontend cannot make its records pass as the shell's. The mark is not a record field: it travels beside the record through the client and the events manager to the consent gate, and plugins, the collector and connectors never see it or change it.
 - Records each accepted record through the client. The shell assigns the record identifier and the trigger time on receipt, as for any record, under `cpt-frontx-telemetry-principle-sdk-owned-identity`. The production time the reporter assigned travels beside them as a separate reported time, never in their place, marked as declared by the microfrontend, like the namespace. One entry that fails its checks or its enrichment does not stop the rest of the payload.
 - After recording a payload's accepted records while the page is hidden, asks connector dispatch for another flush and the events manager for the collector's forced drain, so microfrontend records that reach the collector queue after its page-hide drain don't wait for the debounce. A reporter's page-hide hand-over usually arrives after the shell's own page-hide flush, because the shell registers its listeners first. This page-close hand-over is best effort; the package's browser end-to-end test measures it, because unit tests cannot show browser timing.
@@ -873,14 +963,15 @@ Declared capture and connector delivery add one public surface the PRD specifies
 | Connectors | configuration option | The connectors the application supplies, fixed at construction. | unstable |
 | Collector switch | configuration option | Switches the shipped collector on or off. Off means nothing is queued or drained; the delivery flag only stops the posting. By default it is on when the application supplies no connector, so a shipped client collects and delivers as before, and off when the application supplies connectors. When it is on beside application connectors, a development notice says so. | unstable |
 | Namespace | configuration option | The namespace for the shell's own declared events. The shell's catalog type requires every declared name to start with it, and the receiver refuses a microfrontend payload that claims it. | unstable |
-| Consent options | configuration option | Whether an unset consent state counts as granted, which leaves the gate no unknown state, and whether records are held while consent is unknown. | unstable |
+| Catalog version | configuration option | The version of the shell's declared events, a string of at most 32 characters. Each record made through the typed record call carries it. Without it those records carry no version. | unstable |
+| Consent options | configuration option | Whether an unset consent state counts as granted, which leaves the gate no unknown state, and whether records are held while consent is unknown. Also the consent source: a function that returns the answer the application stored, read at start and when another tab reports a consent change. | unstable |
 | Typed record | client method | Records a declared event; accepts only names and data shapes in the application's catalog. | unstable |
 | Flow tracker | client method | Creates a flow tracker from a flow declaration. | unstable |
 | Dialog and action recording | client method | Records dialog opened and closed, and key actions, under developer-assigned identities. | unstable |
 | Error report | client method | Records an error the application caught, by kind only. | unstable |
-| Consent | client method | Sets the consent state to unknown, granted or denied, with effect at once; a call made from a connector handler takes effect right after the gate step that is running. | unstable |
+| Consent | client method | Sets the consent state to unknown, granted or denied, with effect at once; a call made from a connector handler takes effect right after the gate step that is running. Accepted before start. A change is announced to the application's other open tabs. | unstable |
 | `identify`, addition | client method | Also passes the identity through the consent gate. | unstable |
-| Identity reset | client method | Clears the identifier the shipped user-info path stamps, and passes a cleared identity change to connectors through the consent gate; while consent is unknown, holds a cleared identity in place of any held identity, passed on grant and dropped on denial. | unstable |
+| Identity reset | client method | Clears the identifier the shipped user-info path stamps, and passes a cleared identity change to connectors through the consent gate; while consent is unknown, holds a cleared identity in place of any held identity, passed on grant and dropped on denial. The reset is announced to the application's other open tabs, which each run it. | unstable |
 | `destroy`, addition | client method | Also tears down the parts this design adds, after the shipped steps and in the order the client component gives: every connector flushes and then shuts down, the consent gate drops what it holds, and the new listeners are removed. | unstable |
 | Accepts reports | client method | Reads the one value fixed at construction that the shell sets as the accepts-reports signal for microfrontends: true in the state with a connector, in the delivery-suppression mode, and in development builds, and false otherwise. | unstable |
 | Report receiver | client method | Accepts one microfrontend report payload; called by the template's handler. | unstable |
@@ -902,7 +993,7 @@ The reporter's operations are: record flow progress, dialogs, key actions and er
 
 - [ ] `p1` - **ID**: `cpt-frontx-telemetry-interface-mfe-report-payload`
 
-The payload one reporter hands to the shell per batch. It carries the microfrontend's namespace, its entry identity, and at most 100 records. The entry identity is the microfrontend's identifier as registered with the runtime, without a version or an instance number; the template wiring passes it, and a remount with the same identity is accepted. Each entry is marked as a package-defined record or a declared event, and carries its name, its data and the time it was produced. A declared event's data is at most 2 KB serialized per entry. The payload carries no record identifier, no enrichment and no consent or identity.
+The payload one reporter hands to the shell per batch. It carries the microfrontend's namespace, its entry identity, and at most 100 records. It can also carry the catalog version of the microfrontend's declared events. That field is optional and was added under the additive rule below, so a payload without it stays valid. The entry identity is the microfrontend's identifier as registered with the runtime, without a version or an instance number; the template wiring passes it, and a remount with the same identity is accepted. Each entry is marked as a package-defined record or a declared event, and carries its name, its data and the time it was produced. A declared event's data is at most 2 KB serialized per entry. The payload carries no record identifier, no enrichment and no consent or identity.
 
 The reporter writes it and the receiver reads it, and the two can come from different versions of this package, because a microfrontend is built and deployed separately from its shell. The payload therefore evolves by addition only, under `cpt-frontx-telemetry-principle-additive-cross-version`. The package exports the payload's JSON Schema as plain data, and the template registers the payload's schema with whatever transport it uses. The schema allows additional properties at payload and entry level, so a newer reporter's payload passes an older shell's schema. The receiver ignores fields it does not know, and drops an entry with an unknown package-defined name on its own, not the whole payload. Exact field names belong in a FEATURE.
 
@@ -949,7 +1040,8 @@ The package reaches an analytics backend only through connectors the application
 | Dependency Module | Interface Used | Purpose |
 |-------------------|---------------|---------|
 | Document event system | Capture-phase passive listeners; visibility state | Autocapture's interaction sources, and the hidden-page delivery trigger |
-| `localStorage` | Keyed read and write | Session record and device identifier persistence |
+| `localStorage` | Keyed read, write and removal | Session record and device identifier persistence, through the identifier store |
+| `BroadcastChannel` | One channel named from the storage prefix | Tab sync's consent-changed and identity-reset messages between the application's tabs. Optional: without it a change stays in its own tab |
 | `fetch` | POST with `keepalive` | Batch delivery that survives page teardown |
 | `crypto.randomUUID` | Identifier generation | Record, session and device identifiers |
 | `Intl.Locale` | Locale normalization | Normalizing the application's locale to a standard tag |
@@ -968,6 +1060,8 @@ The package reaches an analytics backend only through connectors the application
 - Only the device plugin talks to the parser; no other component depends on it
 - Browser APIs are reached through adapter helpers rather than inline, so the environment guard has one place to live
 - Only connector dispatch calls application connectors
+- Only the identifier store reads or writes browser storage
+- Only tab sync opens a broadcast channel
 - Only the shell's client installs window error listeners
 - The reporter talks to the runtime only through the send function the template wiring supplies
 
@@ -1055,6 +1149,7 @@ sequenceDiagram
     participant Be as Analytics backend
     Gate->>Disp: effective consent state, once at client start
     Disp->>Con: consent state, isolated
+    Gate->>Gate: consent unknown, so the identifier store keeps the session and device identifiers in memory and removes stored ones
     App->>Ev: record a declared event
     Ev->>Ev: build and enrich record
     Ev->>Ev: queue for the collector, unchanged
@@ -1063,6 +1158,7 @@ sequenceDiagram
     App->>Gate: identify the user
     Gate->>Gate: consent unknown, so hold the identity
     App->>Gate: end user grants consent
+    Gate->>Gate: the identifier store moves the identifiers to browser storage
     Gate->>Disp: consent change
     Disp->>Con: consent change, isolated
     Gate->>Disp: identity change
@@ -1073,13 +1169,15 @@ sequenceDiagram
         Con--)Be: the connector's own batching and transport
     end
     Note over Disp,Con: a throw or a rejection is caught in dispatch
+    Note over Gate: tab sync tells the application's other tabs that consent changed
     App->>Gate: end user denies consent
+    Gate->>Gate: the identifier store removes the stored identifiers
     Gate->>Disp: consent change
     Disp->>Con: consent change, isolated
     Gate->>Gate: later records dropped
 ```
 
-**Description**: The path a record takes to a connector. Enrichment and the collector queue follow `cpt-frontx-telemetry-seq-record-delivery`; the gate is a second consumer of the enriched record. At client start the gate passes every connector the effective consent state once. The sequence shows an application that has not configured an unset state to count as granted; with that configuration, consent is effectively granted from the start and nothing waits. While consent is unknown, records and the user's identity wait in memory. A grant passes the consent change, then the identity, then the held records in the order they arrived at the gate; a denial passes the consent change and drops what was held. Every connector receives the same frozen copy of a record, and every call into a connector is isolated, so a blocked backend or a failing connector reaches neither the application nor the other connectors.
+**Description**: The path a record takes to a connector. Enrichment and the collector queue follow `cpt-frontx-telemetry-seq-record-delivery`; the gate is a second consumer of the enriched record. At client start the gate passes every connector the effective consent state once. The sequence shows an application that has not configured an unset state to count as granted; with that configuration, consent is effectively granted from the start and nothing waits. While consent is unknown, records and the user's identity wait in memory. A grant passes the consent change, then the identity, then the held records in the order they arrived at the gate; a denial passes the consent change and drops what was held. Every connector receives the same frozen copy of a record, and every call into a connector is isolated, so a blocked backend or a failing connector reaches neither the application nor the other connectors. The identifiers follow the same state: they stay in memory while consent is unknown, move to browser storage on the grant and are removed from it on the denial. After each change the application makes, tab sync tells the application's other tabs, and each reads the stored answer through the consent source and goes through the same steps.
 
 #### Microfrontend Report Forwarding
 
@@ -1188,7 +1286,7 @@ sequenceDiagram
 
 ### 3.7 Database schemas & tables
 
-Not applicable. The package holds no database. Its only persistence is two browser-storage keys it owns — the session record and the device identifier — documented as entities in section 3.1 and in the package readme, where their lifetime and privacy consequences are stated. Nothing the connector path adds is persisted: the consent hold, the held identity and the reporter's buffer live in memory only.
+Not applicable. The package holds no database. Its only persistence is two browser-storage keys it owns — the session record and the device identifier — documented as entities in section 3.1 and in the package readme, where their lifetime and privacy consequences are stated. A client with application connectors writes them only while consent is granted, and removes them otherwise. Nothing the connector path adds is persisted: the consent hold, the held identity and the reporter's buffer live in memory only.
 
 ## 4. Additional context
 
@@ -1197,7 +1295,7 @@ The package is extracted from an internal codebase that is already in production
 The design splits the work between this package and the templates repository:
 
 - Built in this package: everything in sections 1 to 3, including the reporter's second entry point and the payload's JSON Schema.
-- Built in the templates repository, in the telemetry template and the microfrontend template: creating the client and the place for connectors in the shell, with the collector switched off, so a project with an empty connector place makes no requests; registering a transport of its own for the payload and a handler that calls the receiver; setting the accepts-reports signal the base domains carry; creating the reporter in a microfrontend, binding its send function to the transport the telemetry template registers, passing its entry identity, and calling its flush and then its dispose inside unmount; the shell's framework bindings, a form binding and an error boundary; and lint rules shipped to projects.
+- Built in the templates repository, in the telemetry template and the microfrontend template: creating the client and the place for connectors in the shell, with the collector switched off, so a project with an empty connector place makes no requests; registering a transport of its own for the payload and a handler that calls the receiver; setting the accepts-reports signal the base domains carry; creating the reporter in a microfrontend, binding its send function to the transport the telemetry template registers, passing its entry identity, and calling its flush and then its dispose inside unmount; the shell's framework bindings, a form binding and an error boundary; and lint rules shipped to projects, among them the check that a declared event name is an object followed by a past-tense action, which the templates' AI instructions state too.
 - Not settled here: where the framework bindings that microfrontend packages use are built. Those packages must build without the telemetry template, so they cannot import the shell's bindings. The bindings go either in a framework-level binding library in this repository, beside this package, or in code the microfrontend template carries itself. The templates repository's telemetry decision record makes that choice.
 - No existing ecosystem member changes for these requirements; the binding library, if chosen, is a new one.
 
@@ -1227,7 +1325,11 @@ Two constraints sit on that template work. First, the telemetry template must be
 
 The bounds in this design come from measurement where one exists. One enriched record from the current client serializes to about 1.0 to 1.1 KB. Envelope version 1 carries full records; version 2 lifts common fields into the batch, so a record costs about 0.25 to 0.32 KB in the request, but a record is still held in full in memory. The consent hold's two limits, the shell limit of 1000 records and the microfrontend limit of 500 records, therefore typically come to about 1.65 MB serialized together. A microfrontend record may carry up to 2 KB of declared data, so in the worst case the microfrontend limit reaches about 1.5 MB and the hold about 2.65 MB. The microfrontend limit is half the shell limit because it is sized for flow, dialog and action events rather than autocapture volume. The 100-record payload limit comes from the runtime spike's cost probe: the cost per record falls from about 1.75 ms with one record per hand-over to about 0.02 ms with 100. The reporter's 2 kB budget is a target. The limit `cpt-frontx-telemetry-nfr-unused-cost` asks this design to fix is set from the first measured build of the reporter entry. These choices follow from the PRD, the decision record and the spike, so they need no decision record of their own.
 
-The p2 and p3 requirements, `cpt-frontx-telemetry-fr-event-inventory`, `cpt-frontx-telemetry-fr-list-tab-events`, `cpt-frontx-telemetry-fr-performance-opt-in`, `cpt-frontx-telemetry-fr-page-performance`, `cpt-frontx-telemetry-fr-part-timing`, `cpt-frontx-telemetry-fr-raw-measurements` and `cpt-frontx-telemetry-fr-measurement-sampling`, are not designed here; they are designed when their phase starts. `cpt-frontx-telemetry-fr-mfe-verified-attribution` is not designed here: it needs the runtime to tell the shell which microfrontend is sending, and the runtime gives no authenticated sender identity, so attribution stays declared.
+One catalog version covers every event a namespace declares, and events are not versioned one by one. The question a backend has to answer is which build's shapes a record has, and one value per build answers it with nothing to keep per event. The naming convention is checked where code is written, by the catalog type and the templates' lint rule, and not by the receiver: a badly named event is still data, and refusing it at runtime would lose it.
+
+A tab message carries no consent state because every script on the origin can post to a broadcast channel, a microfrontend's included. The receiving tab reads the answer from the application's own store instead, which is also where the PRD says the answer is kept for every tab to read. An application that supplies no consent source keeps the shipped behaviour between tabs and is told so in development.
+
+The p2 and p3 requirements, `cpt-frontx-telemetry-fr-event-inventory`, `cpt-frontx-telemetry-fr-list-tab-events`, `cpt-frontx-telemetry-fr-performance-opt-in`, `cpt-frontx-telemetry-fr-page-performance`, `cpt-frontx-telemetry-fr-part-timing`, `cpt-frontx-telemetry-fr-raw-measurements` and `cpt-frontx-telemetry-fr-measurement-sampling`, are not designed here; they are designed when their phase starts.
 
 Several areas a server-side design covers do not apply to a client-side library. Server scaling does not apply, because the package runs inside each end user's browser and holds no shared service. Authentication does not apply, because the package sends nothing under its own identity; a connector authenticates to its backend as the application decides. Deployment does not apply, because the package ships as a versioned dependency that each application bundles and releases with its own code. Operations do not apply, because the package runs no process of its own to monitor. Recovery does not apply, because the package keeps nothing that must survive a failure beyond the two browser-storage keys, and a lost record is accepted under best-effort delivery.
 
