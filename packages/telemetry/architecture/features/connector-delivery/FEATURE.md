@@ -202,7 +202,9 @@ The shell then sets, from that value, the accepts-reports signal that microfront
 
 **Output**: A started client with dispatch open and the page-lifecycle listeners installed; in a production build without a connector, a started client that captures nothing
 
-**Consent attach point**: the consent feature makes its start-time pass of the effective consent state between `inst-open-dispatch` and `inst-install-page-listeners`. This feature adds nothing there.
+**Consent attach point**: the consent feature makes its start-time pass of the effective consent state between `inst-open-dispatch` and `inst-install-page-listeners`.
+
+**Tab sync attach point**: in a client with application connectors, the tab-sync feature opens its channel after `inst-open-dispatch` and before the consent start pass, and posts its pending announcements right after the consent start pass, before `inst-install-page-listeners`. When the consent source read or the start pass throws, the client has tab sync drop the pending announcements and then rethrows the same error. This feature adds nothing at either attach point.
 
 **Steps**:
 1. [x] - `p1` - Run the shipped start guards and mark the client STARTED, as in steps `inst-guard-window` to `inst-set-started` of `cpt-frontx-telemetry-algo-event-collection-start`; a missing `window`, a second start and a start after destroy are refused there, as shipped - `inst-shipped-start-guards`
@@ -354,7 +356,9 @@ This is the stage of `cpt-frontx-telemetry-component-consent-gate` that sits bef
 
 **Change to shipped behaviour**: this feature changes the shipped step `inst-teardown-events-last` of `cpt-frontx-telemetry-algo-event-collection-destroy`. Today, when no teardown hook threw, a failed final send throws at once. With this feature, that error is held until the steps below have run, and is then thrown. The design allows this, because teardown goes on and the caller still gets the error.
 
-**Consent attach point**: the consent feature drops the gate's held records, held identity, kept identity and queued calls, and closes the gate, between `inst-close-dispatch` and `inst-remove-page-listeners`. This feature adds nothing there.
+**Consent attach point**: the consent feature drops the gate's held records, held identity, kept identity and queued calls, and closes the gate, between `inst-close-dispatch` and `inst-remove-page-listeners`.
+
+**Tab sync attach point**: in a client with application connectors, the tab-sync feature closes its channel after `inst-attach-after-shipped-teardown` and before `inst-destroy-flush`, first among the steps destroy adds. This feature adds nothing at either attach point.
 
 **Steps**:
 1. [x] - `p1` - Run after the shipped events-manager teardown, whether or not a teardown hook or the final send threw. The shipped guards for a missing `window` and a repeated destroy return before this point, so these steps run at most once - `inst-attach-after-shipped-teardown`
