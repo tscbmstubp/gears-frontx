@@ -301,7 +301,7 @@ describe('consent gate: queue and consent change', () => {
     expect(log.some((l) => l.includes('rec:late'))).toBe(false);
   });
 
-  it('onRecord denying during a release: the release finishes, then the denial, nothing twice', () => {
+  it('onRecord denying during a release: the release stops, the denial drops the rest, nothing twice', () => {
     const log: Log = [];
     const c: TelemetryConnector = {
       ...recorder(log),
@@ -313,9 +313,37 @@ describe('consent gate: queue and consent change', () => {
     const w = wire([c]);
     w.record({ name: 'a' });
     w.record({ name: 'b' });
+    w.record({ name: 'c' });
     w.gate.testHooks.holdIdentity({ id: 'u1' as never });
     w.setConsent('granted');
-    expect(log).toEqual(['consent:granted', 'id:u1', 'rec:a', 'rec:b', 'consent:denied']);
+    expect(log).toEqual(['consent:granted', 'id:u1', 'rec:a', 'consent:denied']);
+    expect(w.gate.testHooks.heldRecords().length).toBe(0);
+    w.setConsent('granted');
+    expect(log.filter((l) => l.startsWith('rec:'))).toEqual(['rec:a']);
+  });
+
+  it('onRecord asking for unknown during a release: the rest stay held and go out on the next grant', () => {
+    const log: Log = [];
+    let asked = false;
+    const c: TelemetryConnector = {
+      ...recorder(log),
+      onRecord: (r) => {
+        log.push(`rec:${(r as { name: string }).name}`);
+        if (!asked) {
+          asked = true;
+          w.setConsent('unknown');
+        }
+      },
+    };
+    const w = wire([c]);
+    w.record({ name: 'a' });
+    w.record({ name: 'b' });
+    w.record({ name: 'c' });
+    w.setConsent('granted');
+    expect(log).toEqual(['consent:granted', 'rec:a', 'consent:unknown']);
+    expect(w.gate.testHooks.heldRecords().length).toBe(2);
+    w.setConsent('granted');
+    expect(log).toEqual(['consent:granted', 'rec:a', 'consent:unknown', 'consent:granted', 'rec:b', 'rec:c']);
   });
 
   it('an invalid value is ignored and logged', () => {
@@ -475,7 +503,7 @@ describe('consent gate: identity and reset', () => {
     expect(w.log).toEqual(['consent:denied']);
   });
 
-  it('identify A granted, unknown, reset, grant: consent change, then a cleared identity, then held records', () => {
+  it('identify A granted, unknown, reset, grant: consent change, then a cleared identity, then held records without A', () => {
     const w = wire();
     w.setConsent('granted');
     w.identify('A');
@@ -484,7 +512,7 @@ describe('consent gate: identity and reset', () => {
     w.reset();
     expect(w.gate.accessor.heldIdentity()).toEqual({ id: undefined });
     w.setConsent('granted');
-    expect(w.log).toEqual(['consent:granted', 'id:A', 'consent:unknown', 'consent:granted', 'id:undefined', 'rec:h:A']);
+    expect(w.log).toEqual(['consent:granted', 'id:A', 'consent:unknown', 'consent:granted', 'id:undefined', 'rec:h']);
   });
 
   it('reset under unknown, then denial drops the held cleared identity', () => {
@@ -632,7 +660,8 @@ describe('consent gate: a throw and a runaway handler', () => {
       },
     });
     gate.setConsent('granted', d as never);
-    expect(changes).toBe(101);
+    // The first change, 100 queued ones, and the last dropped consent change, which still runs.
+    expect(changes).toBe(102);
     expect(notice).toHaveBeenCalledTimes(1);
     expect(notice.mock.calls[0][0]).toContain('remaining queued calls were dropped');
     expect(gate.accessor.queueSize()).toBe(0);
@@ -640,6 +669,88 @@ describe('consent gate: a throw and a runaway handler', () => {
     gate.setConsent('unknown', d as never);
     expect(notice).toHaveBeenCalledTimes(1);
     expect(gate.accessor.queueSize()).toBe(0);
+  });
+
+  it('a denial queued behind more than 100 calls is still applied: the limit drops the rest, not the last consent change', () => {
+    const gate = createConsentGate({ inspector: { notice: vi.fn() } });
+    const received: unknown[] = [];
+    let asked = false;
+    const d = plainDeps({
+      dispatchRecord: (r: unknown) => received.push(r),
+      dispatchConsentChange: (state: TelemetryConsentState) => {
+        if (state === 'granted' && !asked) {
+          asked = true;
+          for (let i = 0; i < 150; i += 1) {
+            gate.identify(`u${i}`, d as never);
+          }
+          gate.setConsent('denied', d as never);
+          gate.identify('after-denial', d as never);
+        }
+      },
+    });
+    gate.setConsent('granted', d as never);
+    expect(gate.testHooks.effectiveState()).toBe('denied');
+    expect(gate.accessor.queueSize()).toBe(0);
+    gate.applyRules(rec(1), d as never);
+    expect(received).toEqual([]);
+  });
+
+  it('calls a handler makes while the kept consent change runs are dropped', () => {
+    const gate = createConsentGate({ inspector: { notice: vi.fn() } });
+    const states: TelemetryConsentState[] = [];
+    let asked = false;
+    const d = plainDeps({
+      dispatchConsentChange: (state: TelemetryConsentState) => {
+        states.push(state);
+        if (state === 'granted' && !asked) {
+          asked = true;
+          for (let i = 0; i < 150; i += 1) {
+            gate.identify(`u${i}`, d as never);
+          }
+          gate.setConsent('denied', d as never);
+        } else if (state === 'denied') {
+          gate.setConsent('granted', d as never);
+        }
+      },
+    });
+    gate.setConsent('granted', d as never);
+    expect(states).toEqual(['granted', 'denied']);
+    expect(gate.testHooks.effectiveState()).toBe('denied');
+    expect(gate.accessor.queueSize()).toBe(0);
+  });
+
+  it('a denial asked for while the kept grant runs is applied, and a grant asked for after it is dropped', () => {
+    const gate = createConsentGate({ inspector: { notice: vi.fn() } });
+    const states: TelemetryConsentState[] = [];
+    const received: unknown[] = [];
+    let flooded = false;
+    let pastLimit = false;
+    const d = plainDeps({
+      dispatchRecord: (r: unknown) => received.push(r),
+      dispatchConsentChange: (state: TelemetryConsentState) => {
+        states.push(state);
+        if (!flooded) {
+          flooded = true;
+          for (let i = 0; i < 150; i += 1) {
+            gate.identify(`u${i}`, d as never);
+          }
+          gate.setConsent('granted', d as never);
+          pastLimit = true;
+          return;
+        }
+        if (pastLimit && state === 'granted') {
+          gate.setConsent('denied', d as never);
+        } else if (pastLimit && state === 'denied') {
+          gate.setConsent('granted', d as never);
+        }
+      },
+    });
+    gate.setConsent('denied', d as never);
+    expect(states).toEqual(['denied', 'granted', 'denied']);
+    expect(gate.testHooks.effectiveState()).toBe('denied');
+    expect(gate.accessor.queueSize()).toBe(0);
+    gate.applyRules(rec(1), d as never);
+    expect(received).toEqual([]);
   });
 });
 
@@ -710,5 +821,70 @@ describe('consent gate: consent options are strict', () => {
       isDestroyed: () => false,
     });
     expect(gate.accessor.holdSize()).toBe(1);
+  });
+});
+
+describe('consent gate: a reset removes the user fields from held records', () => {
+  const deps = (overrides: Record<string, unknown> = {}) => ({
+    dispatchRecord: () => undefined,
+    dispatchConsentChange: () => undefined,
+    dispatchIdentityChange: () => undefined,
+    isDispatchOpen: () => true,
+    logger: { logError: vi.fn() },
+    isDestroyed: () => false,
+    userInfo: { identify: () => undefined, clear: () => undefined },
+    ...overrides,
+  });
+  const userFields = {
+    context_user_id: 'a',
+    context_user_distinct_id: 'a-distinct',
+    context_user_email: 'a@example.test',
+    context_user_username: 'a-name',
+  };
+
+  it('a record held for user A reaches the connector after a reset and a grant without any user field', () => {
+    const { gate } = make();
+    const calls: unknown[] = [];
+    const d = deps({
+      dispatchRecord: (r: unknown) => calls.push(['record', r]),
+      dispatchConsentChange: (state: unknown) => calls.push(['consent', state]),
+      dispatchIdentityChange: (id: unknown) => calls.push(['identity', id]),
+    });
+    gate.identify('a', d as never);
+    gate.applyRules(rec(1, { data: { step: 1 }, context_session_id: 's1', ...userFields }), d as never);
+    gate.resetIdentity(d as never);
+    gate.applyRules(rec(2, { context_session_id: 's1' }), d as never);
+    gate.setConsent('granted', d as never);
+
+    expect(calls).toEqual([
+      ['consent', 'granted'],
+      ['identity', undefined],
+      ['record', { name: 'r1', data: { step: 1 }, context_session_id: 's1' }],
+      ['record', { name: 'r2', context_session_id: 's1' }],
+    ]);
+    const first = (calls[2] as [string, object])[1];
+    expect(Object.isFrozen(first)).toBe(true);
+    for (const field of Object.keys(userFields)) {
+      expect(first).not.toHaveProperty(field);
+    }
+  });
+
+  it('without a reset the held record keeps its user fields', () => {
+    const { gate } = make();
+    const received: unknown[] = [];
+    const d = deps({ dispatchRecord: (r: unknown) => received.push(r) });
+    gate.identify('a', d as never);
+    gate.applyRules(rec(1, userFields), d as never);
+    gate.setConsent('granted', d as never);
+    expect(received).toEqual([{ name: 'r1', ...userFields }]);
+  });
+
+  it('a reset before start also clears the fields from records already held', () => {
+    const { gate } = make();
+    const received: unknown[] = [];
+    const d = deps({ dispatchRecord: (r: unknown) => received.push(r), isDispatchOpen: () => false });
+    gate.applyRules(rec(1, userFields), d as never);
+    gate.resetIdentity(d as never);
+    expect(gate.testHooks.heldRecords()).toEqual([{ name: 'r1' }]);
   });
 });

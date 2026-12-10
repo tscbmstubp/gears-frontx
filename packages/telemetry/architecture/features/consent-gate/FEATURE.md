@@ -272,8 +272,10 @@ The gate runs one operation at a time. Its operations are `setConsent`, `identif
    1. [x] - `p1` - Add the call to the end of the queue and **RETURN** nothing - `inst-q-enqueue`
 3. [x] - `p1` - Mark the gate busy and run the call's algorithm: `cpt-frontx-telemetry-algo-consent-gate-consent-change`, `cpt-frontx-telemetry-algo-consent-gate-identity-through-gate` or `cpt-frontx-telemetry-algo-consent-gate-identity-reset` - `inst-q-run`
 4. [x] - `p1` - **FOR EACH** queued call, oldest first, including calls added while this loop runs - `inst-q-each-queued`
-   1. [x] - `p1` - **IF** 100 queued calls have already run in this loop, drop the rest of the queue and stop - `inst-q-check-limit`
+   1. [x] - `p1` - **IF** 100 queued calls have already run in this loop, drop the rest of the queue and stop, after the two steps below - `inst-q-check-limit`
       1. [x] - `p1` - **IF** the development build has not shown this notice yet, show one development notice that connector handlers keep calling `setConsent`, `identify` or `resetIdentity` and the remaining queued calls were dropped - `inst-q-limit-notice`
+      2. [x] - `p1` - **IF** the dropped calls include a consent change, run the last one as step `inst-q-run` says, so the limit never loses a denial, then apply the step below and drop every other call a handler queues while it runs - `inst-q-limit-last-consent`
+         1. [x] - `p1` - **IF** a handler asked for a denial while that consent change ran, run the last such denial as step `inst-q-run` says, and drop every call a handler queues while it runs. A grant asked for at that point is dropped, so past the limit the gate ends denied whenever a denial was the last thing asked - `inst-q-limit-denial`
    2. [x] - `p1` - Run it as step `inst-q-run` says. Each call checks the destroyed state first, so a call queued before destroy is ignored after it - `inst-q-run-queued`
 5. [x] - `p1` - **IF** the running call or a queued call threw, remember the first error and go on, so a throw does not strand the queue and each later call still runs in arrival order - `inst-q-remember-throw`
 6. [x] - `p1` - Mark the gate not busy, then rethrow the first remembered error if there is one, so the caller still sees it, and **RETURN** nothing - `inst-q-return`
@@ -299,7 +301,8 @@ Applying the rules to a record and the start pass mark the gate busy in the same
    2. [x] - `p1` - **IF** an identity was held, set or cleared, pass it as an identity change, using `cpt-frontx-telemetry-algo-consent-gate-identity-through-gate` - `inst-chg-release-identity`
    3. [x] - `p1` - **FOR EACH** held record taken out, in the order the records arrived at the gate - `inst-chg-each-held`
       1. [x] - `p1` - **IF** the client was destroyed during this release, stop at once and pass no more - `inst-chg-stop-destroyed`
-      2. [x] - `p1` - Pass the record to dispatch as it was held, using `cpt-frontx-telemetry-algo-connector-delivery-dispatch-record`. The re-grant decision was made when the gate received it, and is not made again - `inst-chg-pass-held`
+      2. [x] - `p1` - **IF** a connector handler has asked, during this release, for a consent change to denied or unknown, put this record and the ones after it back in the hold, in order, and stop. The waiting change then drops them or leaves them held, so no held record is passed after a handler asked for consent to end - `inst-chg-stop-consent-waiting`
+      3. [x] - `p1` - Pass the record to dispatch as it was held, using `cpt-frontx-telemetry-algo-connector-delivery-dispatch-record`. The re-grant decision was made when the gate received it, and is not made again - `inst-chg-pass-held`
 7. [x] - `p1` - **ELSE IF** the effective state is now denied - `inst-chg-check-denied`
    1. [x] - `p1` - Drop the held records, the held identity and the kept identity, and raise the re-grant marker, using `cpt-frontx-telemetry-state-consent-gate-regrant-marker` - `inst-chg-drop-held`
 8. [x] - `p1` - **RETURN** nothing. A `setConsent` call a handler made during this release was queued and runs now, so the release has finished first and every connector sees the consent changes in the same order - `inst-chg-return`
@@ -339,15 +342,16 @@ A reset follows the same rule as an identify with no identifier.
 **Steps**:
 1. [x] - `p1` - Clear the identifier the shipped user-info path stamps. This needs a new clear operation on the user-info manager, which today only sets the identifier; the code names that function. After it, records no longer carry `context_user_id` from that path - `inst-rst-clear-stamp`
 2. [x] - `p1` - **IF** the client is destroyed, or the gate is closed, **RETURN** nothing; nothing is kept, held or passed - `inst-rst-check-closed`
-3. [x] - `p1` - **IF** dispatch is WAITING, which means the client has not started and never means closed, clear the kept identity and **RETURN** nothing. Connectors cannot have received a set identity before start, so nothing is passed for it at start - `inst-rst-before-start`
-4. [x] - `p1` - Read the effective state, using `cpt-frontx-telemetry-algo-consent-gate-effective-state` - `inst-rst-read-state`
-5. [x] - `p1` - **IF** the effective state is granted - `inst-rst-check-granted`
+3. [x] - `p1` - Replace every record in the hold with a frozen copy without the user fields `cpt-frontx-telemetry-algo-consent-gate-regrant-removal` removes, keeping its place in the hold. The hold has records only while consent is unknown, so a record made before the reset is not passed on a later grant with the earlier user's fields - `inst-rst-strip-held`
+4. [x] - `p1` - **IF** dispatch is WAITING, which means the client has not started and never means closed, clear the kept identity and **RETURN** nothing. Connectors cannot have received a set identity before start, so nothing is passed for it at start - `inst-rst-before-start`
+5. [x] - `p1` - Read the effective state, using `cpt-frontx-telemetry-algo-consent-gate-effective-state` - `inst-rst-read-state`
+6. [x] - `p1` - **IF** the effective state is granted - `inst-rst-check-granted`
    1. [x] - `p1` - Pass a cleared identity change to dispatch, using `cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal` - `inst-rst-pass-cleared`
-6. [x] - `p1` - **ELSE IF** the effective state is unknown - `inst-rst-check-unknown`
+7. [x] - `p1` - **ELSE IF** the effective state is unknown - `inst-rst-check-unknown`
    1. [x] - `p1` - Replace any held identity with a held cleared identity. A grant passes it in the identity slot, after the consent change and before the held records - `inst-rst-hold-cleared`
-7. [x] - `p1` - **ELSE** the effective state is denied - `inst-rst-check-denied`
+8. [x] - `p1` - **ELSE** the effective state is denied - `inst-rst-check-denied`
    1. [x] - `p1` - Drop it; nothing is held and nothing is passed - `inst-rst-nothing`
-8. [x] - `p1` - **RETURN** nothing; a cleared identity change, passed or held, does not lower the re-grant marker, which only a passed set identity lowers - `inst-rst-return`
+9. [x] - `p1` - **RETURN** nothing; a cleared identity change, passed or held, does not lower the re-grant marker, which only a passed set identity lowers - `inst-rst-return`
 
 ### Start-Time Consent Pass
 
@@ -592,9 +596,9 @@ If a connector's consent handler destroys the client during the start pass, the 
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-gate-reset-identity`
 
-`resetIdentity()` **MUST** clear the identifier the shipped user-info path stamps, through a new clear operation on the user-info manager. It **MUST** then follow the identity rule like an identify with no identifier: while consent is granted, pass a cleared identity change; while unknown, replace any held identity with a held cleared identity, which a grant passes after the consent change and before the held records; while denied, drop it. A passed or held cleared identity **MUST NOT** lower the re-grant marker.
+`resetIdentity()` **MUST** clear the identifier the shipped user-info path stamps, through a new clear operation on the user-info manager. It **MUST** then follow the identity rule like an identify with no identifier: while consent is granted, pass a cleared identity change; while unknown, replace any held identity with a held cleared identity, which a grant passes after the consent change and before the held records; while denied, drop it. A passed or held cleared identity **MUST NOT** lower the re-grant marker. A reset **MUST** also remove the user fields from every record in the hold, so a record made before the reset is passed on a later grant without the earlier user's fields.
 
-**Verification**: Unit tests identify the user, reset, and assert later records carry no `context_user_id`. They assert the test connector receives a cleared identity change under granted, and nothing under denied. A unit test identifies A under granted, sets unknown, calls `resetIdentity()`, then sets granted, and asserts the connector receives the consent change and then a cleared identity change, before any held record.
+**Verification**: Unit tests identify the user, reset, and assert later records carry no `context_user_id`. They assert the test connector receives a cleared identity change under granted, and nothing under denied. A unit test identifies A under granted, sets unknown, calls `resetIdentity()`, then sets granted, and asserts the connector receives the consent change and then a cleared identity change, before any held record. A unit test identifies A while consent is unknown, records an event, calls `resetIdentity()`, then sets granted, and asserts the held record reaches the connector without any user field and with its other fields unchanged.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-consent-gate-identity-reset`
@@ -682,9 +686,9 @@ A connector's `onConsentChange` handler **MUST** receive a `TelemetryConsentStat
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-gate-serialized-operations`
 
-The gate **MUST** run one operation at a time. A `setConsent`, `identify` or `resetIdentity` call that arrives while a gate operation is running **MUST** be queued and run in arrival order right after the outermost operation ends. A grant's release **MUST** run to completion first, and every connector **MUST** see the same order of consent changes. The gate **MUST** take the held records and the held identity out of itself and clear them before releasing them, so no item is passed twice. A call from a handler the gate does not run, such as a flush or shutdown handler, **MUST NOT** be queued. A throw from an operation or from a queued call **MUST NOT** strand the queue: every queued call still runs in arrival order, the gate is left not busy, and the first error is rethrown to the outermost caller.
+The gate **MUST** run one operation at a time. A `setConsent`, `identify` or `resetIdentity` call that arrives while a gate operation is running **MUST** be queued and run in arrival order right after the outermost operation ends. A grant's release **MUST** end before a queued call runs, and every connector **MUST** see the same order of consent changes. The release **MUST** stop passing held records as soon as a handler has asked for a change to denied or unknown, and return the records not yet passed to the hold for that change to act on. The gate **MUST** take the held records and the held identity out of itself and clear them before releasing them, so no item is passed twice. A call from a handler the gate does not run, such as a flush or shutdown handler, **MUST NOT** be queued. A throw from an operation or from a queued call **MUST NOT** strand the queue: every queued call still runs in arrival order, the gate is left not busy, and the first error is rethrown to the outermost caller.
 
-**Verification**: A unit test supplies connectors whose `onConsentChange` calls `setConsent('denied')` during a grant. It asserts every connector ends with granted and then denied in that order, and that no record made after the denial reaches a connector. A second test supplies a connector whose record handler calls `setConsent('denied')` during the release of held records. It asserts the release completes, then the denial applies, and no record or identity is passed twice. A third test throws inside an operation with calls queued behind it, and asserts the queued calls ran in order, the gate is not busy afterwards and the error reached the caller.
+**Verification**: A unit test supplies connectors whose `onConsentChange` calls `setConsent('denied')` during a grant. It asserts every connector ends with granted and then denied in that order, and that no record made after the denial reaches a connector. A second test supplies a connector whose record handler calls `setConsent('denied')` during the release of held records. It asserts the release stops after the record being passed, the denial applies and empties the hold, and no record or identity is passed twice. A further test asks for unknown instead and asserts the records not yet passed stay held and reach the connector on the next grant. A third test throws inside an operation with calls queued behind it, and asserts the queued calls ran in order, the gate is not busy afterwards and the error reached the caller.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-consent-gate-operation-queue`
@@ -697,9 +701,9 @@ The gate **MUST** run one operation at a time. A `setConsent`, `identify` or `re
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-gate-queue-drain-limit`
 
-The outermost gate operation **MUST** run at most 100 queued calls. When that limit is reached, the gate **MUST** drop the rest of the queue and, in the development build, show one notice the first time this happens. A connector handler that calls `setConsent`, `identify` or `resetIdentity` on every change therefore cannot keep the gate running forever.
+The outermost gate operation **MUST** run at most 100 queued calls. When that limit is reached, the gate **MUST** drop the rest of the queue and, in the development build, show one notice the first time this happens. When the dropped calls include a consent change, the gate **MUST** still run the last one. When a handler asks for a denial while that one runs, the gate **MUST** run that denial too, and **MUST** drop every other call made past the limit, so the limit never loses a denial and the gate still stops. A connector handler that calls `setConsent`, `identify` or `resetIdentity` on every change therefore cannot keep the gate running forever.
 
-**Verification**: A unit test supplies a connector whose `onConsentChange` flips consent between granted and denied on every call. It asserts the first `setConsent` returns, one notice is shown, the queue is empty afterwards, and a later run shows no second notice.
+**Verification**: A unit test supplies a connector whose `onConsentChange` flips consent between granted and denied on every call. It asserts the first `setConsent` returns, one notice is shown, the queue is empty afterwards, and a later run shows no second notice. A unit test supplies a connector whose `onConsentChange` on a grant calls `identify` more than 100 times and then `setConsent('denied')`. It asserts the gate ends denied and a later record reaches no connector. A unit test supplies a connector that, past the limit, answers the kept grant with `setConsent('denied')` and answers that denial with `setConsent('granted')`. It asserts the gate ends denied.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-consent-gate-operation-queue`

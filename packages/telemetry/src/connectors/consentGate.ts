@@ -44,7 +44,7 @@ export type ConsentGateState = {
   /** One operation at a time. */
   busy: boolean;
   /** Operations that arrived while one was running. */
-  queue: (() => void)[];
+  queue: QueuedCall[];
 };
 
 // Internal test accessor; exported from this module only.
@@ -60,6 +60,10 @@ export type ConsentGateAccessor = {
 const HOLD_LIMIT = 1000;
 // The most queued operations one outermost operation runs; the rest are dropped.
 const QUEUE_DRAIN_LIMIT = 100;
+
+// A setConsent, identify or resetIdentity call waiting for the running gate operation to end.
+// `consent` is the state a queued setConsent asks for; identify and resetIdentity carry none.
+type QueuedCall = { run: () => void; consent?: TelemetryConsentState };
 const USER_FIELDS = [
   'context_user_id',
   'context_user_distinct_id',
@@ -80,7 +84,7 @@ export type ConsentGateTestHooks = {
   raise: () => void;
   lower: (identity: TelemetryUserId | undefined) => void;
   /** Runs a setConsent / identify / resetIdentity gate operation now, or queues it. */
-  runQueued: (operation: () => void) => void;
+  runQueued: (operation: () => void, consent?: TelemetryConsentState) => void;
   /** Sets the held identity directly. */
   holdIdentity: (identity: ConsentGateState['heldIdentity']) => void;
   /** Passes an identity change and lowers the re-grant marker when the identity is set. */
@@ -229,9 +233,13 @@ export function createConsentGate(params: {
   };
 
   // @cpt-algo:cpt-frontx-telemetry-algo-consent-gate-regrant-removal:p1
-  const removeUserFields = (copy: Readonly<TelemetryRecord>): Readonly<TelemetryRecord> => {
+  // `always` is for a reset, which removes the fields from held records whatever the marker says.
+  const removeUserFields = (
+    copy: Readonly<TelemetryRecord>,
+    always = false,
+  ): Readonly<TelemetryRecord> => {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-regrant-removal:p1:inst-rg-check-marker
-    if (!state.regrantMarker) {
+    if (!always && !state.regrantMarker) {
       return copy;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-regrant-removal:p1:inst-rg-check-marker
@@ -303,6 +311,16 @@ export function createConsentGate(params: {
   // the start pass, the destroy drop). Nested inside a running operation it simply runs; as the
   // outermost operation it drains the queue once it ends, also when an operation threw, and then
   // rethrows the first error so the caller still sees it.
+  const lastQueued = (matches: (call: QueuedCall) => boolean): QueuedCall | undefined => {
+    let found: QueuedCall | undefined;
+    for (const call of state.queue) {
+      if (matches(call)) {
+        found = call;
+      }
+    }
+    return found;
+  };
+
   const runBusy = (operation: () => void): void => {
     if (state.busy) {
       operation();
@@ -327,6 +345,7 @@ export function createConsentGate(params: {
     while (state.queue.length > 0) {
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-check-limit
       if (ran >= QUEUE_DRAIN_LIMIT) {
+        const lastConsentChange = lastQueued((call) => call.consent !== undefined);
         state.queue = [];
         if (!drainNoticeShown) {
           drainNoticeShown = true;
@@ -336,13 +355,26 @@ export function createConsentGate(params: {
           );
           // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-limit-notice
         }
+        // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-limit-last-consent
+        if (lastConsentChange) {
+          attempt(lastConsentChange.run);
+          // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-limit-denial
+          const denial = lastQueued((call) => call.consent === 'denied');
+          state.queue = [];
+          if (denial) {
+            attempt(denial.run);
+            state.queue = [];
+          }
+          // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-limit-denial
+        }
+        // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-limit-last-consent
         break;
       }
       // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-check-limit
       ran += 1;
-      const next = state.queue.shift() as () => void;
+      const next = state.queue.shift() as QueuedCall;
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-run-queued
-      attempt(next);
+      attempt(next.run);
       // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-run-queued
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-each-queued
@@ -357,11 +389,11 @@ export function createConsentGate(params: {
   // Runs a setConsent, identify or resetIdentity gate operation now, or queues it while another
   // gate operation runs. The non-gate parts (identify stamping, stamp clear) stay with the caller.
   // @cpt-algo:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1
-  const runQueued = (operation: () => void): void => {
+  const runQueued = (operation: () => void, consent?: TelemetryConsentState): void => {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-check-busy
     if (state.busy) {
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-enqueue
-      state.queue.push(operation);
+      state.queue.push({ run: operation, consent });
       return;
       // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-enqueue
     }
@@ -438,12 +470,21 @@ export function createConsentGate(params: {
       // The connector may start its own sending after the consent change and the identity.
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-connector-reads:p1:inst-cr-may-send
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-each-held
-      for (const record of records) {
+      for (let index = 0; index < records.length; index += 1) {
+        const record = records[index];
         // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-stop-destroyed
         if (deps.isDestroyed()) {
           break;
         }
         // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-stop-destroyed
+        // A handler that received an earlier record asked for consent to end: the rest go back to
+        // the hold, where the waiting change drops them (denied) or leaves them waiting (unknown).
+        // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-stop-consent-waiting
+        if (state.queue.some((call) => call.consent !== undefined && call.consent !== 'granted')) {
+          state.hold = records.slice(index);
+          break;
+        }
+        // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-stop-consent-waiting
         // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-pass-held
         deps.dispatchRecord(record);
         // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-pass-held
@@ -480,7 +521,7 @@ export function createConsentGate(params: {
   };
 
   const setConsent = (next: TelemetryConsentState, deps: ConsentChangeDeps): void =>
-    runQueued(() => consentChange(next, deps));
+    runQueued(() => consentChange(next, deps), next);
 
   // The one place an identity change is passed: a set identity lowers the re-grant marker,
   // a cleared one never does.
@@ -542,6 +583,9 @@ export function createConsentGate(params: {
       return;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-check-closed
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-strip-held
+    state.hold = state.hold.map((held) => removeUserFields(held, true));
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-strip-held
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-before-start
     if (!deps.isDispatchOpen()) {
       state.keptIdentity = undefined;
