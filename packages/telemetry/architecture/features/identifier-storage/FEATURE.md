@@ -69,10 +69,10 @@ A few terms used throughout:
 - A client with application connectors is a client created with at least one connector the application supplies. The shipped collector is not an application connector.
 - The effective state is the consent gate's effective consent state, as the consent-gate feature defines it.
 
-The store has no public method. The client builds it, the consent gate tells it the effective state, and the client's `resetIdentity()` reaches it through the gate.
+The store has no public method. The client builds it, the consent gate tells it the effective state, and the client's `resetIdentity()` reaches it through the gate, as does a reset another tab reports.
 
 Out of scope:
-- Tab sync, `cpt-frontx-telemetry-component-tab-sync`: the broadcast channel, the consent and reset messages, and applying another tab's change. The identity reset here is one operation with no knowledge of tabs, which tab sync can call for a reset another tab reports.
+- Tab sync, `cpt-frontx-telemetry-component-tab-sync`: the broadcast channel, the consent and reset messages, and applying another tab's change belong to the tab-sync feature. The identity reset here is one operation with no knowledge of tabs. For a reset another tab reports, the consent gate's identity reset calls it as for the client's own.
 - The consent source option and its read at start. Here the first mode comes from the state the gate has at start, which the application can set through `setConsent` before start.
 - The catalog version.
 - The event naming convention.
@@ -191,7 +191,7 @@ The consent gate calls the store from four of the consent-gate feature's algorit
 - The application uses no connector: the reset clears the identity as the consent-gate feature says and leaves both identifiers as shipped.
 
 **Steps**:
-1. [x] - `p1` - Application calls `resetIdentity()`; the gate's identity reset reaches the store, using `cpt-frontx-telemetry-algo-identifier-storage-identity-reset` - `inst-rs-call`
+1. [x] - `p1` - Application calls `resetIdentity()`; the gate's identity reset reaches the store, using `cpt-frontx-telemetry-algo-identifier-storage-identity-reset`. A reset another tab reports reaches it the same way, as the tab-sync feature defines - `inst-rs-call`
 2. [x] - `p1` - **IF** the client has not started, the store remembers the reset and applies it at start, before it reads anything, using `cpt-frontx-telemetry-algo-identifier-storage-start` - `inst-rs-before-start`
 3. [x] - `p1` - **ELSE** the store makes a new pair and writes it or removes both keys, as its mode requires - `inst-rs-after-start`
 4. [x] - `p1` - Application records events; they carry the new pair. For a reset applied after start the session plugin records no session-start event for the new session. For a reset applied at start the first refresh makes the session, and the event is recorded as on a first visit - `inst-rs-record`
@@ -369,7 +369,7 @@ In a client with application connectors this is reached before start only throug
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-identity-reset`
 
-The consent gate's identity reset calls this in a client with application connectors, for the client's own `resetIdentity()`. It is one operation and knows nothing of tabs, so a reset reported from another tab can call the same operation.
+The consent gate's identity reset calls this in a client with application connectors, for the client's own `resetIdentity()` and for a reset another tab reports, as the tab-sync feature defines. It is one operation and knows nothing of tabs: each tab a reset reaches makes its own pair.
 
 **Input**: A reset
 
@@ -555,7 +555,7 @@ In browser-storage mode, the store **MUST** read the stored session on every rec
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-identity-reset`
 
-In a client with application connectors, `resetIdentity()` called after start **MUST** make a new session and a new device identifier, **MUST** write them in browser-storage mode, and **MUST** record no session-start event. It **MUST** remember the reset time and treat a stored session whose start time is earlier than it as absent. It **MUST** go on reading from browser storage the session it made at the reset, and **MUST** take a session another client made at that same time. When the write fails, it **MUST** remove both keys and write the device identifier again with the next session write. A reset called before start **MUST** be applied at start, before anything is read from browser storage. It makes a new device identifier and no session: the first refresh makes the session, and the session-start event **MUST** be recorded as on a first visit. When a write at that start fails, the store **MUST** remove both keys.
+In a client with application connectors, `resetIdentity()` called after start, and a reset another tab reports, **MUST** make a new session and a new device identifier, **MUST** write them in browser-storage mode, and **MUST** record no session-start event. It **MUST** remember the reset time and treat a stored session whose start time is earlier than it as absent. It **MUST** go on reading from browser storage the session it made at the reset, and **MUST** take a session another client made at that same time. When the write fails, it **MUST** remove both keys and write the device identifier again with the next session write. A reset called before start **MUST** be applied at start, before anything is read from browser storage. It makes a new device identifier and no session: the first refresh makes the session, and the session-start event **MUST** be recorded as on a first visit. When a write at that start fails, the store **MUST** remove both keys.
 
 **Verification**: Unit tests reset under granted and assert records carry a new pair, browser storage holds it, and no session-start event follows. They reset under unknown and assert a new pair and no key. They fill storage, reset under granted, and assert both keys are gone; then they empty storage, trigger a refresh, and assert both keys hold the new pair. They call `resetIdentity()` before start with a stored pair and a grant, and assert, through a storage stand-in that records every call, that no read came before the reset time was set, and that neither stored identifier was taken over. They call `resetIdentity()` before start and assert one session-start event is recorded for the first session. They call `resetIdentity()` before start with a stored pair and a grant, make writes throw, start, and assert both keys are gone.
 
@@ -606,7 +606,7 @@ Only the identifier store **MUST** read, write or remove the two keys. The sessi
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-gate-tells-store`
 
-In a client with application connectors, the consent gate **MUST** tell the store the effective state at start, at every change, and every time a state that is not granted is set again, before it passes a change to connectors. It **MUST** have the store replace the identifiers on every `resetIdentity()` and close the store at the destroy drop.
+In a client with application connectors, the consent gate **MUST** tell the store the effective state at start, at every change, and every time a state that is not granted is set again, before it passes a change to connectors. It **MUST** have the store replace the identifiers on every `resetIdentity()` and every reset another tab reports, and close the store at the destroy drop.
 
 **Verification**: Unit tests supply a connector whose `onConsentChange` reads browser storage. At start under unknown, and on a change to denied, they assert the connector sees neither key; on a change to granted they assert it sees both. A test calls `setConsent('denied')` twice with both keys written from outside in between, and asserts they are removed while the connector receives one change. A test resets and asserts the next record carries a new pair, then destroys and asserts the storage stand-in sees no further call.
 

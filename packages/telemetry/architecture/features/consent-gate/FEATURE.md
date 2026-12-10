@@ -4,7 +4,7 @@ description: Feature specification of the telemetry consent gate: the consent st
 
 # Feature: Consent Gate And Identity Under Consent
 
-- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-consent-gate`
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-consent-gate`
 
 <!-- toc -->
 
@@ -62,7 +62,7 @@ The feature-entry identifier the kit's template places here is deliberately abse
 
 ### 1.1 Overview
 
-Covers how the end user's consent decides what the application's connectors receive. A connector is an object the application writes for its own analytics backend. The application asks the user for consent, stores the answer and tells the client. The consent gate then lets records and the user's identity through, holds them, or drops them. This feature replaces the pass-through step of the connector-delivery feature with the consent rules, and adds the consent state, the two consent options, the hold, the identity reset and the start-time consent pass. In a client with application connectors the gate also tells the identifier store the effective state, has it replace the session and device identifier on a reset, and closes it on destroy; the identifier-storage feature says what the store does.
+Covers how the end user's consent decides what the application's connectors receive. A connector is an object the application writes for its own analytics backend. The application asks the user for consent, stores the answer and tells the client. The consent gate then lets records and the user's identity through, holds them, or drops them. This feature replaces the pass-through step of the connector-delivery feature with the consent rules, and adds the consent state, the two consent options, the hold, the identity reset and the start-time consent pass. In a client with application connectors the gate also tells the identifier store the effective state, has it replace the session and device identifier on a reset, closes it on destroy, has tab sync announce a consent change and an identity reset the application made in this tab, and runs a reset another tab reports without announcing it. The identifier-storage feature says what the store does, and the tab-sync feature says what tab sync does.
 
 A few terms used throughout:
 - The consent state is one value, `TelemetryConsentState`: `'unknown'`, `'granted'` or `'denied'`. It starts as unknown.
@@ -85,18 +85,19 @@ Out of scope, and touched only where a step meets them:
 - Where the session and device identifiers are kept: the mode, the removal of the stored keys and their replacement on a reset belong to the identifier-storage feature. The gate only calls the store. Keeping both identifiers always in memory, with no stored identifier at all, is out of scope.
 - Measurements. Nothing calls a connector's handler for a measurement.
 - Persisting or asking for consent. The application does both.
+- The other open tabs: the channel, the messages and when a message from another tab is applied belong to the tab-sync feature, and reading the consent source belongs to the consent-source feature. The gate only asks tab sync to announce, and runs a reset another tab reports.
 
 ### 1.2 Purpose
 
 Realizes the consent and identity requirements, and the consent half of the sequence `cpt-frontx-telemetry-seq-connector-delivery-under-consent`. No connector may receive a record, or an identifier, that the user has not allowed. A user who has not answered yet loses nothing the application wants to keep: records wait, up to a bound, until the answer arrives.
 
-This feature replaces the step `inst-pass-at-once` of `cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through` with its consent rules. It attaches at the start attach point, between `inst-open-dispatch` and `inst-install-page-listeners` of `cpt-frontx-telemetry-algo-connector-delivery-start`, and at the destroy attach point, between `inst-close-dispatch` and `inst-remove-page-listeners` of `cpt-frontx-telemetry-algo-connector-delivery-destroy`. It changes the connector-delivery feature in one place: that feature's pass-at-once step is replaced by the consent rules, and its copy step moves into them. The feature names the start and destroy points and leaves them to this one.
+This feature replaces the step `inst-pass-at-once` of `cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through` with its consent rules. It attaches at the start attach point, between `inst-open-dispatch` and `inst-install-page-listeners` of `cpt-frontx-telemetry-algo-connector-delivery-start`, and at the destroy attach point, between `inst-close-dispatch` and `inst-remove-page-listeners` of `cpt-frontx-telemetry-algo-connector-delivery-destroy`. It changes the connector-delivery feature in one place: that feature's pass-at-once step is replaced by the consent rules, and its copy step moves into them. The feature names the start and destroy points. Within the start point, the tab-sync feature opens its channel before this feature's start pass and posts its pending announcements right after it, or drops them when the pass throws; its close at destroy comes before connectors are flushed, outside this feature's destroy point.
 
 **Requirements**: `cpt-frontx-telemetry-fr-consent-gate`, `cpt-frontx-telemetry-fr-identity-consent`, `cpt-frontx-telemetry-nfr-non-blocking-emission`
 
 **Principles**: `cpt-frontx-telemetry-principle-shell-owns-application-state`, `cpt-frontx-telemetry-principle-sdk-owned-identity`
 
-**Components**: `cpt-frontx-telemetry-component-consent-gate`, `cpt-frontx-telemetry-component-client`, `cpt-frontx-telemetry-component-connector-dispatch`, `cpt-frontx-telemetry-component-identifier-store`
+**Components**: `cpt-frontx-telemetry-component-consent-gate`, `cpt-frontx-telemetry-component-client`, `cpt-frontx-telemetry-component-connector-dispatch`, `cpt-frontx-telemetry-component-identifier-store`, `cpt-frontx-telemetry-component-tab-sync`
 
 **Interfaces**: `cpt-frontx-telemetry-interface-connector`
 
@@ -115,7 +116,7 @@ This feature replaces the step `inst-pass-at-once` of `cpt-frontx-telemetry-algo
 - **PRD**: [PRD.md](../../PRD.md)
 - **Design**: [DESIGN.md](../../DESIGN.md)
 - **ADR**: [ADR/0001-declared-capture-connector-delivery.md](../../ADR/0001-declared-capture-connector-delivery.md)
-- **Dependencies**: The connector-delivery feature: this feature replaces its pass-through step and attaches at its named points in start and destroy. Its frozen copy, its record dispatch and its signal dispatch are used as they are. The event-collection feature: `identify` keeps its shipped stamping through the user-info manager, which gains one clear operation here. The identifier-storage feature: in a client with application connectors the gate calls its store at start, at every consent change, on a reset and at destroy, and that feature defines what the store does. Sibling features are named rather than cited by identifier, because the identifier kind that would name a feature belongs to a DECOMPOSITION.
+- **Dependencies**: The connector-delivery feature: this feature replaces its pass-through step and attaches at its named points in start and destroy. Its frozen copy, its record dispatch and its signal dispatch are used as they are. The event-collection feature: `identify` keeps its shipped stamping through the user-info manager, which gains one clear operation here. The identifier-storage feature: in a client with application connectors the gate calls its store at start, at every consent change, on a reset and at destroy, and that feature defines what the store does. The tab-sync feature: in a client with application connectors the gate asks tab sync to announce the application's own consent changes and resets, and runs a reset another tab reports through its operation queue. Sibling features are named rather than cited by identifier, because the identifier kind that would name a feature belongs to a DECOMPOSITION.
 
 ## 2. Actor Flows (CDSL)
 
@@ -264,7 +265,7 @@ This replaces step `inst-pass-at-once` of `cpt-frontx-telemetry-algo-connector-d
 
 The gate runs one operation at a time. Its operations are `setConsent`, `identify`, `resetIdentity`, applying the rules to a record and the start pass. A connector handler that the gate is dispatching to can call back into the client, for example `setConsent`. Such a call must not run in the middle of an operation, or connectors would see consent changes in different orders.
 
-**Input**: A call to `setConsent`, `identify` or `resetIdentity`
+**Input**: A call to `setConsent`, `identify` or `resetIdentity`. A reset another tab reports enters as a `resetIdentity` call marked as received; a browser delivers the message in a task of its own, so no gate operation is running then and it runs at once
 
 **Output**: The call run now, or queued and run in arrival order right after the outermost gate operation ends; the first error any of them threw, rethrown to the outermost caller once the queue is empty
 
@@ -286,29 +287,30 @@ Applying the rules to a record and the start pass mark the gate busy in the same
 
 ### Consent Change
 
-- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-gate-consent-change`
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-gate-consent-change`
 
-**Input**: A new consent state from `setConsent(state)`
+**Input**: A new consent state, from the application's own `setConsent(state)` call in this tab, or from the consent source when the client applies it, as the consent-source feature defines
 
-**Output**: The identifier store told the effective state, in a client with application connectors; connectors told of any change of the effective state, held records and identity released or dropped, as the new state requires
+**Output**: The identifier store told the effective state and tab sync asked to announce the application's own call, in a client with application connectors; connectors told of any change of the effective state, held records and identity released or dropped, as the new state requires
 
 **Steps**:
 1. [x] - `p1` - **IF** the client is destroyed, or the gate is closed, **RETURN** nothing; the call is ignored and nothing is kept, held or passed. Destroyed means the client's lifecycle, which is set the moment destroy begins, so a call from a flush or shutdown handler during teardown is ignored too - `inst-chg-check-destroyed`
 2. [x] - `p1` - **IF** the value is not `'unknown'`, `'granted'` or `'denied'`, report an error through the shipped logger and **RETURN** nothing; nothing changes and nothing is passed - `inst-chg-check-valid`
 3. [x] - `p1` - Note the effective state before the call, using `cpt-frontx-telemetry-algo-consent-gate-effective-state`, then update the set state - `inst-chg-update`
 4. [x] - `p1` - In a client with application connectors, tell the identifier store the effective state after the update, using `cpt-frontx-telemetry-algo-identifier-storage-consent-state`, before the comparison below and before anything reaches a connector. The store acts also when the effective state is the same, so a state that is not granted, set again, removes both keys again. Before start the store does nothing, and the start pass tells it the state - `inst-chg-tell-store`
-5. [x] - `p1` - Read the effective state again. **IF** it equals the earlier one, **RETURN** nothing; connectors receive nothing and the hold stays as it is - `inst-chg-check-same`
-6. [x] - `p1` - Pass the new effective state to every connector at once, using `cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal`. Before start, dispatch is WAITING, so no connector is called and the state is kept for the start pass - `inst-chg-pass-state`
-7. [x] - `p1` - **IF** the effective state is now granted - `inst-chg-check-granted`
+5. [ ] - `p1` - **IF** the call is the application's own `setConsent` call, in a client with application connectors, have tab sync announce a consent change, using `cpt-frontx-telemetry-algo-tab-sync-announce`. This comes after the store has acted, so a tab that receives the message finds browser storage in this tab's new state, and before the comparison below, so a call that leaves the effective state the same is announced too. Before start, and during the start pass, tab sync keeps the announcement and posts it right after the start pass. A state the client applies from the consent source, as the consent-source feature defines, skips this step, so a change another tab reported is not announced again - `inst-chg-announce`
+6. [x] - `p1` - Read the effective state again. **IF** it equals the earlier one, **RETURN** nothing; connectors receive nothing and the hold stays as it is - `inst-chg-check-same`
+7. [x] - `p1` - Pass the new effective state to every connector at once, using `cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal`. Before start, dispatch is WAITING, so no connector is called and the state is kept for the start pass - `inst-chg-pass-state`
+8. [x] - `p1` - **IF** the effective state is now granted - `inst-chg-check-granted`
    1. [x] - `p1` - Take the held records and the held identity out of the gate, and clear both in the gate, before releasing any of them, so the release cannot pass an item twice whatever happens during it - `inst-chg-snapshot`
    2. [x] - `p1` - **IF** an identity was held, set or cleared, pass it as an identity change, using `cpt-frontx-telemetry-algo-consent-gate-identity-through-gate` - `inst-chg-release-identity`
    3. [x] - `p1` - **FOR EACH** held record taken out, in the order the records arrived at the gate - `inst-chg-each-held`
       1. [x] - `p1` - **IF** the client was destroyed during this release, stop at once and pass no more - `inst-chg-stop-destroyed`
       2. [x] - `p1` - **IF** a connector handler has asked, during this release, for a consent change to denied or unknown, put this record and the ones after it back in the hold, in order, and stop. The waiting change then drops them or leaves them held, so no held record is passed after a handler asked for consent to end - `inst-chg-stop-consent-waiting`
       3. [x] - `p1` - Pass the record to dispatch as it was held, using `cpt-frontx-telemetry-algo-connector-delivery-dispatch-record`. The re-grant decision was made when the gate received it, and is not made again - `inst-chg-pass-held`
-8. [x] - `p1` - **ELSE IF** the effective state is now denied - `inst-chg-check-denied`
+9. [x] - `p1` - **ELSE IF** the effective state is now denied - `inst-chg-check-denied`
    1. [x] - `p1` - Drop the held records, the held identity and the kept identity, and raise the re-grant marker, using `cpt-frontx-telemetry-state-consent-gate-regrant-marker` - `inst-chg-drop-held`
-9. [x] - `p1` - **RETURN** nothing. A `setConsent` call a handler made during this release was queued and runs now, so the release has finished first and every connector sees the consent changes in the same order - `inst-chg-return`
+10. [x] - `p1` - **RETURN** nothing. A `setConsent` call a handler made during this release was queued and runs now, so the release has finished first and every connector sees the consent changes in the same order - `inst-chg-return`
 
 ### Identity Through The Gate
 
@@ -334,34 +336,35 @@ Applying the rules to a record and the start pass mark the gate busy in the same
 
 ### Identity Reset
 
-- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-gate-identity-reset`
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-gate-identity-reset`
 
 A reset follows the same rule as an identify with no identifier.
 
-**Input**: A call to `resetIdentity()`
+**Input**: A call to `resetIdentity()`, the application's own or one the client makes for a reset another tab reports
 
-**Output**: The stamped identifier cleared; the session and device identifier replaced by the identifier store, in a client with application connectors; a cleared identity change passed, held, or dropped, as the effective state requires
+**Output**: The stamped identifier cleared; the session and device identifier replaced by the identifier store and, for the application's own call, tab sync asked to announce the reset, in a client with application connectors; a cleared identity change passed, held, or dropped, as the effective state requires
 
 **Steps**:
 1. [x] - `p1` - Clear the identifier the shipped user-info path stamps. This needs a new clear operation on the user-info manager, which today only sets the identifier; the code names that function. After it, records no longer carry `context_user_id` from that path - `inst-rst-clear-stamp`
 2. [x] - `p1` - **IF** the client is destroyed, or the gate is closed, **RETURN** nothing; nothing is kept, held or passed - `inst-rst-check-closed`
 3. [x] - `p1` - Replace every record in the hold with a frozen copy without the user fields `cpt-frontx-telemetry-algo-consent-gate-regrant-removal` removes, keeping its place in the hold. The hold has records only while consent is unknown, so a record made before the reset is not passed on a later grant with the earlier user's fields - `inst-rst-strip-held`
 4. [x] - `p1` - In a client with application connectors, have the identifier store replace the session and the device identifier, using `cpt-frontx-telemetry-algo-identifier-storage-identity-reset`. Before start the store remembers the reset and applies it at start, before it reads anything - `inst-rst-replace-identifiers`
-5. [x] - `p1` - **IF** dispatch is WAITING, which means the client has not started and never means closed, clear the kept identity and **RETURN** nothing. Connectors cannot have received a set identity before start, so nothing is passed for it at start - `inst-rst-before-start`
-6. [x] - `p1` - Read the effective state, using `cpt-frontx-telemetry-algo-consent-gate-effective-state` - `inst-rst-read-state`
-7. [x] - `p1` - **IF** the effective state is granted - `inst-rst-check-granted`
+5. [ ] - `p1` - **IF** the reset is the application's own `resetIdentity()` call, in a client with application connectors, have tab sync announce an identity reset, using `cpt-frontx-telemetry-algo-tab-sync-announce`, after the store has replaced the pair, so a tab that receives the message finds browser storage in this tab's new state. Before start, and during the start pass, tab sync keeps the announcement and posts it right after the start pass. A reset another tab reports skips this step, so it is not announced again - `inst-rst-announce`
+6. [x] - `p1` - **IF** dispatch is WAITING, which means the client has not started and never means closed, clear the kept identity and **RETURN** nothing. Connectors cannot have received a set identity before start, so nothing is passed for it at start - `inst-rst-before-start`
+7. [x] - `p1` - Read the effective state, using `cpt-frontx-telemetry-algo-consent-gate-effective-state` - `inst-rst-read-state`
+8. [x] - `p1` - **IF** the effective state is granted - `inst-rst-check-granted`
    1. [x] - `p1` - Pass a cleared identity change to dispatch, using `cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal` - `inst-rst-pass-cleared`
-8. [x] - `p1` - **ELSE IF** the effective state is unknown - `inst-rst-check-unknown`
+9. [x] - `p1` - **ELSE IF** the effective state is unknown - `inst-rst-check-unknown`
    1. [x] - `p1` - Replace any held identity with a held cleared identity. A grant passes it in the identity slot, after the consent change and before the held records - `inst-rst-hold-cleared`
-9. [x] - `p1` - **ELSE** the effective state is denied - `inst-rst-check-denied`
+10. [x] - `p1` - **ELSE** the effective state is denied - `inst-rst-check-denied`
    1. [x] - `p1` - Drop it; nothing is held and nothing is passed - `inst-rst-nothing`
-10. [x] - `p1` - **RETURN** nothing; a cleared identity change, passed or held, does not lower the re-grant marker, which only a passed set identity lowers - `inst-rst-return`
+11. [x] - `p1` - **RETURN** nothing; a cleared identity change, passed or held, does not lower the re-grant marker, which only a passed set identity lowers - `inst-rst-return`
 
 ### Start-Time Consent Pass
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-gate-start-pass`
 
-This runs at the start attach point of `cpt-frontx-telemetry-algo-connector-delivery-start`, between `inst-open-dispatch` and `inst-install-page-listeners`. A connector's consent handler runs inside it and may call `destroy()`, so the pass checks for that after each step that calls connectors. This is the rule `inst-stop-if-destroyed` of `cpt-frontx-telemetry-algo-connector-delivery-start` states for the shipped start steps.
+This runs at the start attach point of `cpt-frontx-telemetry-algo-connector-delivery-start`, between `inst-open-dispatch` and `inst-install-page-listeners`, after tab sync has opened its channel and before it posts its pending announcements, as the tab-sync feature defines. A connector's consent handler runs inside it and may call `destroy()`, so the pass checks for that after each step that calls connectors. This is the rule `inst-stop-if-destroyed` of `cpt-frontx-telemetry-algo-connector-delivery-start` states for the shipped start steps.
 
 **Input**: A client whose dispatch has just opened
 
@@ -380,7 +383,7 @@ This runs at the start attach point of `cpt-frontx-telemetry-algo-connector-deli
    2. [x] - `p1` - **ELSE IF** the effective state is unknown, leave it held as usual for a later grant - `inst-sp-kept-unknown`
    3. [x] - `p1` - **ELSE** the effective state is denied, drop it - `inst-sp-kept-denied`
 8. [x] - `p1` - **IF** the client was destroyed during that handling, **RETURN** at once with the same effect as step `inst-sp-check-destroyed-after-state` - `inst-sp-check-destroyed-after-kept`
-9. [x] - `p1` - **RETURN** nothing; start goes on to install the page-lifecycle listeners. Calls a handler made to `setConsent`, `identify` or `resetIdentity` during this pass were queued and run now - `inst-sp-return`
+9. [x] - `p1` - **RETURN** nothing; start goes on to tab sync's pending announcements, in a client with application connectors, and then installs the page-lifecycle listeners. When this pass throws, the client has tab sync drop its pending announcements before the error reaches the caller. Calls a handler made to `setConsent`, `identify` or `resetIdentity` during this pass were queued and run now - `inst-sp-return`
 
 ### Destroy Drop
 
@@ -760,6 +763,7 @@ The gate **MUST** read the effective state before it copies a record. A record t
 - [x] `resetIdentity()` clears the stamped identifier and passes a cleared identity change under granted, holds a cleared identity under unknown for the grant, and drops it under denial. In a client with application connectors it also has the identifier store replace the session and the device identifier.
 - [x] After a denial, records the gate receives, passed or held, carry none of the six user fields until a new identity is passed; a held record keeps that decision on release, and records received after the new identity is passed carry it.
 - [x] An identity supplied before start is kept and handled by the effective state at the start pass: passed after the consent state when granted, kept held when unknown, dropped when denied.
+- [ ] In a client with application connectors, the application's own valid `setConsent` call and its own `resetIdentity()` are announced to the other tabs after the identifier store has acted and before anything reaches a connector, those made before start once each after the start pass, and a reset another tab reports goes through the gate's identity reset without being announced again. A call a connector handler makes while a change from another tab is applied takes effect and is not announced, as the tab-sync feature defines.
 - [x] Every gate entry point ignores a call once the client is destroyed, destroy drops what the gate holds, and nothing reaches connectors after dispatch closes.
 - [x] Setting the same effective state passes nothing.
 - [x] `onConsentChange` receives a `TelemetryConsentState`.
