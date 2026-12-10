@@ -503,8 +503,9 @@ export function createConsentGate(params: {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-tell-store
     params.identifierStore?.consentState(effectiveState());
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-tell-store
-    // The application's own call, announced after the store has acted and before the comparison,
-    // so a call that leaves the effective state the same is announced too.
+    // Every valid call is announced, after the store has acted and before the comparison, so a
+    // call that leaves the effective state the same is announced too. Each call that reaches this
+    // point is the application's own: the client applies no consent state from anywhere else.
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-announce
     // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-announce
     params.announce?.('consent');
