@@ -18,6 +18,8 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-connector-delivery-gate-pass-through:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-mfe-limit:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-limit-notice:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-tab-sync-announce-consent:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-tab-sync-announce-reset:p1
 
 // Consent gate. The pass-through stage hands each record to the consent rules, which drop,
 // hold or pass one frozen copy according to the effective consent state.
@@ -27,6 +29,7 @@ import type { TelemetryLoggerService } from '../utils/logger';
 import type { TelemetryUserId } from '../utils/eventTypes';
 import type { TelemetryConsentOptions } from '../utils/types';
 import type { Inspector } from '../inspector/inspector';
+import type { TabMessageKind } from '../sync/tabSync';
 import type { TelemetryConnector, TelemetryConsentState } from './types';
 import { frozenCopy, setOwn } from './jsonLike';
 
@@ -110,8 +113,11 @@ export type ConsentGate = {
   setConsent: (state: TelemetryConsentState, deps: ConsentChangeDeps) => void;
   /** Stamps the identifier at once, then runs identity through the gate through the queue. */
   identify: (id: TelemetryUserId, deps: IdentityDeps) => void;
-  /** Clears the stamp at once, then runs the identity reset through the queue. */
-  resetIdentity: (deps: IdentityDeps) => void;
+  /**
+   * Clears the stamp at once, then runs the identity reset through the queue. A reset another
+   * tab reports comes in as `received` and is not announced again.
+   */
+  resetIdentity: (deps: IdentityDeps, origin?: ResetOrigin) => void;
   /** The start-time pass of the effective state and the kept identity, run once after dispatch opens. */
   startPass: (deps: IdentityDeps) => void;
   /** Drops everything held, kept or queued and closes the gate; run once after dispatch closes. */
@@ -119,6 +125,10 @@ export type ConsentGate = {
   /** For tests only: bypasses the queue and the validation. */
   testHooks: ConsentGateTestHooks;
 };
+
+// Where an identity reset comes from: the application's own call in this tab, or a message from
+// another tab. A queued call carries its origin.
+export type ResetOrigin = 'own' | 'received';
 
 // The shipped user-info manager's stamping operations, run at once and never queued.
 export type UserInfoStamp = {
@@ -158,6 +168,8 @@ export function createConsentGate(params: {
   hasRecordHandler?: boolean;
   /** The identifier store of a client with application connectors; absent otherwise. */
   identifierStore?: Pick<IdentifierStore, 'start' | 'consentState' | 'resetIdentity' | 'destroy'>;
+  /** Tab sync's announce, in a client with application connectors; absent otherwise. */
+  announce?: (kind: TabMessageKind) => void;
 }): ConsentGate {
   const state: ConsentGateState = {
     consent: 'unknown',
@@ -491,6 +503,13 @@ export function createConsentGate(params: {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-tell-store
     params.identifierStore?.consentState(effectiveState());
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-tell-store
+    // The application's own call, announced after the store has acted and before the comparison,
+    // so a call that leaves the effective state the same is announced too.
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-announce
+    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-announce
+    params.announce?.('consent');
+    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-announce
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-announce
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-check-same
     const after = effectiveState();
     // @cpt-begin:cpt-frontx-telemetry-state-consent-gate-consent-state:p1:inst-cs-same-state
@@ -641,7 +660,7 @@ export function createConsentGate(params: {
   };
 
   // @cpt-algo:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1
-  const identityReset = (deps: IdentityDeps): void => {
+  const identityReset = (deps: IdentityDeps, origin: ResetOrigin): void => {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-check-closed
     if (deps.isDestroyed() || state.closed) {
       return;
@@ -654,6 +673,15 @@ export function createConsentGate(params: {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-replace-identifiers
     params.identifierStore?.resetIdentity();
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-replace-identifiers
+    // The application's own reset is announced once the store has replaced the pair. A reset
+    // another tab reports is not announced again.
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-announce
+    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-announce
+    if (origin === 'own') {
+      params.announce?.('reset');
+    }
+    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-announce
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-announce
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-before-start
     if (!deps.isDispatchOpen()) {
       state.keptIdentity = undefined;
@@ -689,11 +717,11 @@ export function createConsentGate(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-return
   };
 
-  const resetIdentity = (deps: IdentityDeps): void => {
+  const resetIdentity = (deps: IdentityDeps, origin: ResetOrigin = 'own'): void => {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-run-stamp
     deps.userInfo.clear();
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-run-stamp
-    runQueued(() => identityReset(deps));
+    runQueued(() => identityReset(deps, origin));
   };
 
   // The start-time pass, run once at the start attach point right after dispatch opens. A

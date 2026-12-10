@@ -3,6 +3,13 @@
 // @cpt-flow:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1
 // @cpt-flow:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-gate-input-validation:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-tab-sync-only-with-connectors:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-tab-sync-open-before-store:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-tab-sync-received-reset:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-tab-sync-destroy:p1
+// @cpt-flow:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1
+// @cpt-flow:cpt-frontx-telemetry-flow-tab-sync-reset:p1
+// @cpt-flow:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1
 import { createEventsManager } from '../managers/events';
 import { createPluginsManager } from '../managers/plugins';
 import { createIdentifierStore } from '../managers/identifierStore';
@@ -30,6 +37,7 @@ import { createConnectorDispatch } from '../connectors/dispatch';
 import { createInspector } from '../inspector/inspector';
 import { createReceiverChecksState } from '../receiver/checks';
 import { createReceiver } from '../receiver/receiver';
+import { createTabSync } from '../sync/tabSync';
 import { deriveTelemetryState } from './state';
 import type { TelemetryService } from './types';
 
@@ -97,9 +105,27 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     followsConsent: config.connectors.length > 0,
   });
   // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-create
+  // Tab sync exists only in a client with application connectors. It opens no channel and posts
+  // nothing until start; the gate gets its announce at construction.
+  // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-create
+  // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-before-start
+  const tabSync =
+    config.connectors.length > 0
+      ? createTabSync({
+          storagePrefix: config.storagePrefix,
+          logger,
+          inspector,
+          isDestroyed,
+          applyReceivedReset,
+          consentChangedElsewhere,
+        })
+      : undefined;
+  // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-before-start
+  // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-create
   const gate = createConsentGate({
     consent: configRaw.consent,
     identifierStore: identifierStore.followsConsent ? identifierStore : undefined,
+    announce: tabSync?.announce,
     inspector,
     hasRecordHandler: config.connectors.some((connector) => !!connector.onRecord),
   });
@@ -274,14 +300,38 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
   function resetIdentity(): void {
     try {
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-identify-reset:p1:inst-idr-reset
+      // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-call
       gate.resetIdentity(gateDeps);
+      // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-call
       // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-identify-reset:p1:inst-idr-reset
     } catch (error) {
       logger.logError('Telemetry: resetIdentity failed inside the consent gate.', error);
     }
     // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-identify-reset:p1:inst-idr-return
+    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-return
     return;
+    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-return
     // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-identify-reset:p1:inst-idr-return
+  }
+
+  // Tab sync's entry for a reset another tab reports. It goes through the same gate entry and
+  // queue as `resetIdentity()`, marked as received so the gate does not announce it again. The
+  // stamp is cleared, this tab's store makes its own new pair, and a cleared identity change is
+  // passed, held or dropped by this tab's effective state. Tab sync catches and logs a throw.
+  function applyReceivedReset(): void {
+    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-new-pair
+    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-record
+    gate.resetIdentity(gateDeps, 'received');
+    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-record
+    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-new-pair
+  }
+
+  // Tab sync's entry for the hand-off of a consent change another tab reports. This client has
+  // no consent source to read the application's answer from, so the hand-off changes nothing.
+  function consentChangedElsewhere(): void {
+    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-read-source
+    return;
+    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-read-source
   }
 
   // Sets the application's consent answer. Returns nothing and never throws; a value that is not
@@ -294,7 +344,9 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
       // A returning user's stored grant is set here before `start()`, so the identifier store
       // starts in browser storage and keeps the stored identifiers.
       // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-set-before-start
+      // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-call
       gate.setConsent(state, gateDeps);
+      // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-call
       // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-set-before-start
       // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-call-set-consent
       // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-ask-user
@@ -303,7 +355,9 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     }
     // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-return
     // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-return
+    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-return
     return;
+    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-return
     // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-return
     // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-return
   }
@@ -413,16 +467,36 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
 
     // The consent start pass: every connector learns the effective state once, then any identity
     // kept before start is handled by it. A connector may destroy the client during the pass.
-    // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-start-client
-    gate.startPass(gateDeps);
-    // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-start-client
+    // The channel is open before the start pass, in which the identifier store first reads
+    // browser storage: a change another tab makes from here on arrives as a message.
+    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-open
+    tabSync?.open();
+    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-open
+    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-start-pass
+    try {
+      // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-start-client
+      gate.startPass(gateDeps);
+      // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-start-client
+      // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-start-pass
+      // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-start-pass-threw
+    } catch (error) {
+      // What was asked for before the pass ended is dropped, and the same error reaches the caller.
+      tabSync?.postPending(true);
+      throw error;
+    }
+    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-start-pass-threw
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-check-destroyed-after-state
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-start:p1:inst-stop-if-destroyed
+    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-destroyed-in-pass
     if (destroyedDuringStart()) {
       return rootApi;
     }
+    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-destroyed-in-pass
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-start:p1:inst-stop-if-destroyed
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-check-destroyed-after-state
+    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-post-pending
+    tabSync?.postPending(false);
+    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-post-pending
 
     // Installed before the shipped start steps, so a start hook that throws still leaves them.
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-start:p1:inst-install-page-listeners
@@ -619,6 +693,10 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     }
 
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-destroy:p1:inst-attach-after-shipped-teardown
+    // The channel closes first among the steps destroy adds, before any connector is asked to flush.
+    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-close
+    tabSync?.close();
+    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-close
     // A client that never started has dispatch WAITING, so these signals reach no connector.
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-destroy:p1:inst-destroy-flush
     dispatch.dispatchFlush();
@@ -652,7 +730,9 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     }
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-destroy:p1:inst-check-held-send-error
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-destroy:p1:inst-return-torn-down
+    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-return
     return;
+    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-return
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-destroy:p1:inst-return-torn-down
     // @cpt-end:cpt-frontx-telemetry-flow-event-collection-instrument:p1:inst-teardown-complete
     // @cpt-end:cpt-frontx-telemetry-algo-event-collection-destroy:p1:inst-return-destroyed

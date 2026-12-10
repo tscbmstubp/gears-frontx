@@ -4,7 +4,7 @@ description: Feature specification of telemetry tab sync: the broadcast channel 
 
 # Feature: Tab Sync
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-tab-sync`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-tab-sync`
 
 <!-- toc -->
 
@@ -152,7 +152,7 @@ Tab sync never throws into the application's call and holds a fixed amount in me
 
 ### Application Changes Consent In One Tab
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-tab-sync-consent-change`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-tab-sync-consent-change`
 
 **Actor**: `cpt-frontx-telemetry-actor-application-developer`
 
@@ -170,17 +170,17 @@ Tab sync never throws into the application's call and holds a fixed amount in me
 - The application calls `setConsent` with a value that is not a consent state, or after destroy: nothing is announced.
 
 **Steps**:
-1. [ ] - `p1` - Application stores the end user's answer where every tab reads it, then calls `setConsent(state)` in the first tab - `inst-cc-call`
-2. [ ] - `p1` - The first tab's consent gate applies the change, and after the identifier store has acted it asks tab sync to announce a consent change, using `cpt-frontx-telemetry-algo-tab-sync-announce` - `inst-cc-announce`
-3. [ ] - `p1` - Tab sync posts a consent message, or keeps it pending and posts it right after the start pass, using `cpt-frontx-telemetry-algo-tab-sync-post-pending` - `inst-cc-post`
-4. [ ] - `p1` - In a later task, the second tab's tab sync receives the message, using `cpt-frontx-telemetry-algo-tab-sync-receive` - `inst-cc-receive`
-5. [ ] - `p1` - **IF** the value is a tab message, tab sync hands it to the client, using `cpt-frontx-telemetry-algo-tab-sync-apply` - `inst-cc-hand-off`
-6. [ ] - `p1` - The client reads the consent source and applies the answer, as the consent-source feature defines, and does not announce it; a client with no consent source changes nothing - `inst-cc-read-source`
-7. [ ] - `p1` - **RETURN** nothing to the application in either tab - `inst-cc-return`
+1. [x] - `p1` - Application stores the end user's answer where every tab reads it, then calls `setConsent(state)` in the first tab - `inst-cc-call`
+2. [x] - `p1` - The first tab's consent gate applies the change, and after the identifier store has acted it asks tab sync to announce a consent change, using `cpt-frontx-telemetry-algo-tab-sync-announce` - `inst-cc-announce`
+3. [x] - `p1` - Tab sync posts a consent message, or keeps it pending and posts it right after the start pass, using `cpt-frontx-telemetry-algo-tab-sync-post-pending` - `inst-cc-post`
+4. [x] - `p1` - In a later task, the second tab's tab sync receives the message, using `cpt-frontx-telemetry-algo-tab-sync-receive` - `inst-cc-receive`
+5. [x] - `p1` - **IF** the value is a tab message, tab sync hands it to the client, using `cpt-frontx-telemetry-algo-tab-sync-apply` - `inst-cc-hand-off`
+6. [x] - `p1` - The client reads the consent source and applies the answer, as the consent-source feature defines, and does not announce it; a client with no consent source changes nothing - `inst-cc-read-source`
+7. [x] - `p1` - **RETURN** nothing to the application in either tab - `inst-cc-return`
 
 ### Application Resets The User In One Tab
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-tab-sync-reset`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-tab-sync-reset`
 
 **Actor**: `cpt-frontx-telemetry-actor-application-developer`
 
@@ -199,17 +199,17 @@ Tab sync never throws into the application's call and holds a fixed amount in me
 - A connector handler in the second tab calls `resetIdentity()` or `setConsent` while the reset is applied: the call takes effect in the second tab and is not announced.
 
 **Steps**:
-1. [ ] - `p1` - Application calls `resetIdentity()` in the first tab - `inst-rr-call`
-2. [ ] - `p1` - The first tab's consent gate clears the stamped identifier and has the identifier store replace the pair, then asks tab sync to announce an identity reset, using `cpt-frontx-telemetry-algo-tab-sync-announce` - `inst-rr-announce`
-3. [ ] - `p1` - In a later task, the second tab's tab sync receives the message, using `cpt-frontx-telemetry-algo-tab-sync-receive` - `inst-rr-receive`
-4. [ ] - `p1` - **IF** the value is a tab message, the client applies the reset as a received change, using `cpt-frontx-telemetry-algo-tab-sync-apply` - `inst-rr-apply`
-5. [ ] - `p1` - The second tab's identifier store makes that tab's own new pair, using `cpt-frontx-telemetry-algo-identifier-storage-identity-reset`; nothing in the message is used for it - `inst-rr-new-pair`
-6. [ ] - `p1` - Records in the second tab carry no user identifier from the shipped user-info path and carry the new pair, until that tab's own application code identifies the user again - `inst-rr-record`
-7. [ ] - `p1` - **RETURN** nothing to the application in either tab - `inst-rr-return`
+1. [x] - `p1` - Application calls `resetIdentity()` in the first tab - `inst-rr-call`
+2. [x] - `p1` - The first tab's consent gate clears the stamped identifier and has the identifier store replace the pair, then asks tab sync to announce an identity reset, using `cpt-frontx-telemetry-algo-tab-sync-announce` - `inst-rr-announce`
+3. [x] - `p1` - In a later task, the second tab's tab sync receives the message, using `cpt-frontx-telemetry-algo-tab-sync-receive` - `inst-rr-receive`
+4. [x] - `p1` - **IF** the value is a tab message, the client applies the reset as a received change, using `cpt-frontx-telemetry-algo-tab-sync-apply` - `inst-rr-apply`
+5. [x] - `p1` - The second tab's identifier store makes that tab's own new pair, using `cpt-frontx-telemetry-algo-identifier-storage-identity-reset`; nothing in the message is used for it - `inst-rr-new-pair`
+6. [x] - `p1` - Records in the second tab carry no user identifier from the shipped user-info path and carry the new pair, until that tab's own application code identifies the user again - `inst-rr-record`
+7. [x] - `p1` - **RETURN** nothing to the application in either tab - `inst-rr-return`
 
 ### Tab Sync Through The Client's Lifecycle
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-tab-sync-lifecycle`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-tab-sync-lifecycle`
 
 **Actor**: `cpt-frontx-telemetry-actor-application-developer`
 
@@ -226,19 +226,19 @@ Tab sync never throws into the application's call and holds a fixed amount in me
 - The application supplies no connector: the client has no tab sync and behaves as shipped.
 
 **Steps**:
-1. [ ] - `p1` - Developer creates the client with at least one application connector; the client builds tab sync, which opens no channel and posts nothing - `inst-lc-create`
-2. [ ] - `p1` - Developer may call `setConsent` or `resetIdentity()` before start; tab sync keeps a pending announcement of each kind - `inst-lc-before-start`
-3. [ ] - `p1` - Developer starts the client; after dispatch opens, tab sync opens the channel, using `cpt-frontx-telemetry-algo-tab-sync-open` - `inst-lc-open`
-4. [ ] - `p1` - **TRY** run the part of start between the channel open and the end of the consent gate's start pass: the consent source read, as the consent-source feature places it, and `cpt-frontx-telemetry-algo-consent-gate-start-pass`, in which the identifier store takes its first mode - `inst-lc-start-pass`
-5. [ ] - `p1` - **CATCH** an error from that part: remember it, run `cpt-frontx-telemetry-algo-tab-sync-post-pending` with the start pass marked as thrown, which drops the pending announcements, then rethrow the same error unchanged; start ends there - `inst-lc-start-pass-threw`
-6. [ ] - `p1` - **IF** the client was destroyed during that part, start returns at once and does not run the post-pending step; destroy has dropped the pending announcements - `inst-lc-destroyed-in-pass`
-7. [ ] - `p1` - **ELSE** tab sync posts the pending announcements, using `cpt-frontx-telemetry-algo-tab-sync-post-pending` - `inst-lc-post-pending`
-8. [ ] - `p1` - Developer destroys the client; after the shipped teardown, tab sync closes the channel, using `cpt-frontx-telemetry-algo-tab-sync-close` - `inst-lc-close`
-9. [ ] - `p1` - **RETURN** nothing more from tab sync for the page load; the client is single-use - `inst-lc-return`
+1. [x] - `p1` - Developer creates the client with at least one application connector; the client builds tab sync, which opens no channel and posts nothing - `inst-lc-create`
+2. [x] - `p1` - Developer may call `setConsent` or `resetIdentity()` before start; tab sync keeps a pending announcement of each kind - `inst-lc-before-start`
+3. [x] - `p1` - Developer starts the client; after dispatch opens, tab sync opens the channel, using `cpt-frontx-telemetry-algo-tab-sync-open` - `inst-lc-open`
+4. [x] - `p1` - **TRY** run the part of start between the channel open and the end of the consent gate's start pass: the consent source read, as the consent-source feature places it, and `cpt-frontx-telemetry-algo-consent-gate-start-pass`, in which the identifier store takes its first mode - `inst-lc-start-pass`
+5. [x] - `p1` - **CATCH** an error from that part: remember it, run `cpt-frontx-telemetry-algo-tab-sync-post-pending` with the start pass marked as thrown, which drops the pending announcements, then rethrow the same error unchanged; start ends there - `inst-lc-start-pass-threw`
+6. [x] - `p1` - **IF** the client was destroyed during that part, start returns at once and does not run the post-pending step; destroy has dropped the pending announcements - `inst-lc-destroyed-in-pass`
+7. [x] - `p1` - **ELSE** tab sync posts the pending announcements, using `cpt-frontx-telemetry-algo-tab-sync-post-pending` - `inst-lc-post-pending`
+8. [x] - `p1` - Developer destroys the client; after the shipped teardown, tab sync closes the channel, using `cpt-frontx-telemetry-algo-tab-sync-close` - `inst-lc-close`
+9. [x] - `p1` - **RETURN** nothing more from tab sync for the page load; the client is single-use - `inst-lc-return`
 
 ### A Script Posts On The Channel
 
-- [ ] `p2` - **ID**: `cpt-frontx-telemetry-flow-tab-sync-forged-message`
+- [x] `p2` - **ID**: `cpt-frontx-telemetry-flow-tab-sync-forged-message`
 
 **Actor**: `cpt-frontx-telemetry-actor-microfrontend`
 
@@ -251,17 +251,17 @@ Tab sync never throws into the application's call and holds a fixed amount in me
 - A script posts reset messages again and again: each one is applied, and the package puts no bound on them, as section 1.1 states.
 
 **Steps**:
-1. [ ] - `p1` - A script opens a channel of the same name and posts a value - `inst-fg-post`
-2. [ ] - `p1` - Each started tab receives it, using `cpt-frontx-telemetry-algo-tab-sync-receive`, and checks it, using `cpt-frontx-telemetry-algo-tab-sync-check-message` - `inst-fg-check`
-3. [ ] - `p1` - **IF** the value is not a tab message, the tab ignores it - `inst-fg-ignore`
-4. [ ] - `p1` - **ELSE** the tab applies it as any message from another tab, using `cpt-frontx-telemetry-algo-tab-sync-apply` - `inst-fg-apply`
-5. [ ] - `p1` - **RETURN** nothing; nothing in the message sets a consent state, an identity or a pair - `inst-fg-return`
+1. [x] - `p1` - A script opens a channel of the same name and posts a value - `inst-fg-post`
+2. [x] - `p1` - Each started tab receives it, using `cpt-frontx-telemetry-algo-tab-sync-receive`, and checks it, using `cpt-frontx-telemetry-algo-tab-sync-check-message` - `inst-fg-check`
+3. [x] - `p1` - **IF** the value is not a tab message, the tab ignores it - `inst-fg-ignore`
+4. [x] - `p1` - **ELSE** the tab applies it as any message from another tab, using `cpt-frontx-telemetry-algo-tab-sync-apply` - `inst-fg-apply`
+5. [x] - `p1` - **RETURN** nothing; nothing in the message sets a consent state, an identity or a pair - `inst-fg-return`
 
 ## 3. Processes / Business Logic (CDSL)
 
 ### Channel Open At Start
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-tab-sync-open`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-tab-sync-open`
 
 The client's start calls this in a client with application connectors, after `inst-open-dispatch` of `cpt-frontx-telemetry-algo-connector-delivery-start`. It runs before the client reads the consent source, as the consent-source feature places that read, and before `cpt-frontx-telemetry-algo-consent-gate-start-pass`, so the channel is open before the identifier store first reads browser storage. Section 1.1 says why that order matters. The shipped start guards return before this point for a missing `window`, a second start and a start after destroy.
 
@@ -270,19 +270,19 @@ The client's start calls this in a client with application connectors, after `in
 **Output**: Tab sync open, or unavailable for the page load
 
 **Steps**:
-1. [ ] - `p1` - Make the channel name with the shipped key builder, `getLocalStorageKey`, from the scope `tab_sync` and the configured storage prefix - `inst-op-name`
-2. [ ] - `p1` - **IF** the environment has no `BroadcastChannel` constructor - `inst-op-check-present`
-   1. [ ] - `p1` - Set tab sync unavailable, forget the pending announcements, have the dev inspector show one development notice that consent changes and identity resets made in this tab do not reach the application's other tabs and theirs do not reach this one, so the application has to pass both to each tab, and **RETURN** nothing. Nothing is logged and nothing is thrown - `inst-op-absent`
-3. [ ] - `p1` - **TRY** create the channel with that name - `inst-op-create`
-4. [ ] - `p1` - **CATCH** a constructor that throws: set tab sync unavailable, forget the pending announcements, show the same development notice once, and **RETURN** nothing. Nothing is logged and nothing reaches the caller of `start()` - `inst-op-create-failed`
-5. [ ] - `p1` - **TRY** listen for the channel's `message` events with `cpt-frontx-telemetry-algo-tab-sync-receive`. Tab sync does not listen for `messageerror`, so a message the browser cannot deserialize is ignored - `inst-op-listen`
-6. [ ] - `p1` - **CATCH** a listener that cannot be attached: close the channel, logging a close that throws through the shipped logger, set tab sync unavailable, forget the pending announcements, show the same development notice once, and **RETURN** nothing - `inst-op-listen-failed`
-7. [ ] - `p1` - Set tab sync open - `inst-op-open`
-8. [ ] - `p1` - **RETURN** nothing; start goes on to the consent source read and the consent gate's start pass - `inst-op-return`
+1. [x] - `p1` - Make the channel name with the shipped key builder, `getLocalStorageKey`, from the scope `tab_sync` and the configured storage prefix - `inst-op-name`
+2. [x] - `p1` - **IF** the environment has no `BroadcastChannel` constructor - `inst-op-check-present`
+   1. [x] - `p1` - Set tab sync unavailable, forget the pending announcements, have the dev inspector show one development notice that consent changes and identity resets made in this tab do not reach the application's other tabs and theirs do not reach this one, so the application has to pass both to each tab, and **RETURN** nothing. Nothing is logged and nothing is thrown - `inst-op-absent`
+3. [x] - `p1` - **TRY** create the channel with that name - `inst-op-create`
+4. [x] - `p1` - **CATCH** a constructor that throws: set tab sync unavailable, forget the pending announcements, show the same development notice once, and **RETURN** nothing. Nothing is logged and nothing reaches the caller of `start()` - `inst-op-create-failed`
+5. [x] - `p1` - **TRY** listen for the channel's `message` events with `cpt-frontx-telemetry-algo-tab-sync-receive`. Tab sync does not listen for `messageerror`, so a message the browser cannot deserialize is ignored - `inst-op-listen`
+6. [x] - `p1` - **CATCH** a listener that cannot be attached: close the channel, logging a close that throws through the shipped logger, set tab sync unavailable, forget the pending announcements, show the same development notice once, and **RETURN** nothing - `inst-op-listen-failed`
+7. [x] - `p1` - Set tab sync open - `inst-op-open`
+8. [x] - `p1` - **RETURN** nothing; start goes on to the consent source read and the consent gate's start pass - `inst-op-return`
 
 ### Announce
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-tab-sync-announce`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-tab-sync-announce`
 
 The consent gate calls this in a client with application connectors: step `inst-chg-announce` of `cpt-frontx-telemetry-algo-consent-gate-consent-change` for every valid own `setConsent` call, and step `inst-rst-announce` of `cpt-frontx-telemetry-algo-consent-gate-identity-reset` for every own reset. Both steps come after the identifier store has acted and before anything reaches a connector. A browser delivers a posted message in a later task, so another tab handles it after this tab's gate operation has ended. A change applied because of another tab's message never reaches this algorithm, and a call a connector handler makes while that change is applied stops at `inst-an-check-applying`.
 
@@ -291,16 +291,16 @@ The consent gate calls this in a client with application connectors: step `inst-
 **Output**: One tab message posted, a pending announcement kept, or nothing
 
 **Steps**:
-1. [ ] - `p1` - **IF** tab sync is closed or unavailable, **RETURN** nothing; nothing is announced after destroy, and nothing is announced without a channel - `inst-an-check-closed`
-2. [ ] - `p1` - **IF** tab sync is applying a received change, **RETURN** nothing. The call that asked, made by a connector handler during that application, has taken effect in this tab and is not announced, so messages cannot loop between tabs through connector handlers - `inst-an-check-applying`
-3. [ ] - `p1` - **IF** the pending announcements have not been posted yet, keep a pending announcement of this kind, unless one of this kind is already kept, and **RETURN** nothing. This holds before start and during the consent gate's start pass, also for a call a connector handler makes there: nothing is posted before the post-pending step runs - `inst-an-pending`
-4. [ ] - `p1` - **TRY** post a tab message with that kind and no other field - `inst-an-post`
-5. [ ] - `p1` - **CATCH** a post that throws: log it through the shipped logger and go on. The message is lost and is not posted again; nothing reaches the gate or the application - `inst-an-post-failed`
-6. [ ] - `p1` - **RETURN** nothing - `inst-an-return`
+1. [x] - `p1` - **IF** tab sync is closed or unavailable, **RETURN** nothing; nothing is announced after destroy, and nothing is announced without a channel - `inst-an-check-closed`
+2. [x] - `p1` - **IF** tab sync is applying a received change, **RETURN** nothing. The call that asked, made by a connector handler during that application, has taken effect in this tab and is not announced, so messages cannot loop between tabs through connector handlers - `inst-an-check-applying`
+3. [x] - `p1` - **IF** the pending announcements have not been posted yet, keep a pending announcement of this kind, unless one of this kind is already kept, and **RETURN** nothing. This holds before start and during the consent gate's start pass, also for a call a connector handler makes there: nothing is posted before the post-pending step runs - `inst-an-pending`
+4. [x] - `p1` - **TRY** post a tab message with that kind and no other field - `inst-an-post`
+5. [x] - `p1` - **CATCH** a post that throws: log it through the shipped logger and go on. The message is lost and is not posted again; nothing reaches the gate or the application - `inst-an-post-failed`
+6. [x] - `p1` - **RETURN** nothing - `inst-an-return`
 
 ### Pending Announcements After The Start Pass
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-tab-sync-post-pending`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-tab-sync-post-pending`
 
 The client's start calls this at `inst-lc-post-pending` of `cpt-frontx-telemetry-flow-tab-sync-lifecycle`, right after `cpt-frontx-telemetry-algo-consent-gate-start-pass` returns and before `inst-install-page-listeners` of `cpt-frontx-telemetry-algo-connector-delivery-start`. It also calls this at `inst-lc-start-pass-threw`, when the consent source read or the start pass throws, with the start pass marked as thrown, before it rethrows that same error. When a connector destroyed the client during the start pass, start returns at once and does not call this: destroy has already closed tab sync and dropped the pending announcements. By this point the identifier store has its mode, its device identifier, and any reset called before start applied. The session is written later in start, by the first refresh. A tab that receives a message posted here acts in a later task, after this tab's start has returned.
 
@@ -309,16 +309,16 @@ The client's start calls this at `inst-lc-post-pending` of `cpt-frontx-telemetry
 **Output**: Each pending announcement posted once, or all dropped; none left pending
 
 **Steps**:
-1. [ ] - `p1` - **IF** tab sync is closed or unavailable, **RETURN** nothing; the pending announcements were dropped when it closed or when the channel failed to open - `inst-pp-check-closed`
-2. [ ] - `p1` - Take the pending announcements out, forget them, and mark them posted, so an announcement asked for from here on is posted at once - `inst-pp-take`
-3. [ ] - `p1` - **IF** the start pass threw, drop what was taken out and **RETURN** nothing; the client then rethrows the start pass's error unchanged - `inst-pp-check-threw`
-4. [ ] - `p1` - **FOR EACH** kind taken out, in the order the first of each kind was asked for - `inst-pp-each`
-   1. [ ] - `p1` - Post it as steps `inst-an-post` and `inst-an-post-failed` of `cpt-frontx-telemetry-algo-tab-sync-announce` do; a post that throws is logged and the next kind is still posted - `inst-pp-post`
-5. [ ] - `p1` - **RETURN** nothing; start goes on to install the page-lifecycle listeners - `inst-pp-return`
+1. [x] - `p1` - **IF** tab sync is closed or unavailable, **RETURN** nothing; the pending announcements were dropped when it closed or when the channel failed to open - `inst-pp-check-closed`
+2. [x] - `p1` - Take the pending announcements out, forget them, and mark them posted, so an announcement asked for from here on is posted at once - `inst-pp-take`
+3. [x] - `p1` - **IF** the start pass threw, drop what was taken out and **RETURN** nothing; the client then rethrows the start pass's error unchanged - `inst-pp-check-threw`
+4. [x] - `p1` - **FOR EACH** kind taken out, in the order the first of each kind was asked for - `inst-pp-each`
+   1. [x] - `p1` - Post it as steps `inst-an-post` and `inst-an-post-failed` of `cpt-frontx-telemetry-algo-tab-sync-announce` do; a post that throws is logged and the next kind is still posted - `inst-pp-post`
+5. [x] - `p1` - **RETURN** nothing; start goes on to install the page-lifecycle listeners - `inst-pp-return`
 
 ### Message Receipt
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-tab-sync-receive`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-tab-sync-receive`
 
 The channel's `message` listener calls this for each message that another channel of the same name posts, with the message event. A channel never receives its own posts, and a browser delivers each posted message once to each other channel. Delivery is a later task, so this never runs during this tab's start, its destroy or one of its gate operations, as section 1.1 says.
 
@@ -327,15 +327,15 @@ The channel's `message` listener calls this for each message that another channe
 **Output**: The event ignored, or the change handed to the client
 
 **Steps**:
-1. [ ] - `p1` - **IF** tab sync is closed, or the client is destroyed, **RETURN** nothing. A browser delivers nothing to a closed channel; this guard keeps a late call from doing anything - `inst-rc-check-closed`
-2. [ ] - `p1` - Take the received value from the event's `data`; nothing else of the event is read - `inst-rc-data`
-3. [ ] - `p1` - **IF** the value is not a tab message, using `cpt-frontx-telemetry-algo-tab-sync-check-message`, **RETURN** nothing. Nothing is logged or shown, since any script on the origin can post anything - `inst-rc-check-shape`
-4. [ ] - `p1` - Apply its kind, using `cpt-frontx-telemetry-algo-tab-sync-apply` - `inst-rc-apply`
-5. [ ] - `p1` - **RETURN** nothing; nothing is thrown to the channel - `inst-rc-return`
+1. [x] - `p1` - **IF** tab sync is closed, or the client is destroyed, **RETURN** nothing. A browser delivers nothing to a closed channel; this guard keeps a late call from doing anything - `inst-rc-check-closed`
+2. [x] - `p1` - Take the received value from the event's `data`; nothing else of the event is read - `inst-rc-data`
+3. [x] - `p1` - **IF** the value is not a tab message, using `cpt-frontx-telemetry-algo-tab-sync-check-message`, **RETURN** nothing. Nothing is logged or shown, since any script on the origin can post anything - `inst-rc-check-shape`
+4. [x] - `p1` - Apply its kind, using `cpt-frontx-telemetry-algo-tab-sync-apply` - `inst-rc-apply`
+5. [x] - `p1` - **RETURN** nothing; nothing is thrown to the channel - `inst-rc-return`
 
 ### Message Check
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-tab-sync-check-message`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-tab-sync-check-message`
 
 The message receipt calls this for every received value, the `data` of a message event. Only `kind` is read. A field the package does not know is ignored, so a tab keeps hearing a tab that runs another version of the package across a deployment.
 
@@ -344,13 +344,13 @@ The message receipt calls this for every received value, the `data` of a message
 **Output**: Its kind, or not a tab message
 
 **Steps**:
-1. [ ] - `p1` - **IF** the value is not an object, is null or is an array, **RETURN** not a tab message - `inst-ck-object`
-2. [ ] - `p1` - **IF** its `kind` is neither `'consent'` nor `'reset'`, including a value with no `kind`, **RETURN** not a tab message - `inst-ck-kind`
-3. [ ] - `p1` - **RETURN** its kind; no other field is read - `inst-ck-return`
+1. [x] - `p1` - **IF** the value is not an object, is null or is an array, **RETURN** not a tab message - `inst-ck-object`
+2. [x] - `p1` - **IF** its `kind` is neither `'consent'` nor `'reset'`, including a value with no `kind`, **RETURN** not a tab message - `inst-ck-kind`
+3. [x] - `p1` - **RETURN** its kind; no other field is read - `inst-ck-return`
 
 ### Applying A Received Change
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-tab-sync-apply`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-tab-sync-apply`
 
 The message receipt calls this. A received change goes through the same gate path as the client's own change, without the announce step, so it is never announced again. While it runs, tab sync is applying, so a call a connector handler makes during it is not announced either. No gate operation runs when a message arrives, so a received reset runs at once and never waits behind another operation.
 
@@ -359,20 +359,20 @@ The message receipt calls this. A received change goes through the same gate pat
 **Output**: The change handed to the client
 
 **Steps**:
-1. [ ] - `p1` - Mark tab sync applying - `inst-ap-mark`
-2. [ ] - `p1` - **TRY** hand the change to the client, as below - `inst-ap-try`
-   1. [ ] - `p1` - **IF** the kind is reset - `inst-ap-check-reset`
-      1. [ ] - `p1` - Have the client apply a reset from another tab, through its entry for a received reset: it runs `cpt-frontx-telemetry-algo-consent-gate-identity-reset` as a call to `resetIdentity()` does, through the same gate entry and its operation queue, with the origin marked as received. The stamped identifier is cleared, the identifier store replaces the pair, using `cpt-frontx-telemetry-algo-identifier-storage-identity-reset`, and a cleared identity change is passed, held or dropped by this tab's effective state. The reset skips `inst-rst-announce` - `inst-ap-reset`
-      2. [ ] - `p1` - The store makes this tab's own new pair. The message carries no identifier, so the tabs do not share the new device identifier through it - `inst-ap-own-pair`
-   2. [ ] - `p1` - **ELSE** the kind is consent - `inst-ap-check-consent`
-      1. [ ] - `p1` - Tell the client that consent changed in another tab, through its entry for a consent hand-off. The client reads the consent source and applies the answer, as the consent-source feature defines, without announcing it. A client with no consent source changes nothing - `inst-ap-consent`
-3. [ ] - `p1` - **CATCH** an error the client or the gate throws: log it through the shipped logger; nothing reaches the channel - `inst-ap-failed`
-4. [ ] - `p1` - Mark tab sync not applying, also after an error - `inst-ap-unmark`
-5. [ ] - `p1` - **RETURN** nothing - `inst-ap-return`
+1. [x] - `p1` - Mark tab sync applying - `inst-ap-mark`
+2. [x] - `p1` - **TRY** hand the change to the client, as below - `inst-ap-try`
+   1. [x] - `p1` - **IF** the kind is reset - `inst-ap-check-reset`
+      1. [x] - `p1` - Have the client apply a reset from another tab, through its entry for a received reset: it runs `cpt-frontx-telemetry-algo-consent-gate-identity-reset` as a call to `resetIdentity()` does, through the same gate entry and its operation queue, with the origin marked as received. The stamped identifier is cleared, the identifier store replaces the pair, using `cpt-frontx-telemetry-algo-identifier-storage-identity-reset`, and a cleared identity change is passed, held or dropped by this tab's effective state. The reset skips `inst-rst-announce` - `inst-ap-reset`
+      2. [x] - `p1` - The store makes this tab's own new pair. The message carries no identifier, so the tabs do not share the new device identifier through it - `inst-ap-own-pair`
+   2. [x] - `p1` - **ELSE** the kind is consent - `inst-ap-check-consent`
+      1. [x] - `p1` - Tell the client that consent changed in another tab, through its entry for a consent hand-off. The client reads the consent source and applies the answer, as the consent-source feature defines, without announcing it. A client with no consent source changes nothing - `inst-ap-consent`
+3. [x] - `p1` - **CATCH** an error the client or the gate throws: log it through the shipped logger; nothing reaches the channel - `inst-ap-failed`
+4. [x] - `p1` - Mark tab sync not applying, also after an error - `inst-ap-unmark`
+5. [x] - `p1` - **RETURN** nothing - `inst-ap-return`
 
 ### Channel Close At Destroy
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-tab-sync-close`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-tab-sync-close`
 
 The client's destroy calls this after the shipped teardown, at `inst-attach-after-shipped-teardown` of `cpt-frontx-telemetry-algo-connector-delivery-destroy` and before `inst-destroy-flush`, so it is the first of the steps destroy adds. It runs whether or not a teardown hook or the final send threw. The client is destroyed from the moment `destroy()` begins, so the consent gate ignores every call from then on and asks for no announcement.
 
@@ -381,19 +381,19 @@ The client's destroy calls this after the shipped teardown, at `inst-attach-afte
 **Output**: Tab sync closed, with no pending announcement
 
 **Steps**:
-1. [ ] - `p1` - **IF** tab sync is closed, **RETURN** nothing - `inst-cl-check-closed`
-2. [ ] - `p1` - Mark tab sync closed and forget the pending announcements - `inst-cl-mark`
-3. [ ] - `p1` - **IF** a channel is open, **TRY** stop listening to it - `inst-cl-stop`
-4. [ ] - `p1` - **CATCH** a throw from stopping: log it through the shipped logger and go on to the close - `inst-cl-stop-failed`
-5. [ ] - `p1` - **IF** a channel is open, **TRY** close it - `inst-cl-close`
-6. [ ] - `p1` - **CATCH** a close that throws: log it through the shipped logger; destroy goes on to the connectors' flush - `inst-cl-close-failed`
-7. [ ] - `p1` - **RETURN** nothing - `inst-cl-return`
+1. [x] - `p1` - **IF** tab sync is closed, **RETURN** nothing - `inst-cl-check-closed`
+2. [x] - `p1` - Mark tab sync closed and forget the pending announcements - `inst-cl-mark`
+3. [x] - `p1` - **IF** a channel is open, **TRY** stop listening to it - `inst-cl-stop`
+4. [x] - `p1` - **CATCH** a throw from stopping: log it through the shipped logger and go on to the close - `inst-cl-stop-failed`
+5. [x] - `p1` - **IF** a channel is open, **TRY** close it - `inst-cl-close`
+6. [x] - `p1` - **CATCH** a close that throws: log it through the shipped logger; destroy goes on to the connectors' flush - `inst-cl-close-failed`
+7. [x] - `p1` - **RETURN** nothing - `inst-cl-return`
 
 ## 4. States (CDSL)
 
 ### Tab Sync State Machine
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-state-tab-sync-channel`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-state-tab-sync-channel`
 
 **States**: not started, open, unavailable, closed
 
@@ -402,16 +402,16 @@ The client's destroy calls this after the shipped teardown, at `inst-attach-afte
 This machine is for a client with application connectors. A client without them has no tab sync. Closed is terminal. Unavailable lasts for the page load: tab sync does not try the channel again. Two flags sit beside the state and guard the transitions below: posted, which the post-pending step sets, and applying, which `cpt-frontx-telemetry-algo-tab-sync-apply` sets while it runs. When start throws before the channel opens, tab sync stays not started for the page load, since the client is single-use.
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** not started **TO** not started **WHEN** the consent gate asks for an announcement before start; a pending announcement of that kind is kept - `inst-ch-pending`
-2. [ ] - `p1` - **FROM** not started **TO** open **WHEN** start creates the channel and listens to it, before the consent gate's start pass - `inst-ch-open`
-3. [ ] - `p1` - **FROM** not started **TO** unavailable **WHEN** start finds no `BroadcastChannel`, or creating or listening to the channel throws; the pending announcements are dropped and one development notice is shown - `inst-ch-unavailable`
-4. [ ] - `p1` - **FROM** open **TO** open **WHEN** the gate asks for an announcement and posted is not set; a pending announcement of that kind is kept - `inst-ch-open-open`
-5. [ ] - `p1` - **FROM** open **TO** open **WHEN** the post-pending step runs after a start pass that returned; the pending announcements are posted and posted is set - `inst-ch-post-pending`
-6. [ ] - `p1` - **FROM** open **TO** open **WHEN** the post-pending step runs after a start pass that threw; the pending announcements are dropped and posted is set - `inst-ch-drop-pending`
-7. [ ] - `p1` - **FROM** open **TO** open **WHEN** the gate asks for an announcement, posted is set and applying is not; the message is posted at once - `inst-ch-announce`
-8. [ ] - `p1` - **FROM** open **TO** open **WHEN** the gate asks for an announcement while applying is set; nothing is posted - `inst-ch-applying`
-9. [ ] - `p1` - **FROM** open **TO** open **WHEN** a tab message is received; applying is set, the change is handed to the client, and applying is cleared - `inst-ch-receive`
-10. [ ] - `p1` - **FROM** not started, open or unavailable **TO** closed **WHEN** destroy runs; the pending announcements are dropped, the channel is closed if one is open, and nothing is posted or applied afterwards - `inst-ch-close`
+1. [x] - `p1` - **FROM** not started **TO** not started **WHEN** the consent gate asks for an announcement before start; a pending announcement of that kind is kept - `inst-ch-pending`
+2. [x] - `p1` - **FROM** not started **TO** open **WHEN** start creates the channel and listens to it, before the consent gate's start pass - `inst-ch-open`
+3. [x] - `p1` - **FROM** not started **TO** unavailable **WHEN** start finds no `BroadcastChannel`, or creating or listening to the channel throws; the pending announcements are dropped and one development notice is shown - `inst-ch-unavailable`
+4. [x] - `p1` - **FROM** open **TO** open **WHEN** the gate asks for an announcement and posted is not set; a pending announcement of that kind is kept - `inst-ch-open-open`
+5. [x] - `p1` - **FROM** open **TO** open **WHEN** the post-pending step runs after a start pass that returned; the pending announcements are posted and posted is set - `inst-ch-post-pending`
+6. [x] - `p1` - **FROM** open **TO** open **WHEN** the post-pending step runs after a start pass that threw; the pending announcements are dropped and posted is set - `inst-ch-drop-pending`
+7. [x] - `p1` - **FROM** open **TO** open **WHEN** the gate asks for an announcement, posted is set and applying is not; the message is posted at once - `inst-ch-announce`
+8. [x] - `p1` - **FROM** open **TO** open **WHEN** the gate asks for an announcement while applying is set; nothing is posted - `inst-ch-applying`
+9. [x] - `p1` - **FROM** open **TO** open **WHEN** a tab message is received; applying is set, the change is handed to the client, and applying is cleared - `inst-ch-receive`
+10. [x] - `p1` - **FROM** not started, open or unavailable **TO** closed **WHEN** destroy runs; the pending announcements are dropped, the channel is closed if one is open, and nothing is posted or applied afterwards - `inst-ch-close`
 
 ## 5. Definitions of Done
 
@@ -419,7 +419,7 @@ Unit tests use two stand-ins from the package's test helpers. The browser-storag
 
 ### Only In A Client With Application Connectors
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-only-with-connectors`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-only-with-connectors`
 
 A client without application connectors **MUST NOT** build tab sync, construct a channel or post anything, and **MUST** behave as shipped. A client with application connectors **MUST NOT** construct a channel or post anything before start.
 
@@ -436,7 +436,7 @@ A client without application connectors **MUST NOT** build tab sync, construct a
 
 ### The Channel Name
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-channel-name`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-channel-name`
 
 Tab sync **MUST** name the channel with the shipped key builder from the scope `tab_sync` and the configured storage prefix. Clients with the same prefix **MUST** hear each other, and clients with different prefixes **MUST NOT**.
 
@@ -450,7 +450,7 @@ Tab sync **MUST** name the channel with the shipped key builder from the scope `
 
 ### The Channel Opens Before The Store Reads
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-open-before-store`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-open-before-store`
 
 Start **MUST** construct the channel and listen to it after dispatch opens and before the consent gate's start pass, so before the identifier store first reads browser storage.
 
@@ -465,7 +465,7 @@ Start **MUST** construct the channel and listen to it after dispatch opens and b
 
 ### A Message Carries Its Kind Only
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-message-shape`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-message-shape`
 
 Every posted message **MUST** be an object with exactly one field, `kind`. It **MUST NOT** carry a consent state, an identity, a pair or an identifier of the message.
 
@@ -479,7 +479,7 @@ Every posted message **MUST** be an object with exactly one field, `kind`. It **
 
 ### Own Consent Calls Are Announced
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-announce-consent`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-announce-consent`
 
 After the pending announcements are posted, every valid `setConsent` call the application makes while tab sync is not applying a received change **MUST** post one consent message, also when it leaves the effective state the same, after the identifier store has acted and before the change reaches a connector. A value that is not a consent state **MUST NOT** be announced. A call after destroy **MUST NOT** be announced.
 
@@ -495,7 +495,7 @@ After the pending announcements are posted, every valid `setConsent` call the ap
 
 ### Own Resets Are Announced
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-announce-reset`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-announce-reset`
 
 After the pending announcements are posted, every `resetIdentity()` call made while tab sync is not applying a received change **MUST** post one reset message after the identifier store has replaced the pair and before a cleared identity change reaches a connector. A call after destroy **MUST NOT** be announced.
 
@@ -511,7 +511,7 @@ After the pending announcements are posted, every `resetIdentity()` call made wh
 
 ### Pending Announcements
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-pending`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-pending`
 
 Announcements asked for before the pending ones are posted, before start or during the consent gate's start pass, **MUST** be posted right after the start pass, one per kind, in the order the first of each kind was asked for, and nothing **MUST** be posted before then. They **MUST** be dropped, and none posted, when the start pass throws, when a connector destroys the client during start, and when the channel cannot be opened.
 
@@ -529,7 +529,7 @@ Announcements asked for before the pending ones are posted, before start or duri
 
 ### A Received Change Is Not Announced Again
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-no-echo`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-no-echo`
 
 A change a client applies because of a message from another tab **MUST NOT** be announced. A call a connector handler makes while that change is applied **MUST** take effect in its own tab and **MUST NOT** be announced. Messages never loop between tabs because of these two rules.
 
@@ -546,7 +546,7 @@ A change a client applies because of a message from another tab **MUST NOT** be 
 
 ### Each Tab Applies A Received Reset Itself
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-received-reset`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-received-reset`
 
 On a reset message, the client **MUST** clear its identity and have the identifier store replace the pair through the consent gate's identity reset, as a call to `resetIdentity()` does, without announcing it. Each tab **MUST** make its own new pair. When the last tab to apply the reset is in browser storage, the stored pair **MUST** be its pair, the other tabs in browser storage **MUST** take up its session on their next session read, and each tab **MUST** keep its own device identifier in memory. A tab in memory that applies the reset **MUST** remove both keys. A throw from the gate while a received reset is applied **MUST** be caught and logged by tab sync.
 
@@ -563,7 +563,7 @@ On a reset message, the client **MUST** clear its identity and have the identifi
 
 ### A Received Consent Message Goes To The Client
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-received-consent`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-received-consent`
 
 On a consent message, tab sync **MUST** tell the client once per message received. A client with no consent source **MUST** change nothing: no connector call, no browser-storage call and no change of its consent state.
 
@@ -578,7 +578,7 @@ On a consent message, tab sync **MUST** tell the client once per message receive
 
 ### Anything Else On The Channel Is Ignored
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-ignores-other`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-ignores-other`
 
 A value that is not a tab message **MUST** be ignored: no hand-off, nothing logged or shown. A tab message with fields besides `kind` **MUST** be applied, and those fields **MUST NOT** be read.
 
@@ -593,7 +593,7 @@ A value that is not a tab message **MUST** be ignored: no hand-off, nothing logg
 
 ### A Forged Message
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-forged`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-forged`
 
 A reset message a script posts **MUST** be applied like one from another tab. A consent message a script posts **MUST** only be handed to the client, and **MUST NOT** change the consent state of a client with no consent source.
 
@@ -608,7 +608,7 @@ A reset message a script posts **MUST** be applied like one from another tab. A 
 
 ### No Channel, Or A Channel That Fails
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-no-channel`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-no-channel`
 
 With no `BroadcastChannel` in the environment, a constructor that throws, or a listener that cannot be attached, the client **MUST** start without an error, **MUST** apply its own changes in its own tab, and **MUST** show one development notice in the development build and none in the production build. When the listener cannot be attached, the created channel **MUST** be closed. A post that throws **MUST** be logged through the shipped logger and **MUST NOT** reach the gate or the application. A close that throws **MUST** be logged, and destroy **MUST** go on.
 
@@ -626,7 +626,7 @@ With no `BroadcastChannel` in the environment, a constructor that throws, or a l
 
 ### Nothing After Destroy
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-destroy`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-destroy`
 
 Destroy **MUST** close the channel after the shipped teardown, including the events manager's teardown and its final send, and before any connector is asked to flush or shut down. Stopping the listener and closing the channel **MUST** each get one try. After destroy begins, nothing **MUST** be announced, and a call of the listener **MUST** do nothing.
 
@@ -642,7 +642,7 @@ Destroy **MUST** close the channel after the shipped teardown, including the eve
 
 ### Every Ordering Across Tabs Keeps The Three Promises
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-ordering`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-ordering`
 
 Tab sync and the tabs' identifier stores **MUST** keep three promises in every ordering of the tabs' events, within the limits of section 1.1 named here: a change in flight, a tab closed or destroyed before a message reaches it, and a reset reaching a tab without a grant.
 - Once a reset message, posted by a tab or forged, has been delivered to a started tab, that tab never again stamps a device identifier that existed when the reset was made, nor a session identifier that existed then and started strictly before the moment the tab applied the reset. A session that started in that same millisecond is taken under the reset rule, as the change-in-flight limit says.
@@ -679,7 +679,7 @@ The test checks the first promise on every record, the second after every event,
 
 ### The Package's Tests And Artifact Checks Pass
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-checks-pass`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-checks-pass`
 
 The package's tests **MUST** keep passing, and `cfs validate` **MUST** report no error.
 
@@ -690,19 +690,19 @@ The package's tests **MUST** keep passing, and `cfs validate` **MUST** report no
 
 ## 6. Acceptance Criteria
 
-- [ ] A client without application connectors has no tab sync and behaves as shipped; a client with them constructs no channel before start.
-- [ ] The channel's name comes from the shipped key builder with the scope `tab_sync` and the storage prefix, and clients with different prefixes do not hear each other.
-- [ ] The channel opens at start after dispatch opens and before the consent gate's start pass.
-- [ ] A posted message carries its kind and nothing else.
-- [ ] Every valid own `setConsent` call and every own `resetIdentity()` made while no received change is being applied is announced after the identifier store has acted and before the change reaches a connector; nothing is announced after destroy.
-- [ ] Announcements asked for before start or during the start pass are posted once per kind right after the start pass, and dropped when the consent source read or the start pass throws, with the same error reaching the caller, the client is destroyed during start or the channel cannot be opened.
-- [ ] A received change is never announced again, and a call a connector handler makes while it is applied takes effect in its own tab and is not announced.
-- [ ] A reset message makes the receiving tab clear its identity and make its own new pair through the consent gate's identity reset. When the last tab to apply it is in browser storage, the other tabs in browser storage end on its stored session; a tab in memory removes both keys.
-- [ ] A throw from the gate while a received reset is applied is caught and logged by tab sync and does not reach the channel.
-- [ ] A consent message is handed to the client; a client with no consent source changes nothing.
-- [ ] Anything on the channel that is not a tab message is ignored, and fields besides `kind` are never read.
-- [ ] A forged reset message is applied like a real one, and a forged consent message changes no consent state in a client without a consent source.
-- [ ] When the channel cannot be opened, the client starts, its own changes act in its own tab, and the development build shows one notice; failed posts and closes are logged.
-- [ ] Destroy closes the channel first among the steps it adds, and nothing is applied afterwards.
-- [ ] The ordering test finds no ordering that breaks the three promises.
-- [ ] The package's tests pass and `cfs validate` reports no error.
+- [x] A client without application connectors has no tab sync and behaves as shipped; a client with them constructs no channel before start.
+- [x] The channel's name comes from the shipped key builder with the scope `tab_sync` and the storage prefix, and clients with different prefixes do not hear each other.
+- [x] The channel opens at start after dispatch opens and before the consent gate's start pass.
+- [x] A posted message carries its kind and nothing else.
+- [x] Every valid own `setConsent` call and every own `resetIdentity()` made while no received change is being applied is announced after the identifier store has acted and before the change reaches a connector; nothing is announced after destroy.
+- [x] Announcements asked for before start or during the start pass are posted once per kind right after the start pass, and dropped when the consent source read or the start pass throws, with the same error reaching the caller, the client is destroyed during start or the channel cannot be opened.
+- [x] A received change is never announced again, and a call a connector handler makes while it is applied takes effect in its own tab and is not announced.
+- [x] A reset message makes the receiving tab clear its identity and make its own new pair through the consent gate's identity reset. When the last tab to apply it is in browser storage, the other tabs in browser storage end on its stored session; a tab in memory removes both keys.
+- [x] A throw from the gate while a received reset is applied is caught and logged by tab sync and does not reach the channel.
+- [x] A consent message is handed to the client; a client with no consent source changes nothing.
+- [x] Anything on the channel that is not a tab message is ignored, and fields besides `kind` are never read.
+- [x] A forged reset message is applied like a real one, and a forged consent message changes no consent state in a client without a consent source.
+- [x] When the channel cannot be opened, the client starts, its own changes act in its own tab, and the development build shows one notice; failed posts and closes are logged.
+- [x] Destroy closes the channel first among the steps it adds, and nothing is applied afterwards.
+- [x] The ordering test finds no ordering that breaks the three promises.
+- [x] The package's tests pass and `cfs validate` reports no error.

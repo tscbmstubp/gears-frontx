@@ -188,6 +188,30 @@ share neither with the previous user's.
 A call to `setConsent`, `identify` or `resetIdentity` made from a connector handler waits until the
 current gate step finishes, then runs in order. After `destroy()` nothing reaches connectors.
 
+#### Other tabs
+
+A client with connectors tells the application's other open tabs about `resetIdentity()` and
+`setConsent`, over a `BroadcastChannel` named `telemetry_tab_sync` (`telemetry_<storagePrefix>_tab_sync`
+with a prefix). The message says only which of the two happened. It carries no consent state, no
+user id, no device id and no session.
+
+- **`resetIdentity()` reaches every open tab.** Each tab that gets the message clears its user id,
+  replaces its own session and device id, and passes the cleared identity to its connectors as its
+  own consent state allows. Tabs under a grant end on one stored session; each keeps its own device
+  id until its next page load. The other tabs stay anonymous until their own code calls `identify`.
+- **`setConsent` does not change another tab's state yet.** The message tells the other tabs that
+  consent changed, but a tab cannot read your stored answer, so it changes nothing. Until that is
+  possible, call `setConsent` in every tab yourself. While tabs disagree, a tab without a grant
+  removes the stored identifiers of a tab that has one.
+- A change made in a connector handler while a change from another tab is being applied takes
+  effect in that tab only.
+- A message takes a moment to arrive, and a tab that is closed, frozen or in the back/forward cache
+  gets none. A record made in that gap carries the tab's earlier identity and identifiers.
+- Any script on the origin can post on the channel. It cannot change consent that way, but it can
+  make every tab reset its identity.
+- Without `BroadcastChannel` nothing crosses between tabs; a development build says so in the
+  console. A client without connectors opens no channel.
+
 The shipped collector does not read the consent state, so an application that uses only the
 collector delivers as before. Gate it yourself by calling `start()` only once the user has agreed.
 A collector switched on beside connectors also sends whatever the consent state is. Its records
@@ -276,6 +300,9 @@ connectors received. In production `getRecords()` returns `[]`.
 - Identifier storage: a client with connectors keeps the device id and the session in
   `localStorage` only while consent is granted, and in memory otherwise. `resetIdentity()` replaces
   both in such a client. A client without connectors stores them as before.
+- Tab sync: a client with connectors tells the application's other open tabs about
+  `resetIdentity()` and `setConsent` over a `BroadcastChannel`. Each tab a reset reaches clears its
+  user id and replaces its own session and device id. See *Other tabs*.
 
 - `destroy()`: when no teardown hook threw, an error from the final send is thrown after the
   connectors are flushed and shut down, not at once.
