@@ -15,6 +15,7 @@ export default defineConfig({
     include: ['src/__tests__/**/*.test.ts', 'src/**/__tests__/**/*.test.ts', 'scripts/**/*.test.mjs'],
     exclude: ['**/node_modules/**', '**/dist/**'],
     globalSetup: './vitest.global-setup.ts',
+    setupFiles: ['./src/__tests__/helpers/setup.ts'],
     passWithNoTests: false,
     restoreMocks: true,
   },
