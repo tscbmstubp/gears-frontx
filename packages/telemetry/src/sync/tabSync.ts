@@ -9,6 +9,7 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-tab-sync-ordering:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-tab-sync-checks-pass:p1
 // @cpt-flow:cpt-frontx-telemetry-flow-tab-sync-forged-message:p2
+// @cpt-flow:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1
 
 // Tab sync: one broadcast channel per client with application connectors. It posts a message
 // that says only which kind of change the application made in this tab, and hands each message
@@ -48,7 +49,7 @@ export type TabSync = {
 };
 
 const UNAVAILABLE_NOTICE =
-  'BroadcastChannel is not available: consent changes and identity resets made in this tab do not reach the application\'s other tabs, and theirs do not reach this one; pass both to each tab yourself';
+  'The tab sync channel cannot be opened: consent changes and identity resets made in this tab do not reach the application\'s other tabs, and theirs do not reach this one; pass both to each tab yourself';
 
 // @cpt-algo:cpt-frontx-telemetry-algo-tab-sync-check-message:p1
 export function tabMessageKind(value: unknown): TabMessageKind | undefined {
@@ -125,8 +126,9 @@ export function createTabSync(params: {
     }
     // @cpt-end:cpt-frontx-telemetry-algo-tab-sync-open:p1:inst-op-create-failed
     // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-open:p1:inst-op-listen
+    // The script's post itself is no code of this package. This listener is where it arrives: it
+    // hears anything a script on the origin posts on a channel of this name.
     // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-forged-message:p2:inst-fg-post
-    // Anything a script on the origin posts on a channel of this name arrives here too.
     try {
       created.addEventListener('message', receive);
       // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-forged-message:p2:inst-fg-post
@@ -185,12 +187,14 @@ export function createTabSync(params: {
     // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-announce:p1:inst-an-pending
     // @cpt-begin:cpt-frontx-telemetry-state-tab-sync-channel:p1:inst-ch-pending
     // @cpt-begin:cpt-frontx-telemetry-state-tab-sync-channel:p1:inst-ch-open-open
+    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-before-start
     if (!posted) {
       if (!pending.includes(kind)) {
         pending.push(kind);
       }
       return;
     }
+    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-before-start
     // @cpt-end:cpt-frontx-telemetry-state-tab-sync-channel:p1:inst-ch-open-open
     // @cpt-end:cpt-frontx-telemetry-state-tab-sync-channel:p1:inst-ch-pending
     // @cpt-end:cpt-frontx-telemetry-algo-tab-sync-announce:p1:inst-an-pending

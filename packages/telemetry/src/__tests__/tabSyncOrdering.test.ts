@@ -55,7 +55,9 @@ type Tab = {
   pendingReset: Snapshot | undefined;
   /** The channel instance this tab's client opened at start. */
   instance: StandInInstance | undefined;
-  /** Identifiers this tab may not stamp again: filled on each delivered reset. */
+  /** Every identifier of a delivered reset's snapshot: none may be stamped as the device again. */
+  existed: Set<string>;
+  /** The sessions among them that started before the tab applied the reset. */
   forbidden: Set<string>;
   record: () => { session?: string; device?: string } | undefined;
   spies: ReturnType<typeof vi.fn>[];
@@ -140,6 +142,7 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
       consent: 'unknown',
       pendingReset: undefined,
       instance: undefined,
+      existed: new Set(),
       forbidden: new Set(),
       record: () => {
         const record = logEvent?.('probe');
@@ -160,10 +163,11 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
     if (!record.device || !record.session) {
       throw new BrokenPromise('a record lacks a session or a device identifier');
     }
-    for (const id of [record.device, record.session]) {
-      if (tab.forbidden.has(id)) {
-        throw new BrokenPromise(`after a delivered reset a record carries ${id}, which existed when the reset was made`);
-      }
+    if (tab.existed.has(record.device)) {
+      throw new BrokenPromise(`after a delivered reset a record carries the device ${record.device}, which existed when the reset was made`);
+    }
+    if (tab.forbidden.has(record.session)) {
+      throw new BrokenPromise(`after a delivered reset a record carries the session ${record.session}, which started before it`);
     }
   };
 
@@ -227,8 +231,10 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
     channel.deliverNext(instance);
     if (kind === 'reset') {
       // The tab applied the reset now. A session of the snapshot that started in this very
-      // millisecond is not from before the reset under the reset rule, so it is let through.
+      // millisecond is not from before the reset under the reset rule, so it is let through as a
+      // session. No identifier of the snapshot may come back as the device.
       for (const [id, madeAt] of snapshots.get(value) ?? []) {
+        tab.existed.add(id);
         if (madeAt === undefined || madeAt < now) {
           tab.forbidden.add(id);
         }

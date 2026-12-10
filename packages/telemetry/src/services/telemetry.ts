@@ -108,7 +108,6 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
   // Tab sync exists only in a client with application connectors. It opens no channel and posts
   // nothing until start; the gate gets its announce at construction.
   // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-create
-  // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-before-start
   const tabSync =
     config.connectors.length > 0
       ? createTabSync({
@@ -120,7 +119,6 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
           consentChangedElsewhere,
         })
       : undefined;
-  // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-before-start
   // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-create
   const gate = createConsentGate({
     consent: configRaw.consent,
@@ -465,13 +463,13 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     dispatch.open();
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-start:p1:inst-open-dispatch
 
-    // The consent start pass: every connector learns the effective state once, then any identity
-    // kept before start is handled by it. A connector may destroy the client during the pass.
     // The channel is open before the start pass, in which the identifier store first reads
     // browser storage: a change another tab makes from here on arrives as a message.
     // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-open
     tabSync?.open();
     // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-open
+    // The consent start pass: every connector learns the effective state once, then any identity
+    // kept before start is handled by it. A connector may destroy the client during the pass.
     // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-start-pass
     try {
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-start-client

@@ -11,7 +11,7 @@ import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryUserId } from '../utils/eventTypes';
 import type { LogEvent, TelemetryConfig, TelemetryPlugin } from '../utils/types';
 import { channelStandIn } from './helpers/channelStandIn';
-import { DEVICE_KEY, SESSION_KEY, storageStandIn } from './helpers/storageStandIn';
+import { DEVICE_KEY, SESSION_KEY, storageStandIn, storedSession } from './helpers/storageStandIn';
 
 // One event log shared by the stand-ins, the connectors and two spied internals.
 const shared = vi.hoisted(() => ({ log: [] as string[] }));
@@ -205,7 +205,7 @@ describe('only a client with application connectors has tab sync', () => {
       second: r.second && { ...r.second, session: r.second.session?.slice(0, 8), device: r.second.device?.slice(0, 8) },
     });
     expect(shape(withChannel)).toEqual(shape(without));
-    expect(infos.mock.calls.flat().join(' ')).not.toContain('BroadcastChannel');
+    expect(infos.mock.calls.flat().join(' ')).not.toContain('tab sync channel');
   });
 
   it('a client with a connector constructs no channel and posts nothing before start', () => {
@@ -255,11 +255,12 @@ describe('the channel name', () => {
 
 describe('the channel opens before the store reads', () => {
   it('opens after dispatch and before the first storage call', () => {
-    const p = page({ [DEVICE_KEY]: 'stored-device' });
+    const p = page({ [DEVICE_KEY]: 'stored-device', [SESSION_KEY]: storedSession('stored-session', T0 - SECOND) });
     const c = p.client('a');
     c.telemetry.setConsent('granted');
     shared.log.length = 0;
     c.telemetry.start();
+    expect(c.record()).toMatchObject({ device: 'stored-device', session: 'stored-session' });
     const firstStorage = shared.log.findIndex((entry) => entry.startsWith('storage:'));
     expect(shared.log.slice(0, firstStorage)).toEqual(['dispatch:open', 'channel:construct', 'channel:listen']);
     expect(firstStorage).toBeGreaterThan(0);
@@ -329,6 +330,7 @@ describe('own consent calls', () => {
       name: 'late',
       setup: (context) => {
         context.addHook('destroy', () => {
+          shared.log.push('hook:destroy');
           c.telemetry.setConsent('granted');
           c.telemetry.resetIdentity();
         });
@@ -336,6 +338,7 @@ describe('own consent calls', () => {
     });
     c.telemetry.start();
     c.telemetry.destroy();
+    expect(shared.log).toContain('hook:destroy');
     c.telemetry.setConsent('denied');
     c.telemetry.resetIdentity();
     expect(p.posted()).toEqual([]);
@@ -397,16 +400,20 @@ describe('pending announcements', () => {
       connector: {
         onConsentChange: (state) => {
           shared.log.push(`a:consent:${state}`);
-          if (state === 'unknown') {
+          if (state === 'denied') {
             c.telemetry.setConsent('granted');
           }
         },
       },
     });
     c.telemetry.resetIdentity();
+    c.telemetry.setConsent('denied');
     c.telemetry.start();
+    // The handler's call joins the consent announcement kept before start: one message, not two.
     expect(p.posted()).toEqual([{ kind: 'reset' }, { kind: 'consent' }]);
+    // Nothing is posted until the pass has ended, which is after the queued call has run.
     expect(shared.log.indexOf('channel:post')).toBeGreaterThan(shared.log.indexOf('a:consent:granted'));
+    expect(shared.log.filter((entry) => entry === 'channel:post')).toHaveLength(2);
   });
 
   it('are dropped when the start pass throws, and start throws that error', () => {
@@ -424,8 +431,18 @@ describe('pending announcements', () => {
     });
     c.telemetry.setConsent('granted');
     c.telemetry.resetIdentity();
-    expect(() => c.telemetry.start()).toThrow(failure);
+    let thrown: unknown;
+    try {
+      c.telemetry.start();
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBe(failure);
     expect(p.posted()).toEqual([]);
+    // The pending ones are gone and later calls are posted at once, not kept pending for ever.
+    vi.mocked(crypto.randomUUID).mockRestore();
+    c.telemetry.setConsent('denied');
+    expect(p.posted()).toEqual([{ kind: 'consent' }]);
   });
 
   it('are dropped when a connector destroys the client during the start pass', () => {
@@ -664,7 +681,7 @@ describe('no channel, or a channel that fails', () => {
       infos.mockClear();
       const c = p.client('a', { build });
       expect(() => c.telemetry.start()).not.toThrow();
-      const notices = infos.mock.calls.filter((call: unknown[]) => String(call[0]).includes('BroadcastChannel'));
+      const notices = infos.mock.calls.filter((call: unknown[]) => String(call[0]).includes('tab sync channel'));
       expect(notices).toHaveLength(build === 'development' ? 1 : 0);
       c.telemetry.identify('u');
       c.telemetry.setConsent('granted');
