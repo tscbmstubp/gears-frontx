@@ -2,6 +2,7 @@
 // of cpt-frontx-telemetry-dod-microfrontend-reporting-mfe-limit.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TelemetryConnector } from '../connectors/types';
+import { nothingStored } from './helpers/consentSource';
 import { telemetryElementHookKey } from '../plugins/autocapture/elementHook';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryApiPayload, TelemetryRecord } from '../utils/eventTypes';
@@ -35,6 +36,7 @@ function setup(extra: Record<string, unknown> = {}) {
       namespace: 'shell',
       connectors: [connector],
       ...extra,
+      consent: { source: nothingStored, ...(extra.consent as object | undefined) },
     } as never,
     'production',
   );

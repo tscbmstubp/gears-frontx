@@ -20,6 +20,9 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-limit-notice:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-tab-sync-announce-consent:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-tab-sync-announce-reset:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-consent-source-missing:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-consent-source-other-tab:p1
+// @cpt-state:cpt-frontx-telemetry-state-consent-source-use:p1
 
 // Consent gate. The pass-through stage hands each record to the consent rules, which drop,
 // hold or pass one frozen copy according to the effective consent state.
@@ -39,7 +42,7 @@ type HeldItem = { copy: Readonly<TelemetryRecord>; marked: boolean };
 // Internal: one gate's state, created per client. Not exported from src/index.ts.
 export type ConsentGateState = {
   consent: TelemetryConsentState;
-  options: Required<TelemetryConsentOptions>;
+  options: Required<Pick<TelemetryConsentOptions, 'unsetCountsAsGranted' | 'holdWhileUnknown'>>;
   /** The one FIFO store of records waiting for an answer. */
   hold: HeldItem[];
   /** The identity supplied while consent was unknown, or a cleared identity a reset left there. */
@@ -50,6 +53,8 @@ export type ConsentGateState = {
   regrantMarker: boolean;
   /** The destroy second guard. */
   closed: boolean;
+  /** Raised by a valid setConsent call made before start; start then does not read the consent source. */
+  setBeforeStart: boolean;
   /** One operation at a time. */
   busy: boolean;
   /** Operations that arrived while one was running. */
@@ -65,6 +70,8 @@ export type ConsentGateAccessor = {
   marker: () => boolean;
   queueSize: () => number;
   closed: () => boolean;
+  /** Whether a valid setConsent call was made before start. */
+  setBeforeStart: () => boolean;
 };
 
 const HOLD_LIMIT = 1000;
@@ -75,6 +82,11 @@ const QUEUE_DRAIN_LIMIT = 100;
 // A setConsent, identify or resetIdentity call waiting for the running gate operation to end.
 // `consent` is the state a queued setConsent asks for; identify and resetIdentity carry none.
 type QueuedCall = { run: () => void; consent?: TelemetryConsentState };
+
+// Where a consent state comes from: the application's own `setConsent` call in this tab, or the
+// consent source, which the client reads on a consent message from another tab. A state from the
+// source is not announced. A queued call carries its origin.
+export type ConsentOrigin = 'own' | 'source';
 const USER_FIELDS = [
   'context_user_id',
   'context_user_distinct_id',
@@ -109,8 +121,13 @@ export type ConsentGate = {
   applyRules: (record: TelemetryRecord, deps: ConsentRulesDeps, marked?: boolean) => void;
   /** Marks the gate busy for a never-queued operation (record rules, start pass, destroy drop). */
   runBusy: (operation: () => void) => void;
-  /** The consent change, run through the queue. */
-  setConsent: (state: TelemetryConsentState, deps: ConsentChangeDeps) => void;
+  /** The consent change, run through the queue. A state read from the consent source comes in as `source`. */
+  setConsent: (state: TelemetryConsentState, deps: ConsentChangeDeps, origin?: ConsentOrigin) => void;
+  /**
+   * Takes the consent source's answer at start as the set state. Nothing reaches a connector, the
+   * identifier store or tab sync; the start pass that follows tells them the effective state.
+   */
+  takeSourceState: (state: TelemetryConsentState) => void;
   /** Stamps the identifier at once, then runs identity through the gate through the queue. */
   identify: (id: TelemetryUserId, deps: IdentityDeps) => void;
   /**
@@ -170,6 +187,8 @@ export function createConsentGate(params: {
   identifierStore?: Pick<IdentifierStore, 'start' | 'consentState' | 'resetIdentity' | 'destroy'>;
   /** Tab sync's announce, in a client with application connectors; absent otherwise. */
   announce?: (kind: TabMessageKind) => void;
+  /** A client with application connectors and no consent source: the effective state is denied for life. */
+  locked?: boolean;
 }): ConsentGate {
   const state: ConsentGateState = {
     consent: 'unknown',
@@ -183,9 +202,11 @@ export function createConsentGate(params: {
     keptIdentity: undefined,
     regrantMarker: false,
     closed: false,
+    setBeforeStart: false,
     busy: false,
     queue: [],
   };
+  const locked = params.locked === true;
   let noticeShown = false;
   let drainNoticeShown = false;
   // @cpt-state:cpt-frontx-telemetry-state-microfrontend-reporting-limit-notice:p1
@@ -194,6 +215,12 @@ export function createConsentGate(params: {
 
   // @cpt-algo:cpt-frontx-telemetry-algo-consent-gate-effective-state:p1
   const effectiveState = (): TelemetryConsentState => {
+    // A locked gate is denied whatever is set and whatever `unsetCountsAsGranted` says.
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-lock
+    if (locked) {
+      return 'denied';
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-lock
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-effective-state:p1:inst-eff-return-set
     if (state.consent === 'granted' || state.consent === 'denied') {
       return state.consent;
@@ -482,7 +509,7 @@ export function createConsentGate(params: {
   // @cpt-algo:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1
   // @cpt-flow:cpt-frontx-telemetry-flow-consent-gate-connector-reads:p1
   // @cpt-state:cpt-frontx-telemetry-state-consent-gate-consent-state:p1
-  const consentChange = (next: TelemetryConsentState, deps: ConsentChangeDeps): void => {
+  const consentChange = (next: TelemetryConsentState, deps: ConsentChangeDeps, origin: ConsentOrigin): void => {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-check-destroyed
     if (deps.isDestroyed() || state.closed) {
       return;
@@ -494,6 +521,15 @@ export function createConsentGate(params: {
       return;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-check-valid
+    // A valid call before start means start does not read the consent source. Dispatch opens at
+    // start, so a call the source itself makes while start reads it does not count.
+    // @cpt-begin:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-set
+    // @cpt-begin:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-set-again
+    if (!deps.isDispatchOpen()) {
+      state.setBeforeStart = true;
+    }
+    // @cpt-end:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-set-again
+    // @cpt-end:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-set
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-update
     const before = effectiveState();
     setState(next);
@@ -501,17 +537,26 @@ export function createConsentGate(params: {
     // Told on every valid call, also when the effective state stays the same, and before any
     // connector hears of a change: a state that is not granted, set again, removes both keys again.
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-tell-store
+    // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-store-follows
     params.identifierStore?.consentState(effectiveState());
+    // @cpt-end:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-store-follows
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-tell-store
-    // Every valid call is announced, after the store has acted and before the comparison, so a
-    // call that leaves the effective state the same is announced too. Each call that reaches this
-    // point is the application's own: the client applies no consent state from anywhere else.
+    // Every valid call of the application's own is announced, after the store has acted and before
+    // the comparison, so a call that leaves the effective state the same is announced too. A state
+    // read from the consent source is not announced: another tab reported that change.
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-announce
     // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-announce
-    params.announce?.('consent');
+    // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-announce
+    if (origin === 'own') {
+      params.announce?.('consent');
+    }
+    // @cpt-end:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-announce
     // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-announce
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-announce
+    // A locked gate stays denied, so a call there passes nothing to connectors.
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-check-same
+    // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-missing:p1:inst-ms-set-consent
+    // @cpt-begin:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-locked
     const after = effectiveState();
     // @cpt-begin:cpt-frontx-telemetry-state-consent-gate-consent-state:p1:inst-cs-same-state
     // @cpt-begin:cpt-frontx-telemetry-state-consent-gate-consent-state:p1:inst-cs-granted-unknown
@@ -520,6 +565,8 @@ export function createConsentGate(params: {
     }
     // @cpt-end:cpt-frontx-telemetry-state-consent-gate-consent-state:p1:inst-cs-granted-unknown
     // @cpt-end:cpt-frontx-telemetry-state-consent-gate-consent-state:p1:inst-cs-same-state
+    // @cpt-end:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-locked
+    // @cpt-end:cpt-frontx-telemetry-flow-consent-source-missing:p1:inst-ms-set-consent
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-check-same
     // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-limit-notice:p1:inst-ln-rearm
     if (before === 'unknown') {
@@ -604,8 +651,17 @@ export function createConsentGate(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-return
   };
 
-  const setConsent = (next: TelemetryConsentState, deps: ConsentChangeDeps): void =>
-    runQueued(() => consentChange(next, deps), next);
+  const setConsent = (next: TelemetryConsentState, deps: ConsentChangeDeps, origin: ConsentOrigin = 'own'): void =>
+    runQueued(() => consentChange(next, deps, origin), next);
+
+  // The consent source's answer at start becomes the set state and nothing else happens here: the
+  // start pass that follows tells the store and every connector the effective state once.
+  const takeSourceState = (next: TelemetryConsentState): void => {
+    if (state.closed) {
+      return;
+    }
+    setState(next);
+  };
 
   // The one place an identity change is passed: a set identity lowers the re-grant marker,
   // a cleared one never does.
@@ -744,14 +800,19 @@ export function createConsentGate(params: {
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-tell-store
       params.identifierStore?.start(effective);
       // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-tell-store
+      // A locked gate shows no hint: the client's lock notice is its only notice about consent.
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-check-hint
-      if (params.hasRecordHandler && effective !== 'granted') {
+      // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-no-hint
+      // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-missing:p1:inst-ms-start-pass
+      if (params.hasRecordHandler && effective !== 'granted' && !locked) {
         // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-start-notice
         // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-hint-notice
         params.inspector.notice(startHint(effective, state.options.holdWhileUnknown));
         // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-hint-notice
         // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-start-notice
       }
+      // @cpt-end:cpt-frontx-telemetry-flow-consent-source-missing:p1:inst-ms-start-pass
+      // @cpt-end:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-no-hint
       // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-check-hint
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-pass
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-connector-reads:p1:inst-cr-start-call
@@ -821,6 +882,7 @@ export function createConsentGate(params: {
     applyRules,
     runBusy,
     setConsent,
+    takeSourceState,
     identify,
     resetIdentity,
     accessor: {
@@ -831,6 +893,7 @@ export function createConsentGate(params: {
       marker: () => state.regrantMarker,
       queueSize: () => state.queue.length,
       closed: () => state.closed,
+      setBeforeStart: () => state.setBeforeStart,
     },
     testHooks: {
       setState,

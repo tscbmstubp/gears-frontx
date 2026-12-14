@@ -12,6 +12,7 @@ import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import type { LogEvent, TelemetryConfig, TelemetryPlugin } from '../utils/types';
 import { DEVICE_KEY, SESSION_KEY, storageStandIn, storedSession } from './helpers/storageStandIn';
+import { nothingStored } from './helpers/consentSource';
 
 const T0 = new Date('2030-01-01T00:00:00Z').getTime();
 const MINUTE = 60_000;
@@ -80,7 +81,12 @@ function harness(
     },
   };
   const telemetry = createTelemetryWithBuildKind(
-    { ...baseConfig, connectors: options.connectors ?? [connector], ...options.config },
+    {
+      ...baseConfig,
+      connectors: options.connectors ?? [connector],
+      ...options.config,
+      consent: { source: nothingStored, ...options.config?.consent },
+    },
     'development',
   ).plugin(probe);
   built.push(telemetry);

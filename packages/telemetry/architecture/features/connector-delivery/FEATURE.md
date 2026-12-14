@@ -204,7 +204,7 @@ The shell then sets, from that value, the accepts-reports signal that microfront
 
 **Consent attach point**: the consent feature makes its start-time pass of the effective consent state between `inst-open-dispatch` and `inst-install-page-listeners`.
 
-**Tab sync attach point**: in a client with application connectors, the tab-sync feature opens its channel after `inst-open-dispatch` and before the consent start pass, and posts its pending announcements right after the consent start pass, before `inst-install-page-listeners`. When the consent source read or the start pass throws, the client has tab sync drop the pending announcements and then rethrows the same error. This feature adds nothing at either attach point.
+**Tab sync attach point**: in a client with application connectors and a consent source, the tab-sync feature opens its channel after `inst-open-dispatch` and before the consent start pass, and posts its pending announcements right after the consent start pass, before `inst-install-page-listeners`. When the consent gate throws while it takes the result of the consent source read at start, or the start pass throws, the client has tab sync drop the pending announcements and then rethrows the same error. This feature adds nothing at either attach point.
 
 **Steps**:
 1. [x] - `p1` - Run the shipped start guards and mark the client STARTED, as in steps `inst-guard-window` to `inst-set-started` of `cpt-frontx-telemetry-algo-event-collection-start`; a missing `window`, a second start and a start after destroy are refused there, as shipped - `inst-shipped-start-guards`

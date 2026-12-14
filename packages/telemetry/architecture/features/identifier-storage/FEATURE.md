@@ -160,7 +160,7 @@ The consent gate calls the store from four of the consent-gate feature's algorit
 
 **Error Scenarios**:
 - The application calls `resetIdentity()` before start: the client does not take over the stored device identifier and writes a new one, and treats the stored session as absent.
-- The application does not set the grant before start: the client starts in memory and removes both keys, so the stored device identifier is lost for the next page load.
+- The application does not set the grant before start and its consent source does not return granted: the client starts in memory and removes both keys, so the stored device identifier is lost for the next page load.
 - Reading browser storage throws at start: the client makes its own identifiers and tries to write them.
 
 **Steps**:

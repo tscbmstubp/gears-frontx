@@ -79,6 +79,8 @@ export function createTabSync(params: {
   applyReceivedReset: () => void;
   /** The client's entry for the hand-off of a consent change another tab reports. */
   consentChangedElsewhere: () => void;
+  /** The client's gate is locked: every announcement is dropped, and the client never opens tab sync. */
+  locked?: boolean;
 }): TabSync {
   const { logger, inspector } = params;
   // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-open:p1:inst-op-name
@@ -172,6 +174,11 @@ export function createTabSync(params: {
 
   // @cpt-algo:cpt-frontx-telemetry-algo-tab-sync-announce:p1
   const announce = (kind: TabMessageKind): void => {
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-drop-announcements
+    if (params.locked) {
+      return;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-drop-announcements
     // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-announce:p1:inst-an-check-closed
     if (state === 'closed' || state === 'unavailable') {
       return;
@@ -262,7 +269,9 @@ export function createTabSync(params: {
       else {
         // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-apply:p1:inst-ap-consent
         // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-hand-off
+        // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-hand-off
         params.consentChangedElsewhere();
+        // @cpt-end:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-hand-off
         // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-hand-off
         // @cpt-end:cpt-frontx-telemetry-algo-tab-sync-apply:p1:inst-ap-consent
       }

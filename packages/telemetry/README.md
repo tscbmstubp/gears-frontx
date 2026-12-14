@@ -86,7 +86,7 @@ it cannot be started again.
 | `sessionDuration`   | `number`  | `1800000`  | Inactivity window in milliseconds before a new session id is minted. 30 minutes.                                                                                  |
 | `connectors`        | `TelemetryConnector[]` | `[]` | Application connectors that receive every record. See *Connectors*. |
 | `collector`         | `boolean` | `true` without connectors | Switches the shipped collector (queue and POST) on or off in a client without connectors. Ignored with connectors, where the collector is always off. |
-| `consent`           | `{ unsetCountsAsGranted?: boolean; holdWhileUnknown?: boolean }` | `{ unsetCountsAsGranted: false, holdWhileUnknown: true }` | How the consent gate treats connectors while the application has not set consent. See *Consent*. |
+| `consent`           | `{ source?: () => TelemetryConsentState; unsetCountsAsGranted?: boolean; holdWhileUnknown?: boolean }` | `{ unsetCountsAsGranted: false, holdWhileUnknown: true }` | `source` returns the consent answer the application stored; required with connectors, and without it a client with connectors is locked to denied. The two flags set how the consent gate treats connectors while consent is unknown. See *Consent*. |
 | `namespace`         | `string`  | none       | Required when a catalog is given; must equal the catalog's first name segment. See *Declared events*. |
 | `apiVersion`        | `number`  | `1`        | Event envelope version. `2` hoists fields shared by every record in a multi-record batch into `meta`, and drops `context_user_id` and `context_tenant_id`.         |
 
@@ -168,6 +168,43 @@ off only when it is exactly `false`. With
 `unsetCountsAsGranted` on, an unknown state, never set or set to `'unknown'`, counts as granted,
 so nothing is held.
 
+#### The consent source
+
+A client with connectors needs `consent.source`: a synchronous function that returns the answer the
+application stored, `'unknown'`, `'granted'` or `'denied'`. Store the answer where every tab of the
+application reads it, such as `localStorage`, and store it before you call `setConsent`.
+
+```ts
+const telemetry = createTelemetry({
+  appName: 'shell',
+  appVersion: '1.0.0',
+  connectors: [backendConnector],
+  consent: { source: () => readStoredConsent() ?? 'unknown' },
+});
+
+function onConsentAnswer(answer: 'granted' | 'denied') {
+  storeConsent(answer);
+  telemetry.setConsent(answer);
+}
+```
+
+- **At `start()`** the client reads the source once, after it opened its tab channel and before the
+  connectors learn the state, unless `setConsent` was called before `start()`. A returning user
+  whose stored answer is `'granted'` starts granted and keeps the stored device id and session.
+- **When another tab calls `setConsent`** the client reads the source again and applies the
+  answer, without telling the other tabs again. See *Other tabs*.
+- **A failing source counts as denied.** A source that throws, or returns anything else, a promise
+  included, counts as denied, also with `unsetCountsAsGranted` on; the client logs it and never
+  throws. An async function is therefore always denied.
+- A `setConsent` call the source makes while it runs takes effect first, and the source's answer
+  after it. A `destroy()` it makes leaves the answer unapplied.
+- **Without a source** a client with connectors is locked: its effective consent state is denied
+  whatever `setConsent` sets, so connectors get `onConsentChange('denied')` once at start and after
+  that no record, no identity change and no consent change. It opens no tab channel, and a
+  development build says so once at start. The configuration type requires the source with
+  connectors, so this happens only when the type is bypassed.
+- A client without connectors never reads a source and needs none.
+
 Whether records made before an answer may be kept and passed on after a grant is the application's
 decision under its own privacy rules. Set `consent.holdWhileUnknown: false` to keep nothing from
 before the answer.
@@ -191,8 +228,8 @@ current gate step finishes, then runs in order. After `destroy()` nothing reache
 
 #### Other tabs
 
-A client with connectors tells the application's other open tabs about `resetIdentity()` and
-`setConsent`, over a `BroadcastChannel` named `telemetry_tab_sync` (`telemetry_<storagePrefix>_tab_sync`
+A client with connectors and a consent source tells the application's other open tabs about
+`resetIdentity()` and `setConsent`, over a `BroadcastChannel` named `telemetry_tab_sync` (`telemetry_<storagePrefix>_tab_sync`
 with a prefix). The message says only which of the two happened. It carries no consent state, no
 user id, no device id and no session.
 
@@ -200,10 +237,10 @@ user id, no device id and no session.
   replaces its own session and device id, and passes the cleared identity to its connectors as its
   own consent state allows. Tabs under a grant end on one stored session; each keeps its own device
   id until its next page load. The other tabs stay anonymous until their own code calls `identify`.
-- **`setConsent` does not change another tab's state.** The message tells the other tabs that
-  consent changed, but a tab has no way to read your stored answer, so it changes nothing. Call
-  `setConsent` in every tab yourself. While tabs disagree, a tab without a grant removes the
-  stored identifiers of a tab that has one.
+- **`setConsent` reaches every open tab through the consent source.** The message tells the other
+  tabs that consent changed; each reads its consent source once and applies the answer it returns,
+  so store the answer before you call `setConsent`. A tab reads the answer as it is when the message
+  arrives, so a denial followed at once by a grant can reach it as the grant alone.
 - A change made in a connector handler while a change from another tab is being applied takes
   effect in that tab only.
 - A message takes a moment to arrive, and a tab that is closed, frozen or in the back/forward cache
@@ -211,7 +248,8 @@ user id, no device id and no session.
 - Any script on the origin can post on the channel. It cannot change consent that way, but it can
   make every tab reset its identity.
 - Without `BroadcastChannel`, or when the channel cannot be opened, nothing crosses between tabs;
-  a development build says so in the console. A client without connectors opens no channel.
+  a development build says so in the console; the source is still read at start. A client without
+  connectors, or with connectors and no consent source, opens no channel.
 
 The shipped collector does not read the consent state, so an application that uses only the
 collector delivers as before. Gate it yourself by calling `start()` only once the user has agreed.
@@ -298,6 +336,9 @@ connectors received. In production `getRecords()` returns `[]`.
 - Identifier storage: a client with connectors keeps the device id and the session in
   `localStorage` only while consent is granted, and in memory otherwise. `resetIdentity()` replaces
   both in such a client. A client without connectors stores them as before.
+- Consent source: `consent.source`, a synchronous function that returns the stored consent answer,
+  and the `TelemetryConsentSource` type. Required with connectors; read at start and when another
+  tab changes consent. A client with connectors and no source is locked to denied. See *Consent*.
 - Tab sync: a client with connectors tells the application's other open tabs about
   `resetIdentity()` and `setConsent` over a `BroadcastChannel`. Each tab a reset reaches clears its
   user id and replaces its own session and device id. See *Other tabs*.
@@ -490,8 +531,9 @@ A client with connectors writes the two keys only while consent is granted:
 
 - **Granted** (set before or after `start()`, or unknown with `consent.unsetCountsAsGranted: true`):
   both keys are in `localStorage`. A stored device id and a stored session that is still active are
-  taken over, so a returning user keeps them. Call `setConsent('granted')` before `start()` for
-  that; a client that starts without the grant removes the stored keys.
+  taken over, so a returning user keeps them. Have the consent source return `'granted'`, or call
+  `setConsent('granted')` before `start()`, for that; a client that starts without the grant
+  removes the stored keys.
 - **Unknown or denied**: both keys are removed, and removed again each time such a state is set.
   Records still carry a device id and a session. They live in memory and end with the page.
 - `resetIdentity()` replaces both. Under a grant the new pair is written; otherwise it stays in

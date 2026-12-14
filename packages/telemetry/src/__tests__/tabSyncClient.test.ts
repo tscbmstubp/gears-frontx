@@ -1,5 +1,6 @@
 // Verifies tab sync through the client, several clients linked on one browser-storage stand-in
-// and one channel stand-in: cpt-frontx-telemetry-flow-tab-sync-consent-change,
+// and one channel stand-in, each with a consent source that reads one stored answer the page
+// shares: cpt-frontx-telemetry-flow-tab-sync-consent-change,
 // cpt-frontx-telemetry-flow-tab-sync-reset, cpt-frontx-telemetry-flow-tab-sync-lifecycle,
 // cpt-frontx-telemetry-flow-tab-sync-forged-message, and the consent gate's announce steps in
 // cpt-frontx-telemetry-algo-consent-gate-consent-change and
@@ -11,6 +12,7 @@ import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryUserId } from '../utils/eventTypes';
 import type { LogEvent, TelemetryConfig, TelemetryPlugin } from '../utils/types';
 import { channelStandIn } from './helpers/channelStandIn';
+import { storedAnswer } from './helpers/consentSource';
 import { DEVICE_KEY, SESSION_KEY, storageStandIn, storedSession } from './helpers/storageStandIn';
 
 // One event log shared by the stand-ins, the connectors and two spied internals.
@@ -92,8 +94,10 @@ afterEach(() => {
 
 type Stamped = { session?: string; device?: string; user?: unknown };
 
-// The page: one browser storage and one channel stand-in that every client of a test shares.
+// The page: one browser storage, one channel stand-in and one stored consent answer that every
+// client of a test shares.
 function page(initial: Record<string, string> = {}) {
+  const answer = storedAnswer();
   const storage = storageStandIn(initial);
   vi.stubGlobal('localStorage', storage.storage);
   const getItem = storage.storage.getItem.bind(storage.storage);
@@ -138,16 +142,30 @@ function page(initial: Record<string, string> = {}) {
       onShutdown,
       ...options.connector,
     };
+    const source = vi.fn(answer.source);
     const telemetry = createTelemetryWithBuildKind(
-      { ...baseConfig, connectors: options.connector === null ? [] : [connector], ...options.config },
+      {
+        ...baseConfig,
+        connectors: options.connector === null ? [] : [connector],
+        ...options.config,
+        consent: { source, ...options.config?.consent },
+      },
       options.build ?? 'production',
     ).plugin(probe);
     built.push(telemetry);
+    // The application stores its answer before it tells the client, also from a connector handler.
+    const setConsent = telemetry.setConsent;
+    telemetry.setConsent = (state) => {
+      if (state === 'unknown' || state === 'granted' || state === 'denied') {
+        answer.write(state);
+      }
+      setConsent(state);
+    };
     const record = (): Stamped | undefined => {
       const made = logEvent?.('probe');
       return made && { session: made.context_session_id, device: made.context_device_id, user: made.context_user_id };
     };
-    return { telemetry, record, onRecord, onConsentChange, onIdentityChange, onFlush, onShutdown };
+    return { telemetry, record, source, onRecord, onConsentChange, onIdentityChange, onFlush, onShutdown };
   };
 
   const stored = () => ({
@@ -155,12 +173,19 @@ function page(initial: Record<string, string> = {}) {
     session: (JSON.parse(storage.data.get(SESSION_KEY) ?? 'null') as { id: string } | null)?.id,
   });
   const posted = () => channel.posts().map((call) => call.value);
-  return { storage, channel, client, stored, posted };
+  return { storage, channel, client, stored, posted, answer };
 }
 
-// A started client with the given consent, identified as `user`.
-function started(p: ReturnType<typeof page>, tag: string, consent: TelemetryConsentState, user?: string) {
-  const c = p.client(tag);
+// A started client with the given consent, identified as `user`. Unknown sets nothing before
+// start, so the client starts under the stored answer.
+function started(
+  p: ReturnType<typeof page>,
+  tag: string,
+  consent: TelemetryConsentState,
+  user?: string,
+  config?: Partial<TelemetryConfig>,
+) {
+  const c = p.client(tag, { config });
   if (consent !== 'unknown') {
     c.telemetry.setConsent(consent);
   }
@@ -556,7 +581,8 @@ describe('a received reset', () => {
 
   it('holds the cleared identity in an unknown tab until a grant passes it', () => {
     const p = page();
-    const a = started(p, 'a', 'granted', 'u');
+    // The stored answer is unknown: the first tab counts it as granted, the second does not.
+    const a = started(p, 'a', 'unknown', 'u', { consent: { unsetCountsAsGranted: true } });
     const b = started(p, 'b', 'unknown', 'u');
     p.channel.deliverAll();
     a.telemetry.resetIdentity();
@@ -570,10 +596,13 @@ describe('a received reset', () => {
     const p = page();
     const a = started(p, 'a', 'granted', 'u');
     const b = started(p, 'b', 'denied', 'u');
-    p.channel.deliverAll();
+    // The second tab's consent message is still in flight to the first, so the tabs disagree.
+    const [, bInstance] = p.channel.instances;
     a.telemetry.resetIdentity();
     expect(p.stored().device).toBeDefined();
-    p.channel.deliverAll();
+    while (p.channel.deliverNext(bInstance)) {
+      // Delivers the reset to the second tab only.
+    }
     expect(b.onIdentityChange).not.toHaveBeenCalled();
     expect(p.stored()).toEqual({ device: undefined, session: undefined });
     // The granted tab's next refresh writes its session again, and no device identifier.
@@ -600,38 +629,11 @@ describe('a received reset', () => {
   });
 });
 
-describe('a received consent message', () => {
-  it('changes nothing in a client with no consent source', () => {
-    const p = page();
-    const a = started(p, 'a', 'unknown');
-    const b = started(p, 'b', 'unknown');
-    p.channel.deliverAll();
-    for (const [state, expected] of [
-      ['granted', 1],
-      ['denied', 0],
-    ] as const) {
-      a.telemetry.setConsent(state);
-      b.onConsentChange.mockClear();
-      b.onRecord.mockClear();
-      const calls = p.storage.calls.length;
-      p.channel.deliverAll();
-      expect(p.storage.calls).toHaveLength(calls);
-      expect(b.onConsentChange).not.toHaveBeenCalled();
-      expect(b.onIdentityChange).not.toHaveBeenCalled();
-      expect(b.onRecord).not.toHaveBeenCalled();
-      b.record();
-      expect(b.onRecord).not.toHaveBeenCalled();
-      a.onRecord.mockClear();
-      a.record();
-      expect(a.onRecord).toHaveBeenCalledTimes(expected);
-    }
-  });
-});
-
 describe('a message a script posts', () => {
-  it('is applied when it is a reset, and changes no consent state when it is a consent message', () => {
+  it('is applied when it is a reset, and only makes each client read its source when it is a consent message', () => {
     const p = page();
-    const a = started(p, 'a', 'granted', 'u');
+    // The stored answer is unknown: the first tab counts it as granted, the second does not.
+    const a = started(p, 'a', 'unknown', 'u', { consent: { unsetCountsAsGranted: true } });
     const b = started(p, 'b', 'unknown', 'u');
     p.channel.deliverAll();
     const before = new Set([a.record(), b.record()].flatMap((r) => [r?.session, r?.device]));
@@ -652,10 +654,12 @@ describe('a message a script posts', () => {
       c.onConsentChange.mockClear();
       c.onIdentityChange.mockClear();
       c.onRecord.mockClear();
+      c.source.mockClear();
     }
     script.postMessage({ kind: 'consent', state: 'denied' });
     p.channel.deliverAll();
     for (const c of [a, b]) {
+      expect(c.source).toHaveBeenCalledTimes(1);
       expect(c.onConsentChange).not.toHaveBeenCalled();
       expect(c.onIdentityChange).not.toHaveBeenCalled();
       expect(c.onRecord).not.toHaveBeenCalled();

@@ -14,6 +14,8 @@ const client = createTelemetry({
   appVersion: '1',
   autocapture: false,
   navigationCapture: false,
+  // The answer both tabs read: granted, as each tab sets before start.
+  consent: { source: () => 'granted' },
   connectors: [
     {
       onRecord: (record) => {

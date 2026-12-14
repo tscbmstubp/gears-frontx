@@ -5,6 +5,7 @@ import Ajv2020 from 'ajv/dist/2020';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BuildKind } from '../build/kind';
 import type { TelemetryConnector } from '../connectors/types';
+import { nothingStored } from './helpers/consentSource';
 import { createReceiverChecksState } from '../receiver/checks';
 import { createReceiver } from '../receiver/receiver';
 import { createInspector } from '../inspector/inspector';
@@ -55,7 +56,7 @@ function client(options: Options = {}) {
       appVersion: '1',
       autocapture: false,
       navigationCapture: false,
-      consent: { unsetCountsAsGranted: true },
+      consent: { unsetCountsAsGranted: true, source: nothingStored },
       url: 'https://collector.test/events',
       namespace: 'shell',
       // A client delivers one way: with collectorOnly it has no connector and the collector is on.

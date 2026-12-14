@@ -8,6 +8,7 @@ import type { TelemetryConnector, TelemetryConsentState } from '../connectors/ty
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import type { TelemetryConfig } from '../utils/types';
+import { nothingStored } from './helpers/consentSource';
 
 const baseConfig: TelemetryConfig = {
   appName: 'app',
@@ -63,7 +64,12 @@ afterEach(() => {
 describe.each<BuildKind>(['production', 'development'])('consent through the client (%s)', (buildKind) => {
   function client(calls: Call[], extra: Partial<TelemetryConfig> = {}, connector?: TelemetryConnector) {
     return createTelemetryWithBuildKind(
-      { ...baseConfig, connectors: [connector ?? recordingConnector(calls)], ...extra },
+      {
+        ...baseConfig,
+        connectors: [connector ?? recordingConnector(calls)],
+        ...extra,
+        consent: { source: nothingStored, ...extra.consent },
+      },
       buildKind,
     );
   }
@@ -341,7 +347,7 @@ describe.each<BuildKind>(['production', 'development'])('consent through the cli
       },
     };
     const telemetry = createTelemetryWithBuildKind(
-      { ...baseConfig, verbose: true, connectors: [throwing, recordingConnector(calls)] },
+      { ...baseConfig, verbose: true, connectors: [throwing, recordingConnector(calls)], consent: { source: nothingStored } },
       buildKind,
     );
     telemetry.start();

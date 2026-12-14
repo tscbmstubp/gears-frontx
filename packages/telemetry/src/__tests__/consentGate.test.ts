@@ -800,6 +800,62 @@ describe('consent gate: start hint', () => {
     expect(start(undefined, false)).not.toHaveBeenCalled();
     expect(start(undefined, false, 'denied')).not.toHaveBeenCalled();
   });
+
+  it('shows nothing in a locked gate, which still passes denied once', () => {
+    for (const set of [undefined, 'granted', 'unknown'] as const) {
+      const notice = vi.fn();
+      const passed: TelemetryConsentState[] = [];
+      const gate = createConsentGate({
+        consent: { unsetCountsAsGranted: true },
+        hasRecordHandler: true,
+        inspector: { notice },
+        locked: true,
+      });
+      const d = { ...deps(), dispatchConsentChange: (state: TelemetryConsentState) => void passed.push(state) };
+      if (set) gate.setConsent(set, d);
+      gate.startPass(d);
+      expect(notice).not.toHaveBeenCalled();
+      expect(passed).toEqual(['denied']);
+      expect(gate.testHooks.effectiveState()).toBe('denied');
+    }
+  });
+});
+
+describe('consent gate: a state from the consent source', () => {
+  it('is applied as a consent change and not announced, also when queued', () => {
+    const announce = vi.fn();
+    const passed: TelemetryConsentState[] = [];
+    const gate = createConsentGate({ inspector: { notice: vi.fn() }, announce });
+    const d = {
+      dispatchRecord: () => undefined,
+      dispatchConsentChange: (state: TelemetryConsentState) => void passed.push(state),
+      dispatchIdentityChange: () => undefined,
+      isDispatchOpen: () => true,
+      logger: { logError: vi.fn() },
+      isDestroyed: () => false,
+    };
+    gate.setConsent('granted', d, 'source');
+    expect(passed).toEqual(['granted']);
+    expect(announce).not.toHaveBeenCalled();
+    gate.runBusy(() => gate.setConsent('denied', d, 'source'));
+    expect(passed).toEqual(['granted', 'denied']);
+    expect(announce).not.toHaveBeenCalled();
+    gate.setConsent('granted', d);
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledWith('consent');
+  });
+
+  it('given at start becomes the set state and reaches nothing else', () => {
+    const announce = vi.fn();
+    const store = { start: vi.fn(), consentState: vi.fn(), resetIdentity: vi.fn(), destroy: vi.fn() };
+    const gate = createConsentGate({ inspector: { notice: vi.fn() }, announce, identifierStore: store });
+    gate.takeSourceState('granted');
+    expect(gate.testHooks.effectiveState()).toBe('granted');
+    expect(announce).not.toHaveBeenCalled();
+    expect(store.consentState).not.toHaveBeenCalled();
+    expect(store.start).not.toHaveBeenCalled();
+    expect(gate.accessor.setBeforeStart()).toBe(false);
+  });
 });
 
 describe('consent gate: consent options are strict', () => {

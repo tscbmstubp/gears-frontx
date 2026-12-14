@@ -3,15 +3,16 @@ import type { BuildKind } from '../build/kind';
 import type { TelemetryConnector } from '../connectors/types';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryConfig } from '../utils/types';
+import { nothingStored } from './helpers/consentSource';
 
-const baseConfig: TelemetryConfig = {
+const baseConfig = {
   appName: 'app',
   appVersion: '1',
   autocapture: false,
   navigationCapture: false,
   // Consent counts as granted, so these lifecycle tests see records reach connectors at once.
-  consent: { unsetCountsAsGranted: true },
-};
+  consent: { unsetCountsAsGranted: true, source: nothingStored },
+} satisfies TelemetryConfig;
 
 type Call = { connector: string; handler: string; value?: unknown };
 
@@ -166,6 +167,7 @@ describe.each<BuildKind>(['production', 'development'])('lifecycle (%s)', (build
         ...baseConfig,
         connectors: [fakeConnector('a', calls), fakeConnector('b', calls)],
         ...extra,
+        consent: { ...baseConfig.consent, ...extra.consent },
       },
       buildKind,
     );

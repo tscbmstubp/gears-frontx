@@ -1,5 +1,10 @@
 // Verifies cpt-frontx-telemetry-dod-tab-sync-ordering: every ordering of the tabs' events keeps
-// the three promises, within the limits the tab-sync feature names.
+// the three promises, within the limits the tab-sync feature names. Verifies
+// cpt-frontx-telemetry-dod-consent-source-ordering: every client has a consent source that reads
+// one stored answer the tabs share, each consent call writes that answer first, and a consent
+// change in one tab takes effect in the others: after every delivery of a consent message the
+// receiving tab is under the stored answer, and a tab with no consent set before start starts
+// under it.
 //
 // The test drives real clients, each tab a client on one browser-storage stand-in and one
 // channel stand-in with held delivery, under fake timers. A delivery is its own event, so the
@@ -51,6 +56,8 @@ type Tab = {
   telemetry: TelemetryService;
   lifecycle: 'created' | 'started' | 'destroyed';
   consent: TelemetryConsentState;
+  /** A consent call was made before start, so start does not read the source. */
+  setBeforeStart: boolean;
   /** The snapshot of the last reset called before start; posted as one pending announcement. */
   pendingReset: Snapshot | undefined;
   /** The channel instance this tab's client opened at start. */
@@ -94,6 +101,8 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
   let script: StandInInstance | undefined;
   // A pair left behind by a tab destroyed while granted, or seeded by an earlier page load.
   let leftBehind = scenario.seeded;
+  // The consent answer the application stored, which every tab's consent source reads.
+  let answer: TelemetryConsentState = 'unknown';
   const tabs: Tab[] = [];
 
   const noteStorage = () => {
@@ -113,8 +122,11 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
     noteStorage();
     return new Map(made);
   };
-  const effective = (tab: Tab) =>
-    tab.consent === 'unknown' && scenario.unsetCountsAsGranted ? 'granted' : tab.consent;
+  const underOptions = (state: TelemetryConsentState) =>
+    state === 'unknown' && scenario.unsetCountsAsGranted ? 'granted' : state;
+  const effective = (tab: Tab) => underOptions(tab.consent);
+  // A started tab's effective state as its connector last learned it.
+  const observed = (tab: Tab) => tab.spies[1].mock.calls.at(-1)?.[0] as TelemetryConsentState | undefined;
 
   const build = (index: number) => {
     let logEvent: LogEvent | undefined;
@@ -132,7 +144,7 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
         autocapture: false,
         navigationCapture: false,
         connectors: [{ onRecord: spies[0], onConsentChange: spies[1], onIdentityChange: spies[2] }],
-        consent: { unsetCountsAsGranted: scenario.unsetCountsAsGranted },
+        consent: { unsetCountsAsGranted: scenario.unsetCountsAsGranted, source: () => answer },
       },
       'production',
     ).plugin(probe);
@@ -140,6 +152,7 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
       telemetry,
       lifecycle: 'created',
       consent: 'unknown',
+      setBeforeStart: false,
       pendingReset: undefined,
       instance: undefined,
       existed: new Set(),
@@ -242,8 +255,20 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
       removesKeys(tab);
       return;
     }
-    // The third promise: a consent message, forged or not, and a malformed value pass nothing to
-    // the tab's connectors and lead to no browser-storage call.
+    // A consent message, forged or not, makes the tab read its source: it is now under the stored
+    // answer, which is the third promise with sources and the change taking effect in this tab.
+    if (kind === 'consent') {
+      tab.consent = answer;
+      if (observed(tab) !== underOptions(answer)) {
+        throw new BrokenPromise(
+          `after a consent message the tab is ${String(observed(tab))}, not ${underOptions(answer)} as the stored answer ${answer} gives`,
+        );
+      }
+      removesKeys(tab);
+      return;
+    }
+    // The third promise: a malformed value passes nothing to the tab's connectors and leads to no
+    // browser-storage call.
     if (connectorCalls(tab) !== callsBefore) {
       throw new BrokenPromise(`a ${String(kind)} message reached the tab's connector`);
     }
@@ -266,6 +291,14 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
           const instancesBefore = channel.instances.length;
           tab.telemetry.start();
           tab.lifecycle = 'started';
+          if (!tab.setBeforeStart) {
+            tab.consent = answer;
+          }
+          if (observed(tab) !== effective(tab)) {
+            throw new BrokenPromise(
+              `the tab started ${String(observed(tab))}, not ${effective(tab)}${tab.setBeforeStart ? '' : ` as the stored answer ${answer} gives`}`,
+            );
+          }
           tab.instance = channel.instances[instancesBefore];
           linkPostedReset(postsBefore, tab.pendingReset);
           tab.pendingReset = undefined;
@@ -275,8 +308,12 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
         case 'granted':
         case 'denied':
         case 'unknown':
+          answer = move.event as TelemetryConsentState;
           tab.telemetry.setConsent(move.event as TelemetryConsentState);
           tab.consent = move.event as TelemetryConsentState;
+          if (tab.lifecycle === 'created') {
+            tab.setBeforeStart = true;
+          }
           removesKeys(tab);
           break;
         case 'reset': {

@@ -30,6 +30,8 @@ const shell = createTelemetry({
   appVersion: '1',
   autocapture: false,
   navigationCapture: false,
+  // Nothing is stored at start; the page grants right after start.
+  consent: { source: () => 'unknown' },
   connectors: [
     {
       onRecord: (record) => {

@@ -7,7 +7,7 @@ import type {
   TelemetryNoCatalog,
 } from '../catalog/types';
 import type { ConnectorDispatch } from '../connectors/dispatch';
-import type { TelemetryConnector } from '../connectors/types';
+import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
 import type { Inspector } from '../inspector/inspector';
 import type { DerivedTelemetryState } from '../services/state';
 import type { TelemetryLogEventParams, TelemetryRecord } from './eventTypes';
@@ -50,8 +50,23 @@ export type TelemetryNamespaceOption<C extends object> = [CatalogName<C>] extend
 export type TelemetryConfig<C extends object = TelemetryNoCatalog> = TelemetryConfigBase &
   TelemetryNamespaceOption<C>;
 
+/**
+ * The consent source: a synchronous function that returns the consent answer the application
+ * stored where every tab of the application reads it. It takes no argument. Anything but
+ * `'unknown'`, `'granted'` or `'denied'`, a promise included, and a throw count as denied.
+ */
+export type TelemetryConsentSource = () => TelemetryConsentState;
+
 /** Options for the consent gate. */
 export type TelemetryConsentOptions = {
+  /**
+   * The consent source. Required with application connectors: the client reads it at start,
+   * unless `setConsent` was called before start, and on each consent change another tab reports.
+   * Without it, a client with application connectors has a locked gate: its effective consent
+   * state is denied whatever `setConsent` sets. A client without application connectors never
+   * reads it.
+   */
+  source?: TelemetryConsentSource;
   /**
    * An unknown state, never set or set to unknown, counts as granted.
    * @default false
@@ -64,11 +79,36 @@ export type TelemetryConsentOptions = {
   holdWhileUnknown?: boolean;
 };
 
-export type TelemetryConfigBase = {
-  /**
-   * Consent gate options. Both flags are optional; see {@link TelemetryConsentOptions} for defaults.
-   */
-  consent?: TelemetryConsentOptions;
+/**
+ * The connectors and the consent options. A configuration that supplies connectors must supply a
+ * consent source, unless its connectors are typed as the empty array.
+ */
+export type TelemetryConnectorsOption =
+  | {
+      /**
+       * Connectors that receive every record. Called in the order given.
+       */
+      connectors?: readonly [];
+      /**
+       * Consent gate options. Every option is optional here; see {@link TelemetryConsentOptions}.
+       */
+      consent?: TelemetryConsentOptions;
+    }
+  | {
+      /**
+       * Connectors that receive every record. Called in the order given.
+       */
+      connectors: readonly TelemetryConnector[];
+      /**
+       * Consent gate options. With connectors the consent source is required; see
+       * {@link TelemetryConsentOptions}.
+       */
+      consent: TelemetryConsentOptions & { source: TelemetryConsentSource };
+    };
+
+export type TelemetryConfigBase = TelemetryConfigCommon & TelemetryConnectorsOption;
+
+export type TelemetryConfigCommon = {
   /**
    * Key prefix to store data in localStorage
    */
@@ -117,10 +157,6 @@ export type TelemetryConfigBase = {
    * API version used when sending events
    */
   apiVersion?: number;
-  /**
-   * Connectors that receive every record. Called in the order given.
-   */
-  connectors?: readonly TelemetryConnector[];
   /**
    * Switches the shipped collector on or off. Off means nothing is queued or drained.
    * @default true without connectors, false with connectors

@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TelemetryConsentState } from '../connectors/types';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryService } from '../services/types';
+import { nothingStored } from './helpers/consentSource';
 import type { LogEvent, TelemetryPlugin } from '../utils/types';
 import { DEVICE_KEY, SESSION_KEY, storageStandIn, storedSession } from './helpers/storageStandIn';
 
@@ -103,7 +104,7 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
         autocapture: false,
         navigationCapture: false,
         connectors: [{}],
-        consent: { unsetCountsAsGranted: scenario.unsetCountsAsGranted },
+        consent: { unsetCountsAsGranted: scenario.unsetCountsAsGranted, source: nothingStored },
       },
       'production',
     ).plugin(probe);

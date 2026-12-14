@@ -140,6 +140,8 @@ function shellClient() {
     autocapture: false,
     navigationCapture: false,
     connectors: [connector],
+    // Nothing is stored at start; the shell grants right after start.
+    consent: { source: () => 'unknown' },
   }).start();
   client.setConsent('granted');
   return { client, records };
