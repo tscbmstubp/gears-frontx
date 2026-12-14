@@ -24,10 +24,6 @@ function capturing(records: TelemetryRecord[]): TelemetryConnector {
   return { onRecord: (record) => void records.push(record) };
 }
 
-function postedBodies(): string[] {
-  return fetchMock.mock.calls.map(([, init]) => String((init as RequestInit | undefined)?.body));
-}
-
 function quietConsole() {
   vi.spyOn(console, 'info').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -38,7 +34,7 @@ function quietConsole() {
 }
 
 describe.each<BuildKind>(['production', 'development'])('typed record (%s build)', (buildKind) => {
-  function client(records: TelemetryRecord[], collector?: boolean) {
+  function client(records: TelemetryRecord[]) {
     const telemetry = createTelemetryWithBuildKind<ShellCatalog>(
       {
         appName: 'app',
@@ -49,7 +45,6 @@ describe.each<BuildKind>(['production', 'development'])('typed record (%s build)
         url: 'https://collector.test/events',
         namespace: 'shell',
         connectors: [capturing(records)],
-        collector,
       },
       buildKind,
     );
@@ -83,10 +78,10 @@ describe.each<BuildKind>(['production', 'development'])('typed record (%s build)
     expect(record?.data).toEqual({ menu: 'main' });
   });
 
-  it('a throwing event hook does not stop the record reaching the queue and the connector', () => {
+  it('a throwing event hook does not stop the record reaching the connector', () => {
     quietConsole();
     const records: TelemetryRecord[] = [];
-    const telemetry = client(records, true);
+    const telemetry = client(records);
     telemetry.plugin({
       name: 'bad-hook',
       setup: (ctx) =>
@@ -101,7 +96,6 @@ describe.each<BuildKind>(['production', 'development'])('typed record (%s build)
     expect(records.map((r) => r.name)).toContain('shell.menu_opened');
 
     telemetry.destroy();
-    expect(postedBodies().some((body) => body.includes('shell.menu_opened'))).toBe(true);
   });
 
   it('drops silently after destroy', () => {
@@ -132,7 +126,6 @@ describe('contained enrichment notice (development build)', () => {
         url: 'https://collector.test/events',
         namespace: 'shell',
         connectors: [capturing(records)],
-        collector: true,
       },
       'development',
     );
@@ -155,7 +148,5 @@ describe('contained enrichment notice (development build)', () => {
     expect(notices).toHaveLength(1);
 
     telemetry.destroy();
-    expect(postedBodies().filter((body) => body.includes('shell.menu_opened'))).toHaveLength(1);
-    expect(postedBodies().join('')).toContain('two');
   });
 });

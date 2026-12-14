@@ -93,7 +93,7 @@ describe('silent start without a connector', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('beside-connectors notice shown', () => {
+  it('ignored collector switch notice shown', () => {
     const consoleInfo = vi.spyOn(console, 'info').mockImplementation(() => {});
     vi.spyOn(console, 'groupCollapsed').mockImplementation(() => {});
     vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -106,7 +106,7 @@ describe('silent start without a connector', () => {
 
     telemetry.start();
 
-    expect(consoleInfo).toHaveBeenCalledWith(expect.stringMatching(/collector.*beside.*connectors/i));
+    expect(consoleInfo).toHaveBeenCalledWith(expect.stringMatching(/collector switch is ignored/i));
     expect(consoleInfo).not.toHaveBeenCalledWith(expect.stringMatching(/no connector/i));
   });
 
@@ -259,25 +259,16 @@ describe.each<BuildKind>(['production', 'development'])('lifecycle (%s)', (build
     expect(calls).toEqual([]);
   });
 
-  it('destroy with a failing final send and no failing hook throws the send error after the connector calls', () => {
-    const calls: Call[] = [];
-    const telemetry = connected(calls, { collector: true, url: 'https://collector.test/e' });
+  it('without connectors, destroy with a failing final send and no failing hook throws the send error', () => {
+    const telemetry = createTelemetryWithBuildKind({ ...baseConfig, url: 'https://collector.test/e' }, buildKind);
     telemetry.start();
     telemetry.logEvent('queued');
-    calls.length = 0;
     const sendError = new Error('send failed');
     fetchMock.mockImplementationOnce(() => {
       throw sendError;
     });
 
     expect(() => telemetry.destroy()).toThrow(sendError);
-
-    expect(calls).toEqual([
-      { connector: 'a', handler: 'onFlush' },
-      { connector: 'b', handler: 'onFlush' },
-      { connector: 'a', handler: 'onShutdown' },
-      { connector: 'b', handler: 'onShutdown' },
-    ]);
   });
 
   it('destroy from inside onRecord stops later connectors for that record', () => {
@@ -493,7 +484,7 @@ describe.each<BuildKind>(['production', 'development'])('gate copy (%s)', (build
   ])('with %s, a record is not copied and no copy failure is logged', (_label, connectors) => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const telemetry = createTelemetryWithBuildKind(
-      { ...baseConfig, verbose: true, collector: true, url: 'https://collector.test/e', connectors },
+      { ...baseConfig, verbose: true, url: 'https://collector.test/e', connectors },
       buildKind,
     );
     onTestFinished(() => telemetry.destroy());

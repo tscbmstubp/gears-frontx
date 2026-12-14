@@ -498,7 +498,7 @@ With `unsetCountsAsGranted` on, the effective state **MUST** be granted whenever
 
 The gate **MUST** apply only to connectors the application supplies. An application that uses only the shipped collector and sets no consent **MUST** deliver as before.
 
-**Verification**: A unit test builds a client with no connector, the shipped collector on and no consent option, records events, and asserts the collector queue and post are as shipped. A second test supplies a connector and turns the collector on, leaves consent unknown, and asserts the collector still receives every record while the connector receives none.
+**Verification**: A unit test builds a client with no connector, the shipped collector on and no consent option, records events, and asserts the collector queue and post are as shipped. A second test supplies a connector, switches the collector on and leaves consent unset, and asserts that nothing is posted and the connector receives no record.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-consent-gate-apply-rules`

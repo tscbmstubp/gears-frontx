@@ -123,7 +123,7 @@ Realizes the connector, telemetry-state and development-visibility requirements,
 - A connector handler records an event synchronously: that record is dropped before enrichment, and a development build shows a notice.
 - A connector has no handler for a signal: it is skipped for that signal only.
 - A record's data cannot be copied because it holds a function, a symbol, a bigint or cyclic data, which have no JSON form: the record reaches no connector, the failure goes to the shipped logger, and the caller sees nothing.
-- The application turns the collector on beside its connectors: both receive records, and a development build shows a notice saying so.
+- The application switches the collector on while it supplies connectors: the collector stays off, because a client delivers one way, and a development build shows a notice saying the switch is ignored.
 - A connector handler calls destroy: the connectors after it do not receive that record, and destroy runs as usual.
 - A teardown hook throws during destroy: every connector is still flushed and shut down and the listeners are still removed, and then the hook's error reaches the caller.
 - Anything reaches dispatch before start or after destroy: it is dropped silently.
@@ -139,8 +139,8 @@ Realizes the connector, telemetry-state and development-visibility requirements,
    2. [x] - `p1` - **ELSE** - `inst-prod-no-connector`
       1. [x] - `p1` - System captures, stores and sends nothing, and recording calls return at once - `inst-capture-nothing`
 6. [x] - `p1` - **ELSE** - `inst-connector-setup`
-   1. [x] - `p1` - **IF** the collector is on beside application connectors - `inst-check-collector-beside`
-      1. [x] - `p1` - System keeps the shipped collector path working beside the connectors, and a development build shows a notice that both are active - `inst-collector-beside-connectors`
+   1. [x] - `p1` - **IF** the application switched the collector on while supplying connectors - `inst-check-collector-beside`
+      1. [x] - `p1` - System leaves the collector off, and a development build shows a notice that the switch is ignored - `inst-collector-beside-connectors`
    2. [x] - `p1` - Developer records an event on any recording surface - `inst-record-event`
    3. [x] - `p1` - System builds, enriches and hands the record on, using `cpt-frontx-telemetry-algo-connector-delivery-record-handoff`; the consent gate's stage hands the record to the consent rules, which pass one frozen copy to dispatch, hold it or drop it, using `cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through`, and dispatch calls every connector's handler for a record, using `cpt-frontx-telemetry-algo-connector-delivery-dispatch-record` - `inst-deliver-record`
    4. [x] - `p1` - End user hides or closes the page; system asks every connector to flush inside that page event, using `cpt-frontx-telemetry-algo-connector-delivery-page-flush` - `inst-flush-on-page-hide`
@@ -179,18 +179,18 @@ The shell then sets, from that value, the accepts-reports signal that microfront
 
 **Steps**:
 1. [x] - `p1` - Keep the application connectors in the order supplied; an empty list counts as no connector - `inst-keep-connectors`
-2. [x] - `p1` - **IF** the application set the collector switch - `inst-check-switch-set`
+2. [x] - `p1` - **IF** the application set the collector switch and supplied no application connector - `inst-check-switch-set`
    1. [x] - `p1` - Use the value it set - `inst-use-switch`
 3. [x] - `p1` - **ELSE** - `inst-switch-not-set`
-   1. [x] - `p1` - Turn the collector on only when no application connector is supplied, so a shipped client, which supplies none, keeps it on - `inst-default-switch`
+   1. [x] - `p1` - Turn the collector on only when no application connector is supplied, so a shipped client, which supplies none, keeps it on, and a client with application connectors never uses it - `inst-default-switch`
 4. [x] - `p1` - **IF** no application connector is supplied and the collector is off - `inst-case-without`
    1. [x] - `p1` - Fix the state without a connector - `inst-set-without`
 5. [x] - `p1` - **ELSE IF** no application connector is supplied, the collector is on, and the delivery flag is off - `inst-case-suppressed`
    1. [x] - `p1` - Fix the shipped delivery-suppression mode, which is outside the three telemetry states: plugins register, records are enriched, the queue drains, and nothing is posted - `inst-set-suppressed`
 6. [x] - `p1` - **ELSE** - `inst-case-with`
-   1. [x] - `p1` - Fix the state with a connector. This covers every client with an application connector, whatever the collector switch and the delivery flag; with application connectors, the delivery flag silences only the collector - `inst-set-with`
-7. [x] - `p1` - **IF** the collector is on and at least one application connector is supplied - `inst-check-both-active`
-   1. [x] - `p1` - Note the collector-beside-connectors notice, which a development build shows at start - `inst-note-both-active`
+   1. [x] - `p1` - Fix the state with a connector. This covers every client with an application connector, whatever the collector switch and the delivery flag; with application connectors the collector is off, so the delivery flag has nothing to silence - `inst-set-with`
+7. [x] - `p1` - **IF** the application switched the collector on and at least one application connector is supplied - `inst-check-both-active`
+   1. [x] - `p1` - Note the ignored-switch notice, which a development build shows at start - `inst-note-both-active`
 8. [x] - `p1` - Derive accepts reports: true in the state with a connector, in the delivery-suppression mode, and whenever the build-kind constant is development; false otherwise - `inst-derive-accepts-reports`
 9. [x] - `p1` - **RETURN** the state, the collector switch and the accepts-reports value; no later call changes them - `inst-return-derived`
 
@@ -209,7 +209,7 @@ The shell then sets, from that value, the accepts-reports signal that microfront
 2. [x] - `p1` - **IF** the build is the production build and the client is in the state without a connector - `inst-check-silent-start`
    1. [x] - `p1` - **RETURN** the client without opening dispatch, registering or setting up any plugin, installing any listener, refreshing the session, writing to browser storage or calling the start hooks - `inst-return-silent-start`
 3. [x] - `p1` - **IF** the build is the development build - `inst-check-dev-notices`
-   1. [x] - `p1` - Have the dev inspector show the notice for the state: the no-connector notice in the state without a connector, the collector-beside-connectors notice where one was noted, and no notice in the delivery-suppression mode - `inst-show-state-notice`
+   1. [x] - `p1` - Have the dev inspector show the notice for the state: the no-connector notice in the state without a connector, the ignored-switch notice where one was noted, and no notice in the delivery-suppression mode - `inst-show-state-notice`
 4. [x] - `p1` - Open dispatch, so records and signals reach connectors from here on, including the records the shipped start steps make - `inst-open-dispatch`
 5. [x] - `p1` - Install the page-lifecycle listeners, one for the page becoming hidden and one for pagehide, each running `cpt-frontx-telemetry-algo-connector-delivery-page-flush`. They go in before the shipped start steps, so a start hook that throws still leaves connectors flushed on page close - `inst-install-page-listeners`
 6. [x] - `p1` - Run the remaining shipped start steps, `inst-register-builtins` to `inst-call-start-hooks`, checking after each one as step 6.1 says - `inst-shipped-start-steps`
@@ -244,7 +244,7 @@ The shell then sets, from that value, the accepts-reports signal that microfront
    3. [x] - `p1` - **IF** dispatch is open - `inst-check-dispatch-open`
       1. [x] - `p1` - Hand the record to the consent gate's stage, using `cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through` - `inst-hand-toward-connectors`
    4. [x] - `p1` - **ELSE** - `inst-dispatch-not-open`
-      1. [x] - `p1` - Leave connectors out: the client has not started yet, so the record is queued for the collector as shipped and does not go toward connectors - `inst-skip-connectors-before-start`
+      1. [x] - `p1` - Leave connectors out: the client has not started yet, so the record is queued for the collector where the collector is on, as shipped, and does not go toward connectors - `inst-skip-connectors-before-start`
    5. [x] - `p1` - **IF** the build is the development build - `inst-check-dev-build-record`
       1. [x] - `p1` - Hand the record to the dev inspector, whatever the telemetry state - `inst-hand-to-inspector`
 8. [x] - `p1` - **CATCH** a failure in those steps - `inst-catch-handoff`
@@ -384,7 +384,7 @@ This is the stage of `cpt-frontx-telemetry-component-consent-gate` that sits bef
 4. [x] - `p1` - Add the record to the record list - `inst-keep-record`
 5. [x] - `p1` - **IF** the list now holds more than 1000 records - `inst-check-list-bound`
    1. [x] - `p1` - Drop the oldest record - `inst-drop-oldest-record`
-6. [x] - `p1` - On a development notice, show it in the console. The notices are: no connector configured, collector beside connectors, a record made inside a connector handler, a hook that threw during enrichment, and the receiver's notices - `inst-show-notice`
+6. [x] - `p1` - On a development notice, show it in the console. The notices are: no connector configured, collector switch ignored, a record made inside a connector handler, a hook that threw during enrichment, and the receiver's notices - `inst-show-notice`
 7. [x] - `p1` - **RETURN** the records held, oldest first, from the record-list call - `inst-return-record-list`
 
 ## 4. States (CDSL)
@@ -418,7 +418,7 @@ The handler depth, a count of the connector handler calls running on the stack, 
 **Initial State**: WAITING
 
 **Transitions**:
-1. [x] - `p1` - **FROM** WAITING **TO** WAITING **WHEN** a record is made before start; it is queued for the collector as shipped and does not go toward connectors, and a signal that reaches dispatch is dropped silently - `inst-waiting-before-start`
+1. [x] - `p1` - **FROM** WAITING **TO** WAITING **WHEN** a record is made before start; it is queued for the collector where the collector is on, as shipped, and does not go toward connectors, and a signal that reaches dispatch is dropped silently - `inst-waiting-before-start`
 2. [x] - `p1` - **FROM** WAITING **TO** OPEN **WHEN** start runs past the silent-start check - `inst-waiting-to-open`
 3. [x] - `p1` - **FROM** WAITING **TO** CLOSED **WHEN** destroy runs on a client whose dispatch never opened; no connector is ever called - `inst-waiting-to-closed`
 4. [x] - `p1` - **FROM** OPEN **TO** OPEN **WHEN** a record or a signal is dispatched; each connector call raises and then lowers the handler depth - `inst-open-dispatches`
@@ -431,9 +431,9 @@ The handler depth, a count of the connector handler calls running on the stack, 
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-connector-delivery-telemetry-state`
 
-The system **MUST** fix the telemetry state once, when the client is built, from three exclusive cases: no application connector with the collector off gives the state without a connector; no application connector with the collector on and the delivery flag off gives the shipped delivery-suppression mode, outside the three states; every other case gives the state with a connector. The collector switch **MUST** default to on only when no application connector is supplied, so a shipped client keeps delivering as before. When the collector and application connectors are both active, a development build **MUST** show a notice that says so. The state **MUST NOT** change after construction.
+The system **MUST** fix the telemetry state once, when the client is built, from three exclusive cases: no application connector with the collector off gives the state without a connector; no application connector with the collector on and the delivery flag off gives the shipped delivery-suppression mode, outside the three states; every other case gives the state with a connector. The collector switch **MUST** default to on only when no application connector is supplied, so a shipped client keeps delivering as before. With application connectors the collector **MUST** stay off whatever the switch says, and a development build **MUST** show a notice when the switch asked for it. The state **MUST NOT** change after construction.
 
-**Verification**: A unit test with the collector as the only connector and the delivery flag off asserts that records are enriched and drained, nothing is posted, accepts reports is true, and no notice is shown. A unit test under the development build-kind value with the collector switched on beside a connector asserts the collector-beside-connectors notice.
+**Verification**: A unit test with the collector as the only connector and the delivery flag off asserts that records are enriched and drained, nothing is posted, accepts reports is true, and no notice is shown. A unit test under the development build-kind value with the collector switched on beside a connector asserts the ignored-switch notice, and a unit test asserts that nothing is queued or posted.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-connector-delivery-derive-state`
@@ -638,7 +638,7 @@ A declared event recorded in the shell **MUST** reach a test connector. A second
 ## 6. Acceptance Criteria
 
 - [x] A client built without connectors keeps the collector on and delivers as shipped; a client built with connectors has the collector off unless the application turns it on.
-- [x] With the collector on beside application connectors, both receive records, and a development build shows a notice saying both are active.
+- [x] With the collector switched on beside application connectors, the collector stays off, and a development build shows a notice saying the switch is ignored.
 - [x] With the collector as the only connector and the delivery flag off, records are enriched and drained, nothing is posted, accepts reports is true, and no no-connector notice is shown.
 - [x] In a production build with no application connector and the collector switched off, start registers no plugin, installs no listener and writes nothing to browser storage, and recording calls return at once.
 - [x] Accepts reports is true with a connector, in the delivery-suppression mode and under the development build-kind value, and false otherwise; it never changes during the client's life.

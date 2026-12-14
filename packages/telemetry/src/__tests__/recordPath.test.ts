@@ -149,14 +149,31 @@ describe.each<BuildKind>(['production', 'development'])('record path (%s build)'
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('4. queues a record made before dispatch opens and gives it to no connector', () => {
+  it('4. gives a record made before dispatch opens to no connector and posts nothing', () => {
     const onRecord = vi.fn();
-    const { manager } = setup({ buildKind, connectors: [{ onRecord }], collector: true });
+    const { manager } = setup({ buildKind, connectors: [{ onRecord }] });
     manager.record(['before-start'], 'new');
     manager.destroy();
     expect(onRecord).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('4b. without connectors, queues a record made before start for the collector', () => {
+    const { manager } = setup({ buildKind });
+    manager.record(['before-start'], 'new');
+    manager.destroy();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(postedBodies()[0]).toContain('before-start');
+  });
+
+  it('4c. the collector switch cannot turn the collector on beside connectors', () => {
+    const onRecord = vi.fn();
+    const { manager, dispatch } = setup({ buildKind, connectors: [{ onRecord }], collector: true });
+    dispatch.open();
+    manager.record(['typed'], 'new');
+    manager.destroy();
+    expect(onRecord).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('5. keeps a forced inspector failure from both callers', () => {
@@ -166,7 +183,6 @@ describe.each<BuildKind>(['production', 'development'])('record path (%s build)'
     const { manager, dispatch, logger } = setup({
       buildKind,
       connectors: [{ onRecord: vi.fn() }],
-      collector: true,
       inspector: { show: failing },
     });
     dispatch.open();
@@ -182,7 +198,6 @@ describe.each<BuildKind>(['production', 'development'])('record path (%s build)'
     const { manager, hooks, dispatch, inspector } = setup({
       buildKind,
       connectors: [{ onRecord }],
-      collector: true,
     });
     const later = vi.fn((record: TelemetryRecord) => {
       record.context_user_id = 'u1';
@@ -209,7 +224,16 @@ describe.each<BuildKind>(['production', 'development'])('record path (%s build)'
       expect(notices).toHaveLength(0);
     }
     manager.destroy();
-    expect(postedBodies()[0]).toContain('typed-3');
+  });
+
+  it('6b. without connectors, a throwing event hook on a new-surface record still leaves it queued', () => {
+    const { manager, hooks } = setup({ buildKind });
+    hooks.addHook('event', () => {
+      throw new Error('hook failure');
+    });
+    expect(() => manager.record(['typed-1'], 'new')).not.toThrow();
+    manager.destroy();
+    expect(postedBodies()[0]).toContain('typed-1');
   });
 
   it('7. shipped logEvent still rethrows a hook error and the record goes no further', () => {
@@ -217,7 +241,6 @@ describe.each<BuildKind>(['production', 'development'])('record path (%s build)'
     const { manager, hooks, dispatch, inspector } = setup({
       buildKind,
       connectors: [{ onRecord }],
-      collector: true,
     });
     hooks.addHook('event', () => {
       throw new Error('hook failure');
@@ -230,7 +253,7 @@ describe.each<BuildKind>(['production', 'development'])('record path (%s build)'
     expect(inspector.notice).not.toHaveBeenCalled();
   });
 
-  it("8. keeps the collector's queued record when a connector changes its copy", () => {
+  it("8. keeps the caller's record when a connector tries to change its copy", () => {
     const { manager, dispatch } = setup({
       buildKind,
       connectors: [
@@ -244,13 +267,10 @@ describe.each<BuildKind>(['production', 'development'])('record path (%s build)'
           },
         },
       ],
-      collector: true,
     });
     dispatch.open();
     const record = manager.record(['copy', { value: 'original' }], 'new');
     expect(record?.data).toEqual({ value: 'original' });
     manager.destroy();
-    expect(postedBodies()[0]).toContain('original');
-    expect(postedBodies()[0]).not.toContain('tampered');
   });
 });

@@ -19,8 +19,8 @@ export type DeriveStateInput = {
 export type DerivedTelemetryState = {
   state: TelemetryState;
   collector: boolean;
-  /** True when the collector is on while application connectors exist. */
-  collectorBesideConnectors: boolean;
+  /** True when the application switched the collector on while supplying connectors; it stays off. */
+  collectorSwitchIgnored: boolean;
   acceptsReports: boolean;
 };
 
@@ -34,7 +34,7 @@ export function deriveTelemetryState(input: DeriveStateInput): DerivedTelemetryS
 
   let collector: boolean;
   // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-derive-state:p1:inst-check-switch-set
-  if (input.collector !== undefined) {
+  if (input.collector !== undefined && !hasConnector) {
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-derive-state:p1:inst-use-switch
     collector = input.collector;
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-derive-state:p1:inst-use-switch
@@ -80,12 +80,12 @@ export function deriveTelemetryState(input: DeriveStateInput): DerivedTelemetryS
   }
   // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-derive-state:p1:inst-case-with
 
-  let collectorBesideConnectors = false;
+  let collectorSwitchIgnored = false;
   // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-derive-state:p1:inst-check-both-active
-  if (collector && hasConnector) {
+  if (input.collector === true && hasConnector) {
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-derive-state:p1:inst-note-both-active
-    // The flag is the note; start() shows the notice in a development build.
-    collectorBesideConnectors = true;
+    // The flag is the note; start() shows the notice in a development build. The collector stays off.
+    collectorSwitchIgnored = true;
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-derive-state:p1:inst-note-both-active
   }
   // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-derive-state:p1:inst-check-both-active
@@ -96,6 +96,6 @@ export function deriveTelemetryState(input: DeriveStateInput): DerivedTelemetryS
   // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-derive-state:p1:inst-derive-accepts-reports
 
   // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-derive-state:p1:inst-return-derived
-  return { state, collector, collectorBesideConnectors, acceptsReports };
+  return { state, collector, collectorSwitchIgnored, acceptsReports };
   // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-derive-state:p1:inst-return-derived
 }

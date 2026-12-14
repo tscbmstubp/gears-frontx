@@ -155,7 +155,7 @@ describe.each<BuildKind>(['production', 'development'])('consent through the cli
     }
   });
 
-  it('with a connector and the collector on, consent unknown: the collector gets every record, the connector none', () => {
+  it('with a connector and the collector switched on, consent unknown: nothing is posted and the connector gets no record', () => {
     vi.useFakeTimers();
     try {
       const calls: Call[] = [];
@@ -163,7 +163,7 @@ describe.each<BuildKind>(['production', 'development'])('consent through the cli
       telemetry.start();
       telemetry.logEvent('collected');
       telemetry.destroy();
-      expect(fetchMock.mock.calls.some((c) => String(c[1]?.body).includes('collected'))).toBe(true);
+      expect(fetchMock.mock.calls.some((c) => String(c[1]?.body).includes('collected'))).toBe(false);
       expect(visible(calls, ['collected']).filter((c) => c.handler !== 'onConsentChange')).toEqual([]);
     } finally {
       vi.useRealTimers();

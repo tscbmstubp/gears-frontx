@@ -344,10 +344,10 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
         // @cpt-end:cpt-frontx-telemetry-flow-connector-delivery-connect-backend:p1:inst-check-no-connector-setup
         // @cpt-begin:cpt-frontx-telemetry-flow-connector-delivery-connect-backend:p1:inst-connector-setup
         // @cpt-begin:cpt-frontx-telemetry-flow-connector-delivery-connect-backend:p1:inst-check-collector-beside
-      } else if (telemetryState.collectorBesideConnectors) {
+      } else if (telemetryState.collectorSwitchIgnored) {
         // @cpt-begin:cpt-frontx-telemetry-flow-connector-delivery-connect-backend:p1:inst-collector-beside-connectors
         inspector.notice(
-          'The collector is on beside application connectors: both receive every record.',
+          'The collector switch is ignored: a client with application connectors does not use the collector.',
         );
         // @cpt-end:cpt-frontx-telemetry-flow-connector-delivery-connect-backend:p1:inst-collector-beside-connectors
       }

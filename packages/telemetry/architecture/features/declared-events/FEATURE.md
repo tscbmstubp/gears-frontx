@@ -312,7 +312,7 @@ The typed record call **MUST** build its record through the events manager's rec
 
 On every recording surface this design adds, a plugin or hook that throws during enrichment **MUST NOT** stop the record: the record **MUST** still be queued for the collector where the collector is on, and passed to the consent gate's stage. The failure **MUST** be reported once per hook function, as a development notice that names the hook kind, and **MUST** be silent under the production build-kind value. The failure **MUST NOT** reach the caller. The shipped `logEvent` **MUST** keep its rethrow, and its record goes no further, as shipped.
 
-**Verification**: A unit test with a plugin whose event hook throws, and with the collector switched on explicitly beside a test connector, asserts that a typed record still reaches the collector queue and the test connector, and that nothing reaches the caller. Unit tests run under both build-kind values: under the development value one notice appears however often the hook fails, and under the production value none appears. A further test asserts that the shipped `logEvent` still rethrows the same failure and that its record reaches neither the queue nor the connector.
+**Verification**: A unit test with a plugin whose event hook throws asserts that a typed record still reaches a test connector, and a second one without connectors asserts that it still reaches the collector queue; in both, nothing reaches the caller. Unit tests run under both build-kind values: under the development value one notice appears however often the hook fails, and under the production value none appears. A further test asserts that the shipped `logEvent` still rethrows the same failure and that its record reaches neither the queue nor the connector.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-declared-events-contained-enrichment`
@@ -332,6 +332,6 @@ On every recording surface this design adds, a plugin or hook that throws during
 - [x] A catalog in the namespace `frontx`, `page_view` or `session_start`, or in a namespace starting with `autocapture_`, fails to compile, and so does a catalog with a one-segment name.
 - [x] The catalog leaves nothing in the built code.
 - [x] The typed record call returns no value and no promise, and its record carries the identifier and trigger time the SDK assigns.
-- [x] With a plugin whose event hook throws and the collector switched on beside a test connector, a typed record still reaches the collector queue and the test connector, and nothing reaches the caller.
+- [x] With a plugin whose event hook throws, a typed record still reaches a test connector, or the collector queue in a client without connectors, and nothing reaches the caller.
 - [x] Under the development build-kind value, one notice appears for a failing hook function however often it fails; under the production value, none appears.
 - [x] The shipped `logEvent` still rethrows a hook's error and its record goes no further, and records without a catalog keep working.

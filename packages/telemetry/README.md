@@ -85,7 +85,7 @@ it cannot be started again.
 | `storagePrefix`     | `string`  | none       | Infix for the `localStorage` keys the SDK owns: `telemetry_{storagePrefix}_device_id` and `telemetry_{storagePrefix}_session`. Set it to keep two clients apart.   |
 | `sessionDuration`   | `number`  | `1800000`  | Inactivity window in milliseconds before a new session id is minted. 30 minutes.                                                                                  |
 | `connectors`        | `TelemetryConnector[]` | `[]` | Application connectors that receive every record. See *Connectors*. |
-| `collector`         | `boolean` | `true` without connectors, `false` with them | Switches the shipped collector (queue and POST) on or off. |
+| `collector`         | `boolean` | `true` without connectors | Switches the shipped collector (queue and POST) on or off in a client without connectors. Ignored with connectors, where the collector is always off. |
 | `consent`           | `{ unsetCountsAsGranted?: boolean; holdWhileUnknown?: boolean }` | `{ unsetCountsAsGranted: false, holdWhileUnknown: true }` | How the consent gate treats connectors while the application has not set consent. See *Consent*. |
 | `namespace`         | `string`  | none       | Required when a catalog is given; must equal the catalog's first name segment. See *Declared events*. |
 | `apiVersion`        | `number`  | `1`        | Event envelope version. `2` hoists fields shared by every record in a multi-record batch into `meta`, and drops `context_user_id` and `context_tenant_id`.         |
@@ -182,8 +182,8 @@ uses only the collector delivers as before. Gate it yourself by calling `start()
 user has agreed.
 
 `collector` switches the shipped collector (the queue and its POST). It defaults to on without
-connectors and off with them; turn it on to run both side by side (a development build says so in
-the console).
+connectors. A client with connectors does not use it: the switch is ignored there, and a
+development build says so in the console.
 
 Rules for connector code:
 
@@ -201,7 +201,7 @@ Rules for connector code:
   string keys, a set and byte data (typed arrays, `ArrayBuffer`, `DataView`) arrays, a number that
   is not finite becomes null, an undefined property is left out and an undefined array item becomes
   null. Data with no JSON form (a function, a symbol, a bigint or a cycle) never reaches a
-  connector; the failure is logged. The collector keeps the original record as before.
+  connector; the failure is logged.
 
 With no connector and the collector off, a production build stays silent: `start()` registers no
 plugin, installs no listener and writes nothing to storage, and recording calls return at once.

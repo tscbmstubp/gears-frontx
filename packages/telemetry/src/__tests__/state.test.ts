@@ -21,7 +21,7 @@ describe.each<BuildKind>(['production', 'development'])('telemetry state (%s bui
       expect(derive(undefined, undefined)).toEqual({
         state: 'WITH_CONNECTOR',
         collector: true,
-        collectorBesideConnectors: false,
+        collectorSwitchIgnored: false,
         acceptsReports: true,
       });
     });
@@ -52,7 +52,7 @@ describe.each<BuildKind>(['production', 'development'])('telemetry state (%s bui
       expect(result).toEqual({
         state: 'WITH_CONNECTOR',
         collector: false,
-        collectorBesideConnectors: false,
+        collectorSwitchIgnored: false,
         acceptsReports: true,
       });
     });
@@ -61,15 +61,15 @@ describe.each<BuildKind>(['production', 'development'])('telemetry state (%s bui
       expect(derive([connector], undefined, false).state).toBe('WITH_CONNECTOR');
     });
 
-    test('connector, collector on -> beside-connectors flag', () => {
+    test('connector, collector switched on -> the collector stays off and the switch is flagged as ignored', () => {
       const result = derive([connector], true);
       expect(result.state).toBe('WITH_CONNECTOR');
-      expect(result.collector).toBe(true);
-      expect(result.collectorBesideConnectors).toBe(true);
+      expect(result.collector).toBe(false);
+      expect(result.collectorSwitchIgnored).toBe(true);
     });
 
     test('connector, collector off -> no flag', () => {
-      expect(derive([connector], false).collectorBesideConnectors).toBe(false);
+      expect(derive([connector], false).collectorSwitchIgnored).toBe(false);
     });
   });
 
