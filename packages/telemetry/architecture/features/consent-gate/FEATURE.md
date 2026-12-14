@@ -142,7 +142,7 @@ This feature replaces the step `inst-pass-at-once` of `cpt-frontx-telemetry-algo
 - The application calls `setConsent` after destroy, or from a connector's flush or shutdown handler while destroy runs: the call is ignored.
 - The application calls `setConsent` with a value that is not one of the three states: nothing changes, nothing is passed, and the shipped logger reports an error.
 - A connector handler calls `setConsent` while the gate is dispatching to it: the call waits and runs right after the running gate operation, so every connector sees the same order of consent changes.
-- The application calls `setConsent` before start: the state is kept, and nothing reaches connectors until dispatch opens.
+- The application calls `setConsent` before start: the state is kept, and nothing reaches connectors until dispatch opens. In a client with a consent source the read at start then replaces it, as the consent-source feature defines; the call's effect on an identity kept before start, and its announcement, stay.
 
 **Steps**:
 1. [x] - `p1` - Developer creates the client, optionally supplying the `consent` option with `unsetCountsAsGranted` and `holdWhileUnknown` - `inst-set-create-client`

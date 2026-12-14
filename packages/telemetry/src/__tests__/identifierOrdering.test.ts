@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TelemetryConsentState } from '../connectors/types';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryService } from '../services/types';
-import { nothingStored } from './helpers/consentSource';
+import { ownStoredAnswer } from './helpers/consentSource';
 import type { LogEvent, TelemetryPlugin } from '../utils/types';
 import { DEVICE_KEY, SESSION_KEY, storageStandIn, storedSession } from './helpers/storageStandIn';
 
@@ -97,17 +97,21 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
         logEvent = context.logEvent;
       },
     };
-    const telemetry = createTelemetryWithBuildKind(
-      {
-        appName: 'app',
-        appVersion: '1',
-        autocapture: false,
-        navigationCapture: false,
-        connectors: [{}],
-        consent: { unsetCountsAsGranted: scenario.unsetCountsAsGranted, source: nothingStored },
-      },
-      'production',
-    ).plugin(probe);
+    // Each client reads its own stored answer, which its consent calls write first.
+    const owned = ownStoredAnswer<TelemetryService>();
+    const telemetry = owned.follow(
+      createTelemetryWithBuildKind(
+        {
+          appName: 'app',
+          appVersion: '1',
+          autocapture: false,
+          navigationCapture: false,
+          connectors: [{}],
+          consent: { unsetCountsAsGranted: scenario.unsetCountsAsGranted, source: owned.source },
+        },
+        'production',
+      ).plugin(probe),
+    );
     const client: ClientState = {
       telemetry,
       lifecycle: 'created',

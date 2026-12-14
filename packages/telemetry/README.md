@@ -189,8 +189,11 @@ function onConsentAnswer(answer: 'granted' | 'denied') {
 ```
 
 - **At `start()`** the client reads the source once, after it opened its tab channel and before the
-  connectors learn the state, unless `setConsent` was called before `start()`. A returning user
-  whose stored answer is `'granted'` starts granted and keeps the stored device id and session.
+  connectors learn the state. It reads it also when `setConsent` was called before `start()`, and
+  the source's answer wins: another tab may have stored a different answer in the meantime. The
+  earlier call still counts for an identity given before start and is still announced to the other
+  tabs. A returning user whose stored answer is `'granted'` starts granted and keeps the stored
+  device id and session.
 - **When another tab calls `setConsent`** the client reads the source again and applies the
   answer, without telling the other tabs again. See *Other tabs*.
 - **A failing source counts as denied.** A source that throws, or returns anything else, a promise
@@ -531,9 +534,9 @@ A client with connectors writes the two keys only while consent is granted:
 
 - **Granted** (set before or after `start()`, or unknown with `consent.unsetCountsAsGranted: true`):
   both keys are in `localStorage`. A stored device id and a stored session that is still active are
-  taken over, so a returning user keeps them. Have the consent source return `'granted'`, or call
-  `setConsent('granted')` before `start()`, for that; a client that starts without the grant
-  removes the stored keys.
+  taken over, so a returning user keeps them. Have the consent source return `'granted'` for that;
+  its answer at start replaces a `setConsent` call made before `start()`, and a client that starts
+  without the grant removes the stored keys.
 - **Unknown or denied**: both keys are removed, and removed again each time such a state is set.
   Records still carry a device id and a session. They live in memory and end with the page.
 - `resetIdentity()` replaces both. Under a grant the new pair is written; otherwise it stays in

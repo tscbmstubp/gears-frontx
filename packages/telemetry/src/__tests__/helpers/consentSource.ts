@@ -18,3 +18,20 @@ export function storedAnswer(initial: TelemetryConsentState = 'unknown') {
     },
   };
 }
+
+// A source over the client's own stored answer: the client's `setConsent` stores each valid state
+// first, as an application does, so the read at start gives the state the test set before start.
+export function ownStoredAnswer<T extends { setConsent: (state: TelemetryConsentState) => void }>() {
+  const answer = storedAnswer();
+  const follow = (telemetry: T): T => {
+    const setConsent = telemetry.setConsent;
+    telemetry.setConsent = (state) => {
+      if (state === 'unknown' || state === 'granted' || state === 'denied') {
+        answer.write(state);
+      }
+      setConsent(state);
+    };
+    return telemetry;
+  };
+  return { source: answer.source, follow };
+}

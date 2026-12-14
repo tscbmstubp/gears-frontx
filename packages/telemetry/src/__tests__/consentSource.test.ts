@@ -254,14 +254,37 @@ describe('the read at start', () => {
     }
   });
 
-  it('is not run when consent was set before start', () => {
-    const p = page();
-    p.answer.write('granted');
+  it('replaces a grant set before start with the denial the source returns', () => {
+    const p = page(seeded());
+    const c = p.client('a');
+    c.telemetry.identify('u');
+    c.telemetry.setConsent('granted');
+    // Another tab stored a denial before this tab's channel opened.
+    p.answer.write('denied');
+    c.telemetry.start();
+    expect(c.reads).toHaveLength(1);
+    expect(c.onConsentChange.mock.calls).toEqual([['denied']]);
+    expect(c.onIdentityChange).not.toHaveBeenCalled();
+    expect(p.stored()).toEqual({ session: undefined, device: undefined });
+    const made = c.record();
+    expect(made?.device).not.toBe('stored-device');
+    expect(made?.session).not.toBe('stored-session');
+    expect(c.onRecord).not.toHaveBeenCalled();
+  });
+
+  it('replaces a denial set before start with the grant the source returns', () => {
+    const p = page(seeded());
     const c = p.client('a');
     c.telemetry.setConsent('denied');
+    // Another tab stored a grant before this tab's channel opened.
+    p.answer.write('granted');
     c.telemetry.start();
-    expect(c.reads).toHaveLength(0);
-    expect(c.onConsentChange.mock.calls).toEqual([['denied']]);
+    expect(c.reads).toHaveLength(1);
+    expect(c.onConsentChange.mock.calls).toEqual([['granted']]);
+    expect(c.record()).toEqual({ session: 'stored-session', device: 'stored-device' });
+    expect(p.stored()).toEqual({ session: 'stored-session', device: 'stored-device' });
+    // The call before start is still announced right after the start pass.
+    expect(p.postsOf(c.instance()).map((call) => call.value)).toEqual([{ kind: 'consent' }]);
   });
 
   it('is run when the only call before start had an invalid value', () => {

@@ -53,8 +53,6 @@ export type ConsentGateState = {
   regrantMarker: boolean;
   /** The destroy second guard. */
   closed: boolean;
-  /** Raised by a valid setConsent call made before start; start then does not read the consent source. */
-  setBeforeStart: boolean;
   /** One operation at a time. */
   busy: boolean;
   /** Operations that arrived while one was running. */
@@ -70,8 +68,6 @@ export type ConsentGateAccessor = {
   marker: () => boolean;
   queueSize: () => number;
   closed: () => boolean;
-  /** Whether a valid setConsent call was made before start. */
-  setBeforeStart: () => boolean;
 };
 
 const HOLD_LIMIT = 1000;
@@ -202,7 +198,6 @@ export function createConsentGate(params: {
     keptIdentity: undefined,
     regrantMarker: false,
     closed: false,
-    setBeforeStart: false,
     busy: false,
     queue: [],
   };
@@ -521,15 +516,6 @@ export function createConsentGate(params: {
       return;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-check-valid
-    // A valid call before start means start does not read the consent source. Dispatch opens at
-    // start, so a call the source itself makes while start reads it does not count.
-    // @cpt-begin:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-set
-    // @cpt-begin:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-set-again
-    if (!deps.isDispatchOpen()) {
-      state.setBeforeStart = true;
-    }
-    // @cpt-end:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-set-again
-    // @cpt-end:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-set
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-update
     const before = effectiveState();
     setState(next);
@@ -893,7 +879,6 @@ export function createConsentGate(params: {
       marker: () => state.regrantMarker,
       queueSize: () => state.queue.length,
       closed: () => state.closed,
-      setBeforeStart: () => state.setBeforeStart,
     },
     testHooks: {
       setState,

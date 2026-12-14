@@ -6,9 +6,10 @@ import type { BuildKind } from '../build/kind';
 import { createConsentGate, type IdentityDeps } from '../connectors/consentGate';
 import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
+import type { TelemetryService } from '../services/types';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import type { TelemetryConfig } from '../utils/types';
-import { nothingStored } from './helpers/consentSource';
+import { nothingStored, ownStoredAnswer } from './helpers/consentSource';
 
 const baseConfig: TelemetryConfig = {
   appName: 'app',
@@ -63,15 +64,16 @@ afterEach(() => {
 
 describe.each<BuildKind>(['production', 'development'])('consent through the client (%s)', (buildKind) => {
   function client(calls: Call[], extra: Partial<TelemetryConfig> = {}, connector?: TelemetryConnector) {
-    return createTelemetryWithBuildKind(
+    const stored = ownStoredAnswer<TelemetryService>();
+    return stored.follow(createTelemetryWithBuildKind(
       {
         ...baseConfig,
         connectors: [connector ?? recordingConnector(calls)],
         ...extra,
-        consent: { source: nothingStored, ...extra.consent },
+        consent: { source: stored.source, ...extra.consent },
       },
       buildKind,
-    );
+    ));
   }
 
   it('no record and no identity reach a connector before a grant', () => {

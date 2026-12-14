@@ -854,7 +854,6 @@ describe('consent gate: a state from the consent source', () => {
     expect(announce).not.toHaveBeenCalled();
     expect(store.consentState).not.toHaveBeenCalled();
     expect(store.start).not.toHaveBeenCalled();
-    expect(gate.accessor.setBeforeStart()).toBe(false);
   });
 });
 

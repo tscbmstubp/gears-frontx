@@ -3,8 +3,8 @@
 // cpt-frontx-telemetry-dod-consent-source-ordering: every client has a consent source that reads
 // one stored answer the tabs share, each consent call writes that answer first, and a consent
 // change in one tab takes effect in the others: after every delivery of a consent message the
-// receiving tab is under the stored answer, and a tab with no consent set before start starts
-// under it.
+// receiving tab is under the stored answer, and every tab starts under it, also after a consent
+// call before start.
 //
 // The test drives real clients, each tab a client on one browser-storage stand-in and one
 // channel stand-in with held delivery, under fake timers. A delivery is its own event, so the
@@ -56,8 +56,6 @@ type Tab = {
   telemetry: TelemetryService;
   lifecycle: 'created' | 'started' | 'destroyed';
   consent: TelemetryConsentState;
-  /** A consent call was made before start, so start does not read the source. */
-  setBeforeStart: boolean;
   /** The snapshot of the last reset called before start; posted as one pending announcement. */
   pendingReset: Snapshot | undefined;
   /** The channel instance this tab's client opened at start. */
@@ -152,7 +150,6 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
       telemetry,
       lifecycle: 'created',
       consent: 'unknown',
-      setBeforeStart: false,
       pendingReset: undefined,
       instance: undefined,
       existed: new Set(),
@@ -291,13 +288,10 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
           const instancesBefore = channel.instances.length;
           tab.telemetry.start();
           tab.lifecycle = 'started';
-          if (!tab.setBeforeStart) {
-            tab.consent = answer;
-          }
+          // The read at start replaces any state a consent call before start set.
+          tab.consent = answer;
           if (observed(tab) !== effective(tab)) {
-            throw new BrokenPromise(
-              `the tab started ${String(observed(tab))}, not ${effective(tab)}${tab.setBeforeStart ? '' : ` as the stored answer ${answer} gives`}`,
-            );
+            throw new BrokenPromise(`the tab started ${String(observed(tab))}, not ${effective(tab)} as the stored answer ${answer} gives`);
           }
           tab.instance = channel.instances[instancesBefore];
           linkPostedReset(postsBefore, tab.pendingReset);
@@ -311,9 +305,6 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
           answer = move.event as TelemetryConsentState;
           tab.telemetry.setConsent(move.event as TelemetryConsentState);
           tab.consent = move.event as TelemetryConsentState;
-          if (tab.lifecycle === 'created') {
-            tab.setBeforeStart = true;
-          }
           removesKeys(tab);
           break;
         case 'reset': {

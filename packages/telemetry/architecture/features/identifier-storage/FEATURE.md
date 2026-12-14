@@ -72,7 +72,7 @@ The store has no public method. The client builds it, the consent gate tells it 
 
 Out of scope:
 - Tab sync, `cpt-frontx-telemetry-component-tab-sync`: the broadcast channel, the consent and reset messages, and applying another tab's change belong to the tab-sync feature. The identity reset here is one operation with no knowledge of tabs. For a reset another tab reports, the consent gate's identity reset calls it as for the client's own.
-- The consent source option and its read at start. Here the first mode comes from the state the gate has at start, which the application can set through `setConsent` before start.
+- The consent source option and its read at start. Here the first mode comes from the state the gate has at start. In a client with application connectors and a consent source that is the answer the read at start returns, which replaces any state set through `setConsent` before start, as the consent-source feature defines.
 - The catalog version.
 - The event naming convention.
 - The flow sequence number.
@@ -137,7 +137,7 @@ The consent gate calls the store from four of the consent-gate feature's algorit
 
 **Steps**:
 1. [x] - `p1` - Developer creates the client with at least one application connector; the client builds the identifier store, which reads and writes nothing yet - `inst-fc-create`
-2. [x] - `p1` - Developer may call `setConsent` before start; the gate keeps the state and the store does nothing - `inst-fc-consent-before-start`
+2. [x] - `p1` - Developer may call `setConsent` before start; the gate keeps the state until the read at start of the consent source replaces it, and the store does nothing - `inst-fc-consent-before-start`
 3. [x] - `p1` - Developer starts the client; the gate's start pass gives the store its first mode, using `cpt-frontx-telemetry-algo-identifier-storage-start` - `inst-fc-start`
 4. [x] - `p1` - Application records events; the session plugin takes the session through `cpt-frontx-telemetry-algo-identifier-storage-session-read` and the device plugin takes the device identifier through `cpt-frontx-telemetry-algo-identifier-storage-device-identifier` - `inst-fc-record`
 5. [x] - `p1` - Application calls `setConsent(state)`; the gate's consent change tells the store the effective state, using `cpt-frontx-telemetry-algo-identifier-storage-consent-state`, before it passes anything to connectors - `inst-fc-set-consent`
@@ -155,17 +155,17 @@ The consent gate calls the store from four of the consent-gate feature's algorit
 **Realizes**: `cpt-frontx-telemetry-seq-connector-delivery-under-consent`
 
 **Success Scenarios**:
-- The end user granted consent on an earlier page load, and the application stored that answer. On this page load the application calls `setConsent('granted')` before start. The client starts in browser storage and takes over the stored device identifier, and the stored session if it is still within the inactivity window.
+- The end user granted consent on an earlier page load, and the application stored that answer. On this page load the client reads that answer through the consent source at start; a `setConsent('granted')` call before start is allowed and replaced by the read. The client starts in browser storage and takes over the stored device identifier, and the stored session if it is still within the inactivity window.
 - The stored session has expired. The client keeps the stored device identifier and the first refresh makes a new session, with the session-start event, as shipped.
 
 **Error Scenarios**:
 - The application calls `resetIdentity()` before start: the client does not take over the stored device identifier and writes a new one, and treats the stored session as absent.
-- The application does not set the grant before start and its consent source does not return granted: the client starts in memory and removes both keys, so the stored device identifier is lost for the next page load.
+- The consent source does not return granted at start, also after a `setConsent('granted')` call before start: the client starts in memory and removes both keys, so the stored device identifier is lost for the next page load.
 - Reading browser storage throws at start: the client makes its own identifiers and tries to write them.
 
 **Steps**:
 1. [x] - `p1` - End user returns, having granted consent on an earlier visit - `inst-ru-user-returns`
-2. [x] - `p1` - Application reads the answer it stored and calls `setConsent('granted')` before start - `inst-ru-set-before-start`
+2. [x] - `p1` - At start the client reads the answer the application stored through the consent source, after any `setConsent` call before start, whose state the read replaces - `inst-ru-set-before-start`
 3. [x] - `p1` - Application starts the client; the store starts in browser storage, using `cpt-frontx-telemetry-algo-identifier-storage-start` - `inst-ru-start`
 4. [x] - `p1` - The store takes over the stored device identifier and a valid stored session, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage` - `inst-ru-take-over`
 5. [x] - `p1` - The session plugin finds the taken-over session at setup and records no session-start event; with no valid stored session the first refresh makes one and the event is recorded - `inst-ru-session-start`
@@ -462,9 +462,9 @@ A client without application connectors that collects, the collector-only client
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-mode-follows-consent`
 
-In a client with application connectors, the store **MUST** be in browser storage while the effective state is granted and in memory while it is unknown or denied. It **MUST** take its first mode at start from the state the gate has then, including a state set before start, and **MUST NOT** read, write or remove anything before start.
+In a client with application connectors, the store **MUST** be in browser storage while the effective state is granted and in memory while it is unknown or denied. It **MUST** take its first mode at start from the state the gate has then, which in a client with a consent source is the answer of the read at start, and **MUST NOT** read, write or remove anything before start.
 
-**Verification**: Unit tests on the store start it under each of the three states and assert the mode through the accessor. Tests on the client set consent before start to each of the three states, with `unsetCountsAsGranted` off and on, and assert through browser storage whether the pair is stored. A test calls `setConsent` before start with a storage stand-in that records every call, and asserts no call before start. Tests change consent after start in every direction and assert the mode after each change.
+**Verification**: Unit tests on the store start it under each of the three states and assert the mode through the accessor. Tests on the client store each of the three states where the client's consent source reads it and set it before start, with `unsetCountsAsGranted` off and on, and assert through browser storage whether the pair is stored. A test calls `setConsent` before start with a storage stand-in that records every call, and asserts no call before start. Tests change consent after start in every direction and assert the mode after each change.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-identifier-storage-start`

@@ -55,18 +55,19 @@ A few terms used throughout:
 - A locked gate is the consent gate of a client with application connectors and no consent source. Its effective state is denied whatever state the application sets and whatever `unsetCountsAsGranted` says. It applies every consent rule of the consent-gate feature as for denied, so its connectors receive the denied state once from the start pass, and after that no record, no identity change and no consent change. Its client opens no channel, and the lock notice is its only development notice about consent. `cpt-frontx-telemetry-algo-consent-source-lock` defines it. The DESIGN calls this keeping the gate closed. This feature says locked so it is not confused with the closed gate after the consent gate's destroy drop. A locked client is a client whose gate is locked.
 - The lock notice is the development notice a locked client shows once at start. It says that the client has application connectors and no consent source, so its effective consent state is denied: connectors receive the denied state once at start, and after that no record, no identity change and no consent change.
 - The effective state is the consent gate's effective consent state, as the consent-gate feature defines it.
-- Set before start means that the application made at least one valid `setConsent` call before `start()`. An invalid value sets nothing and does not count.
 - A consent message is a tab message of the kind `'consent'`, as the tab-sync feature defines it. It carries no consent state.
 - A development notice is a console message that only the development build shows, through the dev inspector.
 
 How the parts connect:
 - The consent options carry the source beside `unsetCountsAsGranted` and `holdWhileUnknown`. The configuration type requires it when application connectors are supplied. A client without application connectors needs none and does not read one it is given; nothing in this feature applies to it.
 - The client decides at construction whether its gate is locked, using `cpt-frontx-telemetry-algo-consent-source-lock`. The gate reads the lock before every read of the effective state, ahead of the steps of `cpt-frontx-telemetry-algo-consent-gate-effective-state`.
-- In a client that is not locked, start runs the tab-sync lifecycle's channel open, `inst-lc-open` of `cpt-frontx-telemetry-flow-tab-sync-lifecycle`, and then the read at start, `cpt-frontx-telemetry-algo-consent-source-start-read`, before `cpt-frontx-telemetry-algo-consent-gate-start-pass`. The read gives the result to the gate as its set state, unless consent was set before start. The start pass then gives the identifier store its first mode and every connector the effective state once. The plugins' set-up and the first session read come later in start, so they meet the state read here.
+- In a client that is not locked, start runs the tab-sync lifecycle's channel open, `inst-lc-open` of `cpt-frontx-telemetry-flow-tab-sync-lifecycle`, and then the read at start, `cpt-frontx-telemetry-algo-consent-source-start-read`, before `cpt-frontx-telemetry-algo-consent-gate-start-pass`. The read gives the result to the gate as its set state, replacing any state set before start. The start pass then gives the identifier store its first mode and every connector the effective state once. The plugins' set-up and the first session read come later in start, so they meet the state read here.
 - Tab sync hands the client each consent message from another tab, at `inst-ap-consent` of `cpt-frontx-telemetry-algo-tab-sync-apply`, through the client's entry for a consent hand-off. This feature defines that entry as `cpt-frontx-telemetry-algo-consent-source-message-read`: it reads the source once and applies the result through `cpt-frontx-telemetry-algo-consent-gate-consent-change`, as a state the client applies from the consent source. Step `inst-chg-announce` of that algorithm skips such a state, so it is not announced again. Step `inst-chg-tell-store` tells the identifier store the effective state, so the identifiers follow as for any consent change.
 - In a locked client, the rules of `cpt-frontx-telemetry-algo-consent-source-lock` apply on top of `cpt-frontx-telemetry-flow-tab-sync-lifecycle`, `cpt-frontx-telemetry-algo-tab-sync-announce` and `cpt-frontx-telemetry-algo-consent-gate-start-pass`: start skips the channel open and the pending-announcement step, tab sync drops every announcement the gate asks for, and the start pass shows no hint notice.
 
 Why the read at start comes after the channel opens. In a tab that reads the source at start, a change another tab makes before the channel opens is visible in what the read returns, and a change made after it arrives as a consent message once start has returned. The application stores its answer before it calls `setConsent`, so the answer a tab reads is never older than the message that made it read.
+
+Why the read at start runs also after a `setConsent` call before start. A state set before start can be stale: another tab can store a different answer before this tab's channel opens, and no message arrives for that change. The read at start sees it, so its result replaces the state set before start. The call is still handled by the consent gate when it is made: an identity given before start is kept or dropped by it, and its announcement is posted after the start pass.
 
 Why a failing read counts as denied, also when `unsetCountsAsGranted` is on. A failing source then never ends in a grant. The read gives denied, not unknown, so the option that turns unknown into granted does not apply to it. A source that returns `'unknown'` does not fail: with that option on, its effective state is granted.
 
@@ -145,7 +146,7 @@ The read at start sits in the client's start after `inst-lc-open` and before `cp
 - A returning user granted on an earlier visit. The application creates the client with connectors and a source that returns `'granted'`, and starts it. The client reads the source after the channel opens, and the start pass starts the gate granted. The identifier store takes browser storage as its first mode, so the stored identifiers stay, and connectors learn granted once.
 - A first visit. The source returns `'unknown'`. The client starts unknown, records wait in the hold, and the stored keys are removed.
 - The source returns `'unknown'` and `unsetCountsAsGranted` is on. The effective state is granted: the stored identifiers stay and connectors learn granted once.
-- The application calls `setConsent` before start. The client does not read the source at start, and starts under the state set.
+- The application calls `setConsent('granted')` before start and the source returns `'denied'`, because another tab stored a denial. The client reads the source at start and starts denied: the read replaces the state set before start, connectors learn denied once, and the stored identifiers are removed.
 - The environment has no `BroadcastChannel`. Tab sync cannot open its channel, and the client still reads the source at start.
 
 **Error Scenarios**:
@@ -158,9 +159,9 @@ The read at start sits in the client's start after `inst-lc-open` and before `cp
 
 **Steps**:
 1. [x] - `p1` - Developer creates the client with at least one application connector and supplies the consent source in the consent options - `inst-st-create`
-2. [x] - `p1` - Developer may call `setConsent` before start; the gate keeps the state, as the consent-gate feature defines - `inst-st-before-start`
+2. [x] - `p1` - Developer may call `setConsent` before start; the gate handles the call as the consent-gate feature defines, and the read at start replaces the state it set - `inst-st-before-start`
 3. [x] - `p1` - Developer starts the client; after dispatch opens, the tab-sync lifecycle opens the channel at `inst-lc-open` of `cpt-frontx-telemetry-flow-tab-sync-lifecycle` - `inst-st-open`
-4. [x] - `p1` - The client reads the source unless consent was set before start, and gives the result to the gate, using `cpt-frontx-telemetry-algo-consent-source-start-read` - `inst-st-read`
+4. [x] - `p1` - The client reads the source and gives the result to the gate, replacing any state set before start, using `cpt-frontx-telemetry-algo-consent-source-start-read` - `inst-st-read`
 5. [x] - `p1` - The consent gate's start pass gives the identifier store its first mode and every connector the effective state once, using `cpt-frontx-telemetry-algo-consent-gate-start-pass` - `inst-st-start-pass`
 6. [x] - `p1` - Start goes on: tab sync posts its pending announcements, then the plugins are set up and the session is first read, under the state read at step `inst-st-read` - `inst-st-go-on`
 7. [x] - `p1` - **RETURN** the client from `start()`; a failing read throws nothing - `inst-st-return`
@@ -241,16 +242,15 @@ The read at start and the read on a consent message both call this. It is the on
 
 The client's start calls this in a client with application connectors whose gate is not locked. It begins after `inst-lc-open` of `cpt-frontx-telemetry-flow-tab-sync-lifecycle` and runs at the place `inst-lc-start-pass` of that flow names, before `cpt-frontx-telemetry-algo-consent-gate-start-pass`. It runs also when tab sync could not open its channel. The plugins' set-up and the first session read come later in start. The shipped start guards return before this point for a missing `window`, a second start and a start after destroy. A locked client and a client without application connectors do not call this.
 
-**Input**: A client with application connectors and a consent source, whose dispatch and channel open have run, and whether consent was set before start
+**Input**: A client with application connectors and a consent source, whose dispatch and channel open have run
 
-**Output**: The gate's set state, or nothing when consent was set before start
+**Output**: The gate's set state, which replaces any state set before start, or nothing when the source destroyed the client
 
 **Steps**:
-1. [x] - `p1` - **IF** consent was set before start, **RETURN** nothing; the state set stays and the source is not read at start - `inst-sr-check-set`
-2. [x] - `p1` - Read the source, using `cpt-frontx-telemetry-algo-consent-source-read` - `inst-sr-read`
-3. [x] - `p1` - **IF** the read gave no result, because the source destroyed the client, **RETURN** nothing; start returns as for a destroy during start - `inst-sr-destroyed`
-4. [x] - `p1` - Give the result to the gate as its set state. Nothing reaches a connector, the identifier store or tab sync at this step, and nothing is announced: the start pass that follows tells the store and every connector the effective state once. A throw from the gate here is not caught by this feature and reaches the caller of `start()` as a throw from the start pass does - `inst-sr-give-gate`
-5. [x] - `p1` - **RETURN** nothing; start goes on to `cpt-frontx-telemetry-algo-consent-gate-start-pass` - `inst-sr-return`
+1. [x] - `p1` - Read the source, using `cpt-frontx-telemetry-algo-consent-source-read` - `inst-sr-read`
+2. [x] - `p1` - **IF** the read gave no result, because the source destroyed the client, **RETURN** nothing; start returns as for a destroy during start - `inst-sr-destroyed`
+3. [x] - `p1` - Give the result to the gate as its set state, replacing any state set before start. Nothing reaches a connector, the identifier store or tab sync at this step, and nothing is announced: the start pass that follows tells the store and every connector the effective state once. A throw from the gate here is not caught by this feature and reaches the caller of `start()` as a throw from the start pass does - `inst-sr-give-gate`
+4. [x] - `p1` - **RETURN** nothing; start goes on to `cpt-frontx-telemetry-algo-consent-gate-start-pass` - `inst-sr-return`
 
 ### The Read On A Consent Message
 
@@ -294,19 +294,17 @@ The client calls this at construction, before it builds tab sync and the consent
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-state-consent-source-use`
 
-**States**: unread, set before start, read at start, locked, destroyed
+**States**: unread, read at start, locked, destroyed
 
 **Initial State**: locked for a client with application connectors and no consent source; unread for a client with application connectors and a source
 
-A client without application connectors has no such state: it never reads a source. Destroyed is terminal. Locked lasts until destroy. A read on a consent message happens in set before start or read at start and does not change the state. The client is single-use, so no state returns to unread.
+A client without application connectors has no such state: it never reads a source. Destroyed is terminal. Locked lasts until destroy. A valid `setConsent` call before start leaves the machine unread: the read at start replaces the state it set. A read on a consent message happens in read at start and does not change the state. The client is single-use, so no state returns to unread.
 
 **Transitions**:
-1. [x] - `p1` - **FROM** unread **TO** set before start **WHEN** the application makes a valid `setConsent` call before start; start will not read the source - `inst-us-set`
-2. [x] - `p1` - **FROM** set before start **TO** set before start **WHEN** the application makes another `setConsent` call before start; the gate keeps the last valid state - `inst-us-set-again`
-3. [x] - `p1` - **FROM** unread **TO** read at start **WHEN** start reaches the read after the channel open; the result, or denied for a failing read, becomes the gate's set state - `inst-us-read`
-4. [x] - `p1` - **FROM** set before start or read at start **TO** the same state **WHEN** a consent message from another tab is handed to the client; the source is read once and the result applied without announcing it - `inst-us-message`
-5. [x] - `p1` - **FROM** locked **TO** locked **WHEN** the application calls `setConsent`, starts the client or resets the user; the effective state stays denied and no channel opens - `inst-us-locked`
-6. [x] - `p1` - **FROM** unread, set before start, read at start or locked **TO** destroyed **WHEN** destroy runs, also when the source makes it while it runs; nothing is read or applied afterwards - `inst-us-destroyed`
+1. [x] - `p1` - **FROM** unread **TO** read at start **WHEN** start reaches the read after the channel open; the result, or denied for a failing read, becomes the gate's set state, replacing any state set before start - `inst-us-read`
+2. [x] - `p1` - **FROM** read at start **TO** read at start **WHEN** a consent message from another tab is handed to the client; the source is read once and the result applied without announcing it - `inst-us-message`
+3. [x] - `p1` - **FROM** locked **TO** locked **WHEN** the application calls `setConsent`, starts the client or resets the user; the effective state stays denied and no channel opens - `inst-us-locked`
+4. [x] - `p1` - **FROM** unread, read at start or locked **TO** destroyed **WHEN** destroy runs, also when the source makes it while it runs; nothing is read or applied afterwards - `inst-us-destroyed`
 
 ## 5. Definitions of Done
 
@@ -330,9 +328,9 @@ The consent options **MUST** carry the consent source beside `unsetCountsAsGrant
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-start-read`
 
-In a client with application connectors and a source, start **MUST** read the source once, after the channel open and before the consent gate's start pass, the plugins' set-up and the first session read, unless consent was set before start. It **MUST** read it also when tab sync could not open its channel. The result **MUST** become the gate's set state with nothing passed to connectors at the read, so every connector learns the effective state once, from the start pass. A returning user whose source returns granted, or unknown with `unsetCountsAsGranted` on, **MUST** keep the stored identifiers. A throw from the gate while it takes the result **MUST** reach the caller of `start()`.
+In a client with application connectors and a source, start **MUST** read the source once, after the channel open and before the consent gate's start pass, the plugins' set-up and the first session read, also when the application called `setConsent` before start, and the result **MUST** replace the state that call set. It **MUST** read it also when tab sync could not open its channel. The result **MUST** become the gate's set state with nothing passed to connectors at the read, so every connector learns the effective state once, from the start pass. A returning user whose source returns granted, or unknown with `unsetCountsAsGranted` on, **MUST** keep the stored identifiers. A throw from the gate while it takes the result **MUST** reach the caller of `start()`.
 
-**Verification**: A unit test gives the channel stand-in, the browser-storage stand-in, the source and a connector's consent handler one call log, starts a client, and asserts the order: the channel is constructed and listened to, the source is called, the first storage call, then the consent handler. A test starts a client whose source returns granted on storage that holds a valid session and a device identifier, and asserts that its first record carries both and that the connector's consent handler was called once, with granted. The same test with the source returning unknown and `unsetCountsAsGranted` on asserts the same. Tests with the source returning unknown and the option off, and returning denied, assert the hold and the removal of both keys. A test calls `setConsent('denied')` before start with a source that returns granted, and asserts the source was not called at start and the client starts denied. A test calls `setConsent` with an invalid value before start and asserts the source is read. A test removes the channel stand-in from the environment and asserts the source is read at start and its result applied. A test makes the gate throw while it takes the result and asserts that `start()` throws that error and that tab sync posts nothing. A test destroys a client that has a source and was never started, and asserts no source call and no channel construction.
+**Verification**: A unit test gives the channel stand-in, the browser-storage stand-in, the source and a connector's consent handler one call log, starts a client, and asserts the order: the channel is constructed and listened to, the source is called, the first storage call, then the consent handler. A test starts a client whose source returns granted on storage that holds a valid session and a device identifier, and asserts that its first record carries both and that the connector's consent handler was called once, with granted. The same test with the source returning unknown and `unsetCountsAsGranted` on asserts the same. Tests with the source returning unknown and the option off, and returning denied, assert the hold and the removal of both keys. A test calls `setConsent('granted')` before start with a source that returns denied, and asserts the source was read once at start, the connector's consent handler was called once, with denied, and the stored identifiers were removed. A test calls `setConsent('denied')` before start with a source that returns granted on storage that holds a valid session and a device identifier, and asserts the client starts granted and keeps both. A test calls `setConsent` with an invalid value before start and asserts the source is read. A test removes the channel stand-in from the environment and asserts the source is read at start and its result applied. A test makes the gate throw while it takes the result and asserts that `start()` throws that error and that tab sync posts nothing. A test destroys a client that has a source and was never started, and asserts no source call and no channel construction.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-consent-source-start-read`
@@ -415,7 +413,7 @@ On each consent message from another tab, the client **MUST** read its source on
 
 The tab-sync ordering test **MUST** run every client with a consent source that reads one shared stored answer, and **MUST** check that a consent change in one tab takes effect in the others, besides the three promises the tab-sync feature states in `cpt-frontx-telemetry-dod-tab-sync-ordering`.
 
-**Verification**: The test in `src/__tests__/tabSyncOrdering.test.ts` gives every client, including a client created again in a destroyed tab as a page load, a source that reads one shared stored answer. Each `setConsent` event first writes its state to that answer. Every part of the test, exhaustive, targeted and random walk, keeps its sequences, settings and timeouts. With sources, the third promise reads: a forged or malformed message never sets a tab's effective state to anything but the one its source gives when the tab reads it, and a malformed message leads to no connector call and no browser-storage call. Besides the three promises, the test checks after every delivery of a consent message, posted by a tab or forged, that the receiving tab's effective state is the one the shared answer gives under that tab's options, and after every start that a tab with no state set before start starts under that answer. A broken check fails the test and prints the ordering.
+**Verification**: The test in `src/__tests__/tabSyncOrdering.test.ts` gives every client, including a client created again in a destroyed tab as a page load, a source that reads one shared stored answer. Each `setConsent` event first writes its state to that answer. Every part of the test, exhaustive, targeted and random walk, keeps its sequences, settings and timeouts. With sources, the third promise reads: a forged or malformed message never sets a tab's effective state to anything but the one its source gives when the tab reads it, and a malformed message leads to no connector call and no browser-storage call. Besides the three promises, the test checks after every delivery of a consent message, posted by a tab or forged, that the receiving tab's effective state is the one the shared answer gives under that tab's options, and after every start that the tab starts under that answer, also when it called `setConsent` before start. A broken check fails the test and prints the ordering.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-consent-source-start-read`
@@ -453,7 +451,7 @@ The package's checks **MUST** keep passing, and `cfs validate` **MUST** report n
 ## 6. Acceptance Criteria
 
 - [x] The consent options carry the consent source, and the configuration type requires it when application connectors are supplied; a client without application connectors needs none and never reads one.
-- [x] At start, after the channel open and before the consent gate's start pass, the client reads the source once, unless consent was set before start, also without `BroadcastChannel`, and connectors learn the result once from the start pass.
+- [x] At start, after the channel open and before the consent gate's start pass, the client reads the source once, also after a `setConsent` call before start, whose state its result replaces, and also without `BroadcastChannel`, and connectors learn the result once from the start pass.
 - [x] A returning user whose source returns granted starts granted and keeps the stored identifiers.
 - [x] A source that returns unknown with `unsetCountsAsGranted` on gives granted, at start and on a message: the identifiers are kept and connectors learn granted.
 - [x] A source that throws or returns anything but a consent state counts as denied and is logged, at start and on every read on a message, also with `unsetCountsAsGranted` on; a returned promise that rejects causes no unhandled rejection.

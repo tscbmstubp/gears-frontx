@@ -9,10 +9,11 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
+import type { TelemetryService } from '../services/types';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import type { LogEvent, TelemetryConfig, TelemetryPlugin } from '../utils/types';
 import { DEVICE_KEY, SESSION_KEY, storageStandIn, storedSession } from './helpers/storageStandIn';
-import { nothingStored } from './helpers/consentSource';
+import { ownStoredAnswer } from './helpers/consentSource';
 
 const T0 = new Date('2030-01-01T00:00:00Z').getTime();
 const MINUTE = 60_000;
@@ -80,15 +81,18 @@ function harness(
       consentCalls.push({ state, keys: [...stand.data.keys()].sort() });
     },
   };
-  const telemetry = createTelemetryWithBuildKind(
-    {
-      ...baseConfig,
-      connectors: options.connectors ?? [connector],
-      ...options.config,
-      consent: { source: nothingStored, ...options.config?.consent },
-    },
-    'development',
-  ).plugin(probe);
+  const owned = ownStoredAnswer<TelemetryService>();
+  const telemetry = owned.follow(
+    createTelemetryWithBuildKind(
+      {
+        ...baseConfig,
+        connectors: options.connectors ?? [connector],
+        ...options.config,
+        consent: { source: owned.source, ...options.config?.consent },
+      },
+      'development',
+    ).plugin(probe),
+  );
   built.push(telemetry);
   const record = () => {
     const made = logEvent?.('probe');

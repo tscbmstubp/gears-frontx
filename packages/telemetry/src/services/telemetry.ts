@@ -380,17 +380,13 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-read-source
   }
 
-  // The read at start, in a client with application connectors whose gate is not locked: unless
-  // consent was set before start, the source's answer becomes the gate's set state. Nothing reaches
+  // The read at start, in a client with application connectors whose gate is not locked: the
+  // source's answer becomes the gate's set state, replacing any state a call before start set,
+  // which another tab's stored answer may have outdated before the channel opened. Nothing reaches
   // a connector, the store or tab sync here; the start pass that follows tells them. A throw from
   // the gate reaches the caller of `start()`; the read itself never throws.
   // @cpt-algo:cpt-frontx-telemetry-algo-consent-source-start-read:p1
   function readSourceAtStart(source: TelemetryConsentSource): void {
-    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-check-set
-    if (gate.accessor.setBeforeStart()) {
-      return;
-    }
-    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-check-set
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-read
     const result = readConsentSource(source, { logger, isDestroyed });
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-read
@@ -416,8 +412,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     try {
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-ask-user
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-call-set-consent
-      // A returning user's stored grant is set here before `start()`, so the identifier store
-      // starts in browser storage and keeps the stored identifiers.
+      // A grant set here before `start()` is replaced by the consent source's answer at start.
       // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-set-before-start
       // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-call
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-before-start
@@ -569,10 +564,14 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     // destroy the client meanwhile; the start pass then returns at once.
     // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-start-pass
     try {
+      // A returning user's stored grant is read here, so the identifier store starts in browser
+      // storage and keeps the stored identifiers; it replaces any state set before start.
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-read
+      // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-set-before-start
       if (sourceUse.source !== undefined) {
         readSourceAtStart(sourceUse.source);
       }
+      // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-set-before-start
       // @cpt-end:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-read
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-start-client
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-start-pass
