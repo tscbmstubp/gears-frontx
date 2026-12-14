@@ -170,7 +170,7 @@ This feature attaches the microfrontend limit to the consent-gate feature's hold
 **Realizes**: `cpt-frontx-telemetry-seq-mfe-report-forwarding`
 
 **Success Scenarios**:
-- The handler calls `receiveReport` with a payload. Each declared event that passes the checks is recorded through the client with a shell-assigned identifier and trigger time, the declared namespace and the reported time. It then reaches the collector and the connectors as the shell's own records do.
+- The handler calls `receiveReport` with a payload. Each declared event that passes the checks is recorded through the client with a shell-assigned identifier and trigger time, the declared namespace and the reported time. It then reaches the connectors, or the collector in a client without connectors, as the shell's own records do.
 - While consent is unknown, the gate holds the records within the microfrontend limit and releases them with the shell's held records on a grant, in arrival order.
 
 **Error Scenarios**:
@@ -690,7 +690,7 @@ One entry that fails its checks, its enrichment or its recording **MUST NOT** st
 
 After recording at least one entry of a payload while the page is hidden, the receiver **MUST** ask dispatch for another flush and the events manager for an immediate collector drain. It **MUST NOT** do either while the page is visible.
 
-**Verification**: Unit tests set the page hidden, send a payload, and assert that every connector with a flush handler gets one more flush and the collector posts the record without waiting for the debounce. With the page visible, they assert neither happens.
+**Verification**: Unit tests set the page hidden, send a payload, and assert that every connector with a flush handler gets one more flush, and that in a client without connectors the collector posts the record without waiting for the debounce. With the page visible, they assert neither happens.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-microfrontend-reporting-receipt`
@@ -705,7 +705,7 @@ After recording at least one entry of a payload while the page is hidden, the re
 
 After the client is destroyed, the receiver **MUST** drop every payload silently, with no record, no notice and no logger output. Before the client starts, each accepted record **MUST** go through the record hand-off as the shell's own records do before start, so it is queued for the collector where the collector is on and reaches no connector. The namespace claim is still made.
 
-**Verification**: A unit test destroys the client, sends a valid payload, and asserts that the test connector and the collector receive nothing and the console and logger stay silent. A unit test calls `receiveReport` before `start()` with the collector on. It asserts that the record is in the collector queue, that the test connector receives nothing, and that a later payload for the same namespace from another entry identity is refused.
+**Verification**: A unit test destroys the client, sends a valid payload, and asserts that the test connector and the collector receive nothing and the console and logger stay silent. A unit test calls `receiveReport` before `start()` and asserts that the test connector receives nothing. A second one does the same in a client without connectors and asserts that the record is in the collector queue and that a later payload for the same namespace from another entry identity is refused.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-microfrontend-reporting-receipt`

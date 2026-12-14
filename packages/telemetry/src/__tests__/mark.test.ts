@@ -32,7 +32,6 @@ function setup(extra: Record<string, unknown> = {}) {
       autocapture: false,
       navigationCapture: false,
       url: 'https://collector.test/events',
-      collector: true,
       namespace: 'shell',
       connectors: [connector],
       ...extra,
@@ -61,7 +60,7 @@ describe('the microfrontend mark through the client', () => {
     telemetry.destroy();
   });
 
-  it('a hook, a connector and the collector see no key beyond a shell record plus the three fields', async () => {
+  it('a hook and a connector see no key beyond a shell record plus the three fields', async () => {
     const hooked: Record<string, string[]> = {};
     const { telemetry, records } = setup({ consent: { unsetCountsAsGranted: true } });
     telemetry.plugin({
@@ -80,7 +79,14 @@ describe('the microfrontend mark through the client', () => {
     expect(mfeKeys.filter((k) => !shellKeys.includes(k)).sort()).toEqual([...MFE_FIELDS].sort());
     expect(shellKeys.filter((k) => !mfeKeys.includes(k))).toEqual([]);
     expect(hooked['billing.one'].filter((k) => !hooked['shell.one'].includes(k)).sort()).toEqual([...MFE_FIELDS].sort());
-    // The collector's queue holds the original record.
+    telemetry.destroy();
+  });
+
+  it('without connectors, the collector sees no key beyond a shell record plus the three fields', async () => {
+    const { telemetry } = setup({ connectors: [] });
+    telemetry.start();
+    telemetry.logEvent('shell.one');
+    telemetry.receiveReport(report('billing.one'));
     telemetry.destroy();
     const sent: TelemetryApiPayload = JSON.parse(fetchMock.mock.calls[0][1].body);
     const values = Object.fromEntries(sent.records.map((r) => [r.value.name, Object.keys(r.value)]));

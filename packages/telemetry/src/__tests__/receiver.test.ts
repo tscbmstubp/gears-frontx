@@ -40,7 +40,7 @@ function setHidden() {
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
 }
 
-type Options = { buildKind?: BuildKind; collector?: boolean; start?: boolean; verbose?: boolean };
+type Options = { buildKind?: BuildKind; collectorOnly?: boolean; start?: boolean; verbose?: boolean };
 
 function client(options: Options = {}) {
   const records: TelemetryRecord[] = [];
@@ -58,8 +58,8 @@ function client(options: Options = {}) {
       consent: { unsetCountsAsGranted: true },
       url: 'https://collector.test/events',
       namespace: 'shell',
-      connectors: [connector],
-      collector: options.collector,
+      // A client delivers one way: with collectorOnly it has no connector and the collector is on.
+      connectors: options.collectorOnly ? [] : [connector],
       verbose: options.verbose,
     } as never,
     options.buildKind ?? 'production',
@@ -117,10 +117,13 @@ describe('payload-check', () => {
     ['101 entries', payload({ entries: Array.from({ length: 101 }, () => entry()) })],
   ])('refuses the whole payload: %s', (_label, value) => {
     spies();
-    const { telemetry, records } = client({ collector: true });
+    const { telemetry, records } = client();
     telemetry.receiveReport(value);
     expect(names(records)).toEqual([]);
     telemetry.destroy();
+    const collecting = client({ collectorOnly: true });
+    collecting.telemetry.receiveReport(value);
+    collecting.telemetry.destroy();
     expect(posted()).not.toContain('billing.');
   });
 
@@ -327,29 +330,39 @@ describe('entry-isolation', () => {
 });
 
 describe('hidden-page', () => {
-  it('a hidden page gets one more flush and an immediate collector post', () => {
+  it('a hidden page gets one more flush', () => {
     spies();
-    const { telemetry, flushes } = client({ collector: true });
+    const { telemetry, flushes } = client();
     setHidden();
     flushes.mockClear();
-    fetchMock.mockClear();
     telemetry.receiveReport(payload());
     expect(flushes).toHaveBeenCalledTimes(1);
+  });
+
+  it('without connectors, a hidden page gets an immediate collector post', () => {
+    spies();
+    const { telemetry } = client({ collectorOnly: true });
+    setHidden();
+    fetchMock.mockClear();
+    telemetry.receiveReport(payload());
     expect(posted()).toContain('billing.paid');
   });
 
   it('a visible page gets neither', () => {
     spies();
-    const { telemetry, flushes } = client({ collector: true });
+    const { telemetry, flushes } = client();
     flushes.mockClear();
     telemetry.receiveReport(payload());
     expect(flushes).not.toHaveBeenCalled();
+    const collecting = client({ collectorOnly: true });
+    fetchMock.mockClear();
+    collecting.telemetry.receiveReport(payload());
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('a hidden page with no recorded entry gets neither', () => {
     spies();
-    const { telemetry, flushes } = client({ collector: true });
+    const { telemetry, flushes } = client();
     setHidden();
     flushes.mockClear();
     telemetry.receiveReport(payload({ entries: [entry({ kind: 'weird' })] }));
@@ -360,7 +373,7 @@ describe('hidden-page', () => {
 describe('after-destroy', () => {
   it('drops silently: nothing recorded or posted, console and logger silent', () => {
     const console_ = spies();
-    const { telemetry, records } = client({ collector: true, buildKind: 'development', verbose: true });
+    const { telemetry, records } = client({ buildKind: 'development', verbose: true });
     telemetry.destroy();
     fetchMock.mockClear();
     for (const spy of Object.values(console_)) spy.mockClear();
@@ -371,12 +384,19 @@ describe('after-destroy', () => {
     for (const spy of Object.values(console_)) expect(spy).not.toHaveBeenCalled();
   });
 
-  it('before start: queued for the collector, no connector, claim still made', () => {
+  it('before start: no connector gets it', () => {
     spies();
-    const { telemetry, records } = client({ collector: true, start: false });
+    const { telemetry, records } = client({ start: false });
+    telemetry.receiveReport(payload());
+    expect(records).toEqual([]);
+    telemetry.destroy();
+  });
+
+  it('before start, without connectors: queued for the collector, claim still made', () => {
+    spies();
+    const { telemetry } = client({ collectorOnly: true, start: false });
     telemetry.receiveReport(payload());
     telemetry.receiveReport(payload({ mfe_entry_id: 'entry-b', entries: [entry({ name: 'billing.b' })] }));
-    expect(records).toEqual([]);
     telemetry.destroy();
     expect(posted()).toContain('billing.paid');
     expect(posted()).not.toContain('billing.b"');
