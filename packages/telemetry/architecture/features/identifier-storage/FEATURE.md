@@ -43,7 +43,6 @@ description: Feature specification of the telemetry identifier store: where the 
   - [Storage Failures Keep Records Whole](#storage-failures-keep-records-whole)
   - [Only The Store Touches The Keys](#only-the-store-touches-the-keys)
   - [The Gate Tells The Store First](#the-gate-tells-the-store-first)
-  - [The Collector Beside Connectors Carries The Store's Identifiers](#the-collector-beside-connectors-carries-the-stores-identifiers)
   - [Nothing After Destroy](#nothing-after-destroy)
   - [Every Ordering Keeps The Three Promises](#every-ordering-keeps-the-three-promises)
   - [Existing Tests And Artifact Checks Pass](#existing-tests-and-artifact-checks-pass)
@@ -621,21 +620,6 @@ In a client with application connectors, the consent gate **MUST** tell the stor
 **Touches**:
 - Entities: `TelemetryConsentState`, `Connector`
 
-### The Collector Beside Connectors Carries The Store's Identifiers
-
-- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-collector-beside-connectors`
-
-In a client with application connectors and the collector on, the collector's records **MUST** carry the session and device identifiers the store holds, in memory or stored, and **MUST** follow a reset with them.
-
-**Verification**: A unit test builds a client with a connector and the collector on, leaves consent unknown, records, and asserts the collector's records carry the store's in-memory pair while browser storage holds neither key. It resets and asserts the next collector record carries the new pair.
-
-**Implements**:
-- `cpt-frontx-telemetry-algo-identifier-storage-device-identifier`
-- `cpt-frontx-telemetry-algo-identifier-storage-session-read`
-
-**Touches**:
-- Entities: `Record`
-
 ### Nothing After Destroy
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-destroy`
@@ -695,7 +679,6 @@ The package's existing tests **MUST** keep passing, and `cfs validate` **MUST** 
 - [x] A storage read, write or removal that throws leaves every record with a session and a device identifier; a failed write, a failed removal and a failed read during a switch are logged.
 - [x] Only the store reads or writes the two keys.
 - [x] The consent gate tells the store the effective state before it passes a change to connectors.
-- [x] The collector beside connectors carries the store's identifiers.
 - [x] After destroy the store does nothing.
 - [x] The ordering test finds no ordering that breaks the three promises.
 - [x] The package's existing tests pass and `cfs validate` reports no error.

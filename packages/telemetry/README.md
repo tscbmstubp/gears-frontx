@@ -191,9 +191,6 @@ current gate step finishes, then runs in order. After `destroy()` nothing reache
 
 The shipped collector does not read the consent state, so an application that uses only the
 collector delivers as before. Gate it yourself by calling `start()` only once the user has agreed.
-A collector switched on beside connectors also sends whatever the consent state is. Its records
-carry the same device id and session as the connectors' records, from memory while consent is not
-granted.
 
 `collector` switches the shipped collector (the queue and its POST). It defaults to on without
 connectors. A client with connectors does not use it: the switch is ignored there, and a

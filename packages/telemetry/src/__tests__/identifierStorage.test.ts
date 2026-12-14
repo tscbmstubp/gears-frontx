@@ -442,26 +442,6 @@ describe('the gate tells the store first', () => {
   });
 });
 
-describe('the collector beside connectors', () => {
-  it('carries the pair the store holds, and follows a reset', () => {
-    const h = harness({ config: { collector: true, url: 'https://collector.example/events' } });
-    h.telemetry.start();
-    const first = h.record();
-    expect(h.data.size).toBe(0);
-    h.telemetry.resetIdentity();
-    const second = h.record();
-    expect(second?.device).not.toBe(first?.device);
-    expect(second?.session).not.toBe(first?.session);
-    expect(h.data.size).toBe(0);
-    h.telemetry.destroy();
-    const sent = fetchMock.mock.calls.map((call) => String((call[1] as { body: string }).body)).join('\n');
-    for (const pair of [first, second]) {
-      expect(sent).toContain(String(pair?.device));
-      expect(sent).toContain(String(pair?.session));
-    }
-  });
-});
-
 describe('only the store touches browser storage', () => {
   it('no other module under src references it', () => {
     const src = join(dirname(fileURLToPath(import.meta.url)), '..');

@@ -15,7 +15,6 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-identity-reset:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-storage-failure:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-single-owner:p1
-// @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-collector-beside-connectors:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-destroy:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-ordering:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-checks-pass:p1
