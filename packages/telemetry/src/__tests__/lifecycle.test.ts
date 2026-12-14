@@ -271,6 +271,12 @@ describe.each<BuildKind>(['production', 'development'])('lifecycle (%s)', (build
     expect(() => telemetry.destroy()).toThrow(sendError);
   });
 
+  it('exposes the kind of build it is', () => {
+    const telemetry = createTelemetryWithBuildKind(baseConfig, buildKind);
+    onTestFinished(() => telemetry.destroy());
+    expect(telemetry.buildKind).toBe(buildKind);
+  });
+
   it('destroy from inside onRecord stops later connectors for that record', () => {
     const calls: Call[] = [];
     const ref: { client?: ReturnType<typeof createTelemetryWithBuildKind> } = {};

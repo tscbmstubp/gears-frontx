@@ -121,6 +121,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     resetIdentity,
     acceptsReports,
     getRecords,
+    buildKind,
   };
   // @cpt-end:cpt-frontx-telemetry-flow-event-collection-instrument:p1:inst-construct-managers
   // Starts CREATED: no listener installed and no plugin set up until `start()` runs.

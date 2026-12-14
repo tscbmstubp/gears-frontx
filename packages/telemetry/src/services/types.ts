@@ -8,6 +8,7 @@ import type {
 import type { TelemetryLogEventParams, TelemetryRecord, TelemetryUserId } from '../utils/eventTypes';
 import type { TelemetryPluginOption } from '../utils/types';
 import type { TelemetryConsentState } from '../connectors/types';
+import type { BuildKind } from '../build/kind';
 
 export type TelemetryService<C extends object = TelemetryNoCatalog> = {
   plugin: (...newPlugins: TelemetryPluginOption[]) => TelemetryService<C>;
@@ -37,6 +38,11 @@ export type TelemetryService<C extends object = TelemetryNoCatalog> = {
    * 1000). Always `[]` in the production build.
    */
   getRecords: () => TelemetryRecord[];
+  /**
+   * Which build of the main entry this is: `'development'` (inspector and notices) or
+   * `'production'`. Assert it in a test to learn which one your resolver picked.
+   */
+  readonly buildKind: BuildKind;
 };
 
 export type TelemetryLogEvent = (...args: TelemetryLogEventParams) => void;

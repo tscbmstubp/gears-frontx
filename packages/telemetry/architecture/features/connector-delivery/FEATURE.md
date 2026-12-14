@@ -590,9 +590,9 @@ After the shipped teardown steps, destroy **MUST** request a flush and then a sh
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-connector-delivery-dev-builds`
 
-The main entry **MUST** be built twice: the `development` export condition resolves to a build with the dev inspector and the development notices, and the default condition resolves to a build without them. The package's own build **MUST** set the build-kind constant in each build, and every check of the kind of build **MUST** read that constant rather than the consumer's environment. Both builds **MUST** have the same typed surface, so the record-list call exists in the production build and returns an empty list. A production bundle **MUST** carry no inspector code.
+The main entry **MUST** be built twice: the `development` export condition resolves to a build with the dev inspector and the development notices, and the default condition resolves to a build without them. The package's own build **MUST** set the build-kind constant in each build, and every check of the kind of build **MUST** read that constant rather than the consumer's environment. Both builds **MUST** have the same typed surface, so the record-list call exists in the production build and returns an empty list. The client **MUST** expose the build-kind constant as a read-only value, so a project can tell which build its resolver chose. A production bundle **MUST** carry no inspector code.
 
-**Verification**: A production bundle of a sample consumer contains no inspector code, and a development build of that consumer shows the no-connector notice. Unit tests run the client under both build-kind values.
+**Verification**: A production bundle of a sample consumer contains no inspector code, and a development build of that consumer shows the no-connector notice. Unit tests run the client under both build-kind values and read the exposed value under each.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-connector-delivery-dev-inspector`

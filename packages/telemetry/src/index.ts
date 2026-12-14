@@ -32,4 +32,5 @@ export type {
 } from './utils/types';
 
 export type { TelemetryConnector, TelemetryConsentState } from './connectors/types';
+export type { BuildKind } from './build/kind';
 export type { TelemetryConsentOptions } from './utils/types';
