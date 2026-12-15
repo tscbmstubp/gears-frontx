@@ -35,6 +35,8 @@ export type EventsManager = {
   ) => TelemetryRecord | undefined;
   /** An immediate collector drain: the forced-drain step, run on request. */
   drainNow: () => void;
+  /** True once teardown has closed the record path: every record made from then on is dropped. */
+  isClosed: () => boolean;
 };
 
 // @cpt-algo:cpt-frontx-telemetry-algo-event-collection-record-build:p1
@@ -71,6 +73,7 @@ export function createEventsManager({
     logEvent,
     record: recordFromSurface,
     drainNow,
+    isClosed: () => closed,
   };
 
   function start() {

@@ -6,7 +6,8 @@ import { expect, test } from '@playwright/test';
 
 // Verifies cpt-frontx-telemetry-dod-interaction-error-events-kind-only in a real browser: an error
 // thrown from a timer and a promise rejected with no handler become error events that carry the
-// kind only.
+// kind only. Also verifies the loop case of cpt-frontx-telemetry-dod-interaction-error-events-allowance:
+// a connector whose request always rejects unhandled stops at 10 `unhandled_rejection` events.
 
 const pageEntry = fileURLToPath(new URL('./error-capture.page.ts', import.meta.url));
 const MESSAGE = 'card number 4111 1111 1111 1111';
@@ -25,7 +26,10 @@ test.beforeAll(async () => {
   });
   const bundle = result.outputFiles[0].text;
   server = createServer((req, res) => {
-    if (req.url === '/bundle.js') {
+    if (req.url === '/fail') {
+      // A failed request: the connection closes with no response, so the page's fetch rejects.
+      req.socket.destroy();
+    } else if (req.url === '/bundle.js') {
       res.setHeader('content-type', 'text/javascript');
       res.end(bundle);
     } else {
@@ -91,4 +95,17 @@ test('the reporter calls reach the shell connector as package-defined records', 
     { name: 'frontx.dialog.opened', data: { dialog_id: 'invoice_edit' }, context_mfe_namespace: 'billing', context_mfe_attribution: 'declared' },
     { name: 'frontx.error.occurred', data: { error_kind: 'invoice_load_failed' }, context_mfe_namespace: 'billing' },
   ]);
+});
+
+test('a connector whose request always rejects unhandled stops at 10 unhandled_rejection events', async ({ page }) => {
+  await page.goto(`${baseUrl}?loop`);
+  await page.waitForFunction(() => typeof window.__errorCapture !== 'undefined');
+  const rejections = async () =>
+    (await page.evaluate(() => window.__errorCapture.records())).filter(
+      (r) => r.name === 'frontx.error.occurred' && (r.data as { error_kind?: string }).error_kind === 'unhandled_rejection',
+    ).length;
+  await expect.poll(rejections, { timeout: 5000 }).toBe(10);
+  // Each recorded event sent one more failing request; give those time to reject and be dropped.
+  await page.waitForTimeout(1000);
+  expect(await rejections()).toBe(10);
 });

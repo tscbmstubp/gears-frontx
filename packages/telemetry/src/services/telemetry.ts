@@ -187,6 +187,10 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
   // entries from every microfrontend through the receiver. Neither counts the other's events.
   const shellAllowance = createErrorAllowance();
   const mfeAllowance = createErrorAllowance();
+  // Exactly when the events manager's record path drops a record: after its teardown closed it,
+  // or while a connector handler runs. Destroy hooks run before that teardown, so a record they make
+  // is still delivered and passes the allowance. An error event or entry dropped here uses none.
+  const recordWillBeDropped = () => eventsManager.isClosed() || dispatch.getDepth() > 0;
   // One set of receiver check state per client: the claims and the once-per-key notice lists.
   const receiveReportChecked = createReceiver({
     checks: createReceiverChecksState({
@@ -201,14 +205,15 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     requestFlush: () => dispatch.requestFlush(),
     drainNow: () => eventsManager.drainNow(),
     mfeAllowance,
-    // Only a client with application connectors drops a reported entry made before a denial
-    // ended. The rule concerns what reaches connectors, so a collector-only client has no such drop.
+    recordWillBeDropped,
+    // Only a client with application connectors drops a reported entry made at or before the time
+    // a denial ended. The rule concerns what reaches connectors, so a collector-only client has no such drop.
     deniedEnd: config.connectors.length > 0 ? gate.accessor.deniedEnd : undefined,
   });
   const recorders = createInteractionRecorders({
     logger,
     allowance: shellAllowance,
-    recordWillBeDropped: () => isDestroyed() || dispatch.getDepth() > 0,
+    recordWillBeDropped,
     record: (name, data) => {
       eventsManager.record([name, data], 'new');
     },

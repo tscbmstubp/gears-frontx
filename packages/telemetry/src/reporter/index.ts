@@ -9,3 +9,4 @@ export type {
   TelemetryReporterRecord,
   TelemetryReportsSource,
 } from './reporter';
+export type { TelemetryActionKind } from '../interaction/names';

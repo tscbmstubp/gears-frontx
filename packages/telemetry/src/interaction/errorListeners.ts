@@ -33,7 +33,6 @@ export function createErrorListeners(deps: {
       deps.logger.logError('Telemetry: recording a window error event failed inside the package.', error);
     }
   }
-  // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-listeners:p1:inst-ls-read-nothing
 
   // @cpt-begin:cpt-frontx-telemetry-flow-interaction-error-events-uncaught-error:p1:inst-ue-event
   function onError(): void {
@@ -54,6 +53,7 @@ export function createErrorListeners(deps: {
     // @cpt-end:cpt-frontx-telemetry-flow-interaction-error-events-uncaught-error:p1:inst-ue-return
   }
   // @cpt-end:cpt-frontx-telemetry-flow-interaction-error-events-uncaught-error:p1:inst-ue-event
+  // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-listeners:p1:inst-ls-read-nothing
 
   function install(): void {
     // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-listeners:p1:inst-ls-check-connectors

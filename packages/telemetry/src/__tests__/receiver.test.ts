@@ -444,6 +444,7 @@ describe('hidden-page, counted by records', () => {
       requestFlush,
       drainNow,
       mfeAllowance: createErrorAllowance(),
+      recordWillBeDropped: () => false,
     });
     return { receive, requestFlush, drainNow };
   }

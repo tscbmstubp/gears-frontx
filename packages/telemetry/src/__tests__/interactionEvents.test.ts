@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import type { BuildKind } from '../build/kind';
 import type { TelemetryConnector } from '../connectors/types';
 import { createErrorAllowance } from '../interaction/errorAllowance';
-import { createInteractionRecorders } from '../interaction/recorders';
+import { createErrorListeners } from '../interaction/errorListeners';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import type { TelemetryConsentOptions } from '../utils/types';
@@ -393,18 +393,25 @@ describe('the window listeners', () => {
     expect(withEvents).toEqual(run(false));
   });
 
-  it('record nothing after destroy', () => {
+  it('are not installed before start, and the ones start added are removed at destroy', () => {
     quietConsole();
-    const { telemetry, records } = client();
-    telemetry.destroy();
-    window.dispatchEvent(errorEvent());
-    window.dispatchEvent(rejectionEvent());
-    expect(errorKinds(records)).toEqual([]);
-  });
+    const spies = listenerSpies();
+    const { telemetry, records } = client({ start: false });
+    const added = (type: string) => spies.windowAdd.mock.calls.filter(([t]) => t === type);
+    const removed = (type: string) => spies.windowRemove.mock.calls.filter(([t]) => t === type);
+    expect(added('error')).toEqual([]);
+    expect(added('unhandledrejection')).toEqual([]);
 
-  it('record nothing before start', () => {
-    quietConsole();
-    const { records } = client({ start: false });
+    telemetry.start();
+    expect(added('error')).toHaveLength(1);
+    expect(added('unhandledrejection')).toHaveLength(1);
+    expect(removed('error')).toEqual([]);
+    expect(removed('unhandledrejection')).toEqual([]);
+
+    telemetry.destroy();
+    // The same handler that was added is removed, so nothing stays on the window.
+    expect(removed('error').map(([, handler]) => handler)).toEqual([added('error')[0][1]]);
+    expect(removed('unhandledrejection').map(([, handler]) => handler)).toEqual([added('unhandledrejection')[0][1]]);
     window.dispatchEvent(errorEvent());
     window.dispatchEvent(rejectionEvent());
     expect(errorKinds(records)).toEqual([]);
@@ -420,19 +427,27 @@ describe('the window listeners', () => {
     expect(errorKinds(records)).toEqual([]);
   });
 
-  it('a connector failure while a listener records does not escape the listener', () => {
-    const consoleSpies = quietConsole();
-    const { records } = client({
-      verbose: true,
-      connector: {
-        onRecord: () => {
-          throw new Error('connector failure');
-        },
+  it('a failure while a listener records does not escape the handler and is logged', () => {
+    const spies = listenerSpies();
+    const failure = new Error('record failure');
+    const logError = vi.fn();
+    const listeners = createErrorListeners({
+      hasApplicationConnectors: true,
+      reportError: () => {
+        throw failure;
       },
+      logger: { logError },
     });
-    expect(() => window.dispatchEvent(errorEvent())).not.toThrow();
-    expect(records).toEqual([]);
-    expect(consoleSpies.error).toHaveBeenCalled();
+    listeners.install();
+    onTestFinished(() => listeners.remove());
+    const handler = (type: string) =>
+      spies.windowAdd.mock.calls.find(([t]) => t === type)?.[1] as () => void;
+    expect(() => handler('error')()).not.toThrow();
+    expect(() => handler('unhandledrejection')()).not.toThrow();
+    expect(logError.mock.calls).toEqual([
+      ['Telemetry: recording a window error event failed inside the package.', failure],
+      ['Telemetry: recording a window error event failed inside the package.', failure],
+    ]);
   });
 });
 
@@ -512,11 +527,12 @@ describe('the error allowance', () => {
     const { telemetry, records } = client();
     for (let i = 0; i < 10; i++) telemetry.reportError('save_failed');
     vi.advanceTimersByTime(30_000);
-    telemetry.reportError('save_failed');
+    // Dropped inside the window of the 10 let through; counted, they would block the kind below.
+    for (let i = 0; i < 5; i++) telemetry.reportError('save_failed');
     expect(errorKinds(records)).toHaveLength(10);
     vi.advanceTimersByTime(30_000);
-    telemetry.reportError('save_failed');
-    expect(errorKinds(records)).toHaveLength(11);
+    for (let i = 0; i < 10; i++) telemetry.reportError('save_failed');
+    expect(errorKinds(records)).toHaveLength(20);
   });
 
   it('is not used by calls inside a connector handler', () => {
@@ -537,24 +553,61 @@ describe('the error allowance', () => {
     expect(errorKinds(records)).toHaveLength(10);
   });
 
-  it('is not used by calls after destroy or inside a handler, while the record path still gets them', () => {
-    let dropped = true;
-    const allowance = createErrorAllowance();
-    const allow = vi.spyOn(allowance, 'allow');
-    const record = vi.fn();
-    const recorders = createInteractionRecorders({
-      logger: { logError: vi.fn() },
-      allowance,
-      recordWillBeDropped: () => dropped,
-      record,
+  it('is not used by microfrontend error entries received inside a connector handler', () => {
+    quietConsole();
+    const entry = () => ({
+      kind: 'package',
+      name: 'frontx.error.occurred',
+      data: { error_kind: 'invoice_load_failed' },
+      time_produced: Date.now(),
     });
-    for (let i = 0; i < 10; i++) recorders.reportError('save_failed');
-    expect(allow).not.toHaveBeenCalled();
-    expect(record).toHaveBeenCalledTimes(10);
-    dropped = false;
-    record.mockClear();
-    for (let i = 0; i < 10; i++) recorders.reportError('save_failed');
-    expect(record).toHaveBeenCalledTimes(10);
+    const report = (count: number) => ({
+      namespace: 'billing',
+      mfe_entry_id: 'billing-entry',
+      entries: Array.from({ length: count }, entry),
+    });
+    const { telemetry, records } = client({
+      connector: {
+        onRecord: (record) => {
+          records.push(record);
+          if (record.name === 'trigger') telemetry.receiveReport(report(10));
+        },
+      },
+    });
+    telemetry.logEvent('trigger');
+    expect(errorKinds(records)).toEqual([]);
+    telemetry.receiveReport(report(1));
+    expect(errorKinds(records)).toEqual(['invoice_load_failed']);
+  });
+
+  it('caps the error calls a destroy hook makes, which the record path still delivers', () => {
+    quietConsole();
+    const { telemetry, records } = client({ start: false });
+    telemetry.plugin({
+      name: 'parting',
+      setup: (ctx) =>
+        ctx.addHook('destroy', () => {
+          for (let i = 0; i < 50; i++) telemetry.reportError('save_failed');
+        }),
+    });
+    telemetry.start();
+    telemetry.destroy();
+    expect(errorKinds(records)).toEqual(Array(10).fill('save_failed'));
+  });
+
+  it('caps the error events a destroy hook dispatches, while the listeners are still installed', () => {
+    quietConsole();
+    const { telemetry, records } = client({ start: false });
+    telemetry.plugin({
+      name: 'parting',
+      setup: (ctx) =>
+        ctx.addHook('destroy', () => {
+          for (let i = 0; i < 20; i++) window.dispatchEvent(errorEvent());
+        }),
+    });
+    telemetry.start();
+    telemetry.destroy();
+    expect(errorKinds(records)).toEqual(Array(10).fill('uncaught_error'));
   });
 
   it('after destroy, error calls reach the record path, which drops them', () => {

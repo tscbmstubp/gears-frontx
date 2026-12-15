@@ -29,8 +29,8 @@ export type InteractionDeps = {
   /** The shell allowance; the microfrontend allowance is the receiver's. */
   allowance: ErrorAllowance;
   /**
-   * True when the client is destroyed or the call is made inside a connector handler: the record
-   * path drops such a record, so it must not use up the allowance.
+   * True exactly when the record path will drop the record: its teardown has closed it, or the
+   * call is made inside a connector handler. Such a record must not use up the allowance.
    */
   recordWillBeDropped: () => boolean;
   /** The events manager's record path, as a call from a surface this design adds. */

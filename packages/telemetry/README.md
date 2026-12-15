@@ -104,7 +104,7 @@ it cannot be started again.
 | `logEvent(name, data?)`| `void`            | Record a custom event. Also accepts a full record: `logEvent({ name, data, ... })`. |
 | `record(name, data)`   | `undefined`       | Record a declared event from the catalog. Never throws. See *Declared events*.      |
 | `recordDialogOpened(dialogId)` / `recordDialogClosed(dialogId)` | `undefined` | Record `frontx.dialog.opened` / `frontx.dialog.closed` with `dialog_id`. Never throws. See *Dialogs, actions and errors*. |
-| `recordAction(actionId, actionKind)` | `undefined` | Record `frontx.action.performed` with `action_id` and `action_kind` (`'primary'` or `'destructive'`). Never throws. |
+| `recordAction(actionId, actionKind)` | `undefined` | Record `frontx.action.performed` with `action_id` and `action_kind` (`'primary'` or `'destructive'`, the exported `TelemetryActionKind` type). Never throws. |
 | `reportError(kind)`    | `undefined`       | Record `frontx.error.occurred` with `error_kind` only. Never throws.                |
 | `acceptsReports()`     | `boolean`         | Whether this client takes reports anywhere. Fixed at construction.                  |
 | `getRecords()`         | `TelemetryRecord[]` | The latest enriched records (up to 1000) in a development build; `[]` in production. |
@@ -408,7 +408,8 @@ reporter.dispose();
 ```
 
 The reporter also offers `recordDialogOpened`, `recordDialogClosed`, `recordAction` and
-`reportError`, with the client's parameters. It sends the values as given and installs no error
+`reportError`, with the client's parameters; `@gears-frontx/telemetry/reporter` also exports the
+`TelemetryActionKind` type of `recordAction`'s kind. It sends the values as given and installs no error
 listener; the shell's receiver checks each value, drops an entry that fails on its own and keeps
 only the fields of its kind.
 
@@ -423,7 +424,9 @@ is too long and data that is too large; the other refusals are only logged. In a
 connectors, the receiver also drops an entry whose `time_produced` is at or before the moment
 consent last stopped being denied, so a record a microfrontend made while consent was denied, or
 before a denial, never reaches a connector after a later grant; the drop is logged once per payload
-with its count. The template
+with its count. Both times come from the page's wall clock (`Date.now()`), so a system clock set
+back between a record's production and the grant can let that record through, and a payload built
+by hand can state a later production time. The template
 wiring (transport, schema registration, shell handler and the accepts-reports signal) lives in the
 templates repository; this package has no framework-plugin entry.
 

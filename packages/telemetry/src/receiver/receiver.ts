@@ -33,6 +33,11 @@ export type ReceiverDeps = {
   /** The microfrontend allowance, shared by every microfrontend; never the shell's. */
   mfeAllowance: ErrorAllowance;
   /**
+   * True exactly when the record path will drop the record: its teardown has closed it, or the
+   * receipt runs inside a connector handler. Such an entry must not use up the allowance.
+   */
+  recordWillBeDropped: () => boolean;
+  /**
    * The consent gate's time at which the effective state last stopped being denied, in a client
    * with application connectors; absent in a collector-only client, where nothing is dropped by it.
    */
@@ -80,7 +85,8 @@ function recordAccepted(
 }
 
 // A dialog, action or error entry: an error entry passes the microfrontend allowance first, which
-// leaves the shell allowance untouched. A drop here prints nothing.
+// leaves the shell allowance untouched, unless the record path will drop it. A drop here prints
+// nothing.
 // @cpt-algo:cpt-frontx-telemetry-algo-interaction-error-events-receiver-record:p1
 function recordPackageEntry(
   deps: ReceiverDeps,
@@ -88,7 +94,11 @@ function recordPackageEntry(
   accepted: AcceptedEntry,
 ): boolean {
   // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-receiver-record:p1:inst-pr-allowance
-  if (accepted.name === ERROR_OCCURRED && !deps.mfeAllowance.allow(String(accepted.data?.error_kind))) {
+  if (
+    accepted.name === ERROR_OCCURRED &&
+    !deps.recordWillBeDropped() &&
+    !deps.mfeAllowance.allow(String(accepted.data?.error_kind))
+  ) {
     return false;
   }
   // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-receiver-record:p1:inst-pr-allowance

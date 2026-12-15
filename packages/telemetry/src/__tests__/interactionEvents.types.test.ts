@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { createTelemetry } from '../index';
 import type { TelemetryActionKind } from '../index';
 import { createTelemetryReporter } from '../reporter';
-import type { TelemetryReportsSource } from '../reporter';
+import type { TelemetryActionKind as ReporterActionKind, TelemetryReportsSource } from '../reporter';
 
 const source: TelemetryReportsSource = () => undefined;
 
@@ -40,7 +40,9 @@ function reporterPositives() {
   const reporter = createTelemetryReporter({ entryId: 'billing-mfe', send: () => undefined, acceptsReportsSource: source });
   const opened: undefined = reporter.recordDialogOpened('invoice_edit');
   const closed: undefined = reporter.recordDialogClosed('invoice_edit');
-  const action: undefined = reporter.recordAction('invoice.pay', 'primary');
+  // The reporter entry names the action kind itself, for a microfrontend that imports only it.
+  const kind: ReporterActionKind = 'primary';
+  const action: undefined = reporter.recordAction('invoice.pay', kind);
   const error: undefined = reporter.reportError('invoice_load_failed');
   reporter.dispose();
   return [opened, closed, action, error];
