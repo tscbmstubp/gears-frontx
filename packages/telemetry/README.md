@@ -457,8 +457,9 @@ only the fields of its kind.
 The reporter also offers `createFlowTracker(declaration)`, with the client's tracker; the entry also
 exports the `TelemetryFlowDeclaration` and `TelemetryFlowTracker` types. Its tracker refuses calls
 out of order as the client's does, silently, and sends identities as given: the shell's receiver
-checks each flow entry's values and drops one that fails on its own. The shell and the
-microfrontend number the same calls the same way.
+checks each flow entry's values and drops one that fails on its own. For a declaration the client
+accepts, the shell and the microfrontend number the same calls the same way. The reporter's tracker
+records nothing when the declaration's step list is missing, empty or not a list.
 
 On the shell side, the handler passes each payload to `client.receiveReport(payload)`. The receiver
 refuses the whole payload for the shell's own namespace, a second entry identity for a namespace

@@ -459,7 +459,7 @@ Unit tests that need to see what a connector cannot, such as the size of each li
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-second-entry`
 
-The package **MUST** add the export `./reporter` to its manifest, with declarations and a build in each module format, and **MUST** build that entry from its own source module. The entry **MUST** export `createTelemetryReporter` and the reporter's types, and nothing else. It **MUST NOT** import any module the client is built from; it may share type-only modules, such as the catalog types and the payload type. The entry has no development build, because it has no development-only code. The package **MUST NOT** import the microfrontend runtime, in either entry.
+The package **MUST** add the export `./reporter` to its manifest, with declarations and a build in each module format, and **MUST** build that entry from its own source module. The entry **MUST** export `createTelemetryReporter` and the reporter's types, and nothing else. It **MUST NOT** import the client, the events manager, the consent gate, a connector or the receiver. It shares type-only modules, such as the catalog types and the payload type, and the flow tracker module, which imports nothing from those. The entry has no development build, because it has no development-only code. The package **MUST NOT** import the microfrontend runtime, in either entry.
 
 **Verification**: The package's post-build check asserts that the reporter's files exist in both module formats with declarations, that the manifest's `./reporter` export points at them, and that the reporter bundle holds no client code. The package's existing lint and dependency rules, which forbid any ecosystem import from its source, cover the runtime.
 
@@ -608,7 +608,7 @@ The receiver **MUST** refuse, as a whole, a payload that is not an object. It **
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-names`
 
-The receiver **MUST** accept a `frontx` name only on a package-defined entry and only from the fixed list, to which the interaction-error-events feature adds the dialog, action and error names. It **MUST** drop, each on its own, a package-defined entry with any other name and an entry of unknown kind. It **MUST** also drop, each on its own, a declared entry whose name is in `frontx`, is `page_view` or `session_start`, starts with `autocapture_`, is outside the payload's namespace or is longer than 128 characters.
+The receiver **MUST** accept a `frontx` name only on a package-defined entry and only from the fixed list, whose names come from the interaction-error-events feature, the dialog, action and error names, and from the flow-events feature, the eight flow names. It **MUST** drop, each on its own, a package-defined entry with any other name and an entry of unknown kind. It **MUST** also drop, each on its own, a declared entry whose name is in `frontx`, is `page_view` or `session_start`, starts with `autocapture_`, is outside the payload's namespace or is longer than 128 characters.
 
 **Verification**: Unit tests send one payload mixing a valid declared entry with each dropped kind of entry, and assert that only the valid one reaches the test connector. A unit test sends a package-defined entry named in `frontx` outside the fixed list and asserts that it is dropped and its payload's other entries are not. A unit test asserts that a declared name of 128 characters is accepted, and that one of 129 characters is dropped while the rest of its payload goes on.
 
@@ -829,14 +829,14 @@ The test uses Playwright (`@playwright/test`) with Chromium, a development depen
 
 ## 6. Acceptance Criteria
 
-- [x] `@gears-frontx/telemetry/reporter` is built to both module formats with declarations, imports no client module, and passes a size check whose limit is the first measured size rounded up to a multiple of 100 bytes. A first size above the 2 kB target is recorded in the DESIGN before the limit is set.
+- [x] `@gears-frontx/telemetry/reporter` is built to both module formats with declarations, imports neither the client, the events manager, the consent gate, a connector nor the receiver, and passes a size check whose limit is the entry's measured size rounded up to a multiple of 100 bytes. A measured size above the 2 kB target is recorded in the DESIGN before the limit is set.
 - [x] A microfrontend's catalog whose names do not start with its namespace fails to compile, and each entry carries its production time.
 - [x] The reporter hands over one payload of at most 100 entries after one second, at 100 entries, on `flush()`, when the page becomes hidden, and on pagehide.
 - [x] With no answer, the reporter holds at most 100 entries and drops the oldest; on `true` it sends them; on `false` it drops them, sends nothing and prints nothing.
 - [x] The reporter has no identify, reset or consent operation, installs no error listener, never prints and never throws; `dispose()` removes its listeners and timer.
 - [x] The main entry exports the payload's JSON Schema as plain data, which allows additional properties at payload and entry level.
 - [x] The receiver refuses a malformed payload, a payload over 100 entries, a payload in the shell's namespace, and a second entry identity for a taken namespace, and accepts a remount.
-- [x] The receiver drops, each on its own, every package-defined entry whose name is not in the fixed list, a declared entry with a reserved or shipped name or outside its namespace, and declared data over 2048 bytes. The interaction-error-events feature adds the dialog, action and error names to the fixed list.
+- [x] The receiver drops, each on its own, every package-defined entry whose name is not in the fixed list, a declared entry with a reserved or shipped name or outside its namespace, and declared data over 2048 bytes. The fixed list's names come from the interaction-error-events feature, the dialog, action and error names, and from the flow-events feature, the eight flow names.
 - [x] An accepted record carries the declared namespace, the reported time and `'declared'` attribution, with a shell-assigned identifier and trigger time.
 - [x] Every accepted record reaches the consent gate with the microfrontend mark, which no plugin, collector, inspector or connector sees.
 - [x] One failing entry does not stop the rest of its payload, and `receiveReport` never throws.

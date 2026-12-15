@@ -359,6 +359,9 @@ function rebuildFlowData(
   // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-read
   const hasDuration = name === FLOW_STEP_COMPLETED || name === FLOW_COMPLETED;
   const isValidation = name === FLOW_STEP_VALIDATION_FAILED;
+  // Each value is read once, straight into the rebuilt data, so the checks below and the record
+  // see the same value and every other field of the data is left out.
+  // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-allowlist
   const rebuilt: Record<string, unknown> = {
     flow_id: data.flow_id,
     step_id: data.step_id,
@@ -374,6 +377,7 @@ function rebuildFlowData(
     rebuilt.field_id = data.field_id;
     rebuilt.failure_kind = data.failure_kind;
   }
+  // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-allowlist
   // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-read
   let invalidField: string | undefined;
   // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-ids
@@ -414,12 +418,9 @@ function rebuildFlowData(
     return drop(state, `the field ${invalidField} of "${quotedName}" is not valid`);
   }
   // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-log-drop
-  // Only the values read above are in `rebuilt`; every other field of the data is left out.
-  // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-allowlist
   // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-return
   return rebuilt;
   // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-return
-  // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-allowlist
 }
 
 // @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1

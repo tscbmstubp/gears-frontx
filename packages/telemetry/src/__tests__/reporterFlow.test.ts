@@ -108,6 +108,7 @@ const sides: Array<[string, number, () => Side]> = [
 
 const refusable: Array<[string, (t: TelemetryFlowTracker) => unknown]> = [
   ['stepViewed', (t) => t.stepViewed('address')],
+  ['stepViewed with an undeclared step', (t) => t.stepViewed('shipping')],
   ['validationFailed', (t) => t.validationFailed('email', 'format')],
   ['stepFailed', (t) => t.stepFailed()],
   ['stepCompleted', (t) => t.stepCompleted()],
@@ -206,7 +207,12 @@ describe('the same calls on both sides', () => {
     expect(reported[3]).toMatchObject({ data: { field_id: 'Email', sequence_number: 4 } });
     const shellFlows = shell.flows();
     expect(shellFlows.length).toBe(13);
-    expect(reported.filter((_, i) => i !== 3).map(strip)).toEqual(shellFlows.map(strip));
+    const kept = reported.filter((_, i) => i !== 3);
+    // The same fields on each record, `attempt_id` and `duration_ms` included, before their values
+    // are left out of the comparison.
+    const keys = ({ name, data }: Flow) => ({ name, keys: Object.keys(data).sort() });
+    expect(kept.map(keys)).toEqual(shellFlows.map(keys));
+    expect(kept.map(strip)).toEqual(shellFlows.map(strip));
   });
 });
 

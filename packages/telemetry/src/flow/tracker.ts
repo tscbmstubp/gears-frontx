@@ -87,22 +87,14 @@ export function createFlowTracker(
   }
   // @cpt-end:cpt-frontx-telemetry-algo-flow-events-reporter-tracker:p1:inst-rk-try
 
-  // The attempt, in memory only. No listener is installed: a page that hides, unloads or reloads
-  // leaves the attempt open with no closing record.
+  // The attempt, in memory only.
   // @cpt-state:cpt-frontx-telemetry-state-flow-events-tracker:p1
-  // @cpt-flow:cpt-frontx-telemetry-flow-flow-events-leave:p1
-  // @cpt-begin:cpt-frontx-telemetry-flow-flow-events-leave:p1:inst-lv-leave
-  // @cpt-begin:cpt-frontx-telemetry-flow-flow-events-leave:p1:inst-lv-nothing
-  // @cpt-begin:cpt-frontx-telemetry-flow-flow-events-leave:p1:inst-lv-return
   /** The open attempt's identity, never empty: undefined before the first start and after complete or cancel. */
   let attemptId: string | undefined;
   let current = 0;
   let sequence = 0;
   let attemptStart = 0;
   let stepStart = 0;
-  // @cpt-end:cpt-frontx-telemetry-flow-flow-events-leave:p1:inst-lv-return
-  // @cpt-end:cpt-frontx-telemetry-flow-flow-events-leave:p1:inst-lv-nothing
-  // @cpt-end:cpt-frontx-telemetry-flow-flow-events-leave:p1:inst-lv-leave
 
   // `op` is the call's index into FLOW_EVENT_NAMES. Arguments past a call's parameters are ignored.
   // @cpt-algo:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1
@@ -117,11 +109,11 @@ export function createFlowTracker(
           return undefined;
         }
         // @cpt-end:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-inert
-        const now = performance.now();
         // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-start
         if (op === 0) {
           // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-make-attempt
           const id = crypto.randomUUID();
+          const now = performance.now();
           // @cpt-end:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-make-attempt
           // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-open
           // @cpt-begin:cpt-frontx-telemetry-state-flow-events-tracker:p1:inst-fst-start
@@ -156,16 +148,16 @@ export function createFlowTracker(
           }
           // @cpt-end:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-refuse-unknown-step
           // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-set-step
+          // @cpt-begin:cpt-frontx-telemetry-state-flow-events-tracker:p1:inst-fst-step
+          stepStart = performance.now();
           current = index;
-          stepStart = now;
+          // @cpt-end:cpt-frontx-telemetry-state-flow-events-tracker:p1:inst-fst-step
           // @cpt-end:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-set-step
         }
         // @cpt-end:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-step-viewed
         // Taken before the value check, so the shell and the reporter number the same calls alike.
         // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-number
-        // @cpt-begin:cpt-frontx-telemetry-state-flow-events-tracker:p1:inst-fst-step
         sequence += 1;
-        // @cpt-end:cpt-frontx-telemetry-state-flow-events-tracker:p1:inst-fst-step
         // @cpt-end:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-number
         // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-check-validation
         if (op === 2 && check?.v(a, b)) {
@@ -186,7 +178,7 @@ export function createFlowTracker(
         // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-event-data:p1:inst-ed-step-duration
         // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-event-data:p1:inst-ed-flow-duration
         if (op === 4 || op === 6) {
-          data.duration_ms = Math.round(now - (op === 4 ? stepStart : attemptStart));
+          data.duration_ms = Math.round(performance.now() - (op === 4 ? stepStart : attemptStart));
         }
         // @cpt-end:cpt-frontx-telemetry-algo-flow-events-event-data:p1:inst-ed-flow-duration
         // @cpt-end:cpt-frontx-telemetry-algo-flow-events-event-data:p1:inst-ed-step-duration
@@ -221,6 +213,17 @@ export function createFlowTracker(
       return undefined;
       // @cpt-end:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-return
     };
+
+  // @cpt-flow:cpt-frontx-telemetry-flow-flow-events-leave:p1
+  // @cpt-begin:cpt-frontx-telemetry-flow-flow-events-leave:p1:inst-lv-leave
+  // @cpt-begin:cpt-frontx-telemetry-flow-flow-events-leave:p1:inst-lv-nothing
+  // @cpt-begin:cpt-frontx-telemetry-flow-flow-events-leave:p1:inst-lv-return
+  // The tracker returns its calls and installs no listener on `window` or `document`: a page that
+  // closes, hides, unloads or reloads calls nothing here, so nothing is recorded, and the open
+  // attempt stays in memory until the next start or until the page goes away.
+  // @cpt-end:cpt-frontx-telemetry-flow-flow-events-leave:p1:inst-lv-return
+  // @cpt-end:cpt-frontx-telemetry-flow-flow-events-leave:p1:inst-lv-nothing
+  // @cpt-end:cpt-frontx-telemetry-flow-flow-events-leave:p1:inst-lv-leave
 
   // The same calls in the shell and in a microfrontend; only the sink and the check part differ.
   // @cpt-begin:cpt-frontx-telemetry-flow-flow-events-shell:p1:inst-fs-run

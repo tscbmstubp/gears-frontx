@@ -109,30 +109,31 @@ describe('the flow field allowlist', () => {
   const long = `s${'x'.repeat(64)}`;
   const { duration_ms: _duration, ...noDuration } = byName('frontx.flow.step_completed').data!;
 
-  it.each<[string, unknown, string]>([
-    ['no data', pkg('frontx.flow.started'), ''],
-    ["a flow_id of 'Checkout'", viewed({ flow_id: 'Checkout' }), 'Checkout'],
-    ['a step_id of 65 characters', viewed({ step_id: long }), long],
-    ['a step_count of 0', viewed({ step_count: 0, step_position: 1 }), ''],
-    ['a step_count of 51', viewed({ step_count: 51 }), ''],
-    ['a step_count of 2.5', viewed({ step_count: 2.5 }), ''],
-    ['a step_position of 0', viewed({ step_position: 0 }), ''],
-    ['a step_position of step_count plus one', viewed({ step_position: 4 }), ''],
-    ['an attempt_id in upper case', viewed({ attempt_id: ATTEMPT.toUpperCase() }), ATTEMPT.toUpperCase()],
-    ['an attempt_id of 35 characters', viewed({ attempt_id: ATTEMPT.slice(1) }), ATTEMPT.slice(1)],
-    ['a sequence_number of 0', viewed({ sequence_number: 0 }), ''],
-    ['a sequence_number that is a string', viewed({ sequence_number: '4' }), ''],
-    ['a duration_ms of -1', completed({ duration_ms: -1 }), ''],
-    ['a duration_ms of NaN', completed({ duration_ms: Number.NaN }), ''],
-    ['a duration_ms of 1.5', completed({ duration_ms: 1.5 }), ''],
-    ['a missing duration_ms on step completed', pkg('frontx.flow.step_completed', noDuration), ''],
-    ["a field_id of 'Email address'", validation({ field_id: 'Email address' }), 'Email address'],
+  it.each<[string, unknown, string, string]>([
+    ['no data', pkg('frontx.flow.started'), '', ''],
+    ["a flow_id of 'Checkout'", viewed({ flow_id: 'Checkout' }), 'Checkout', 'flow_id'],
+    ['a step_id of 65 characters', viewed({ step_id: long }), long, 'step_id'],
+    ['a step_count of 0', viewed({ step_count: 0, step_position: 1 }), '', 'step_count'],
+    ['a step_count of 51', viewed({ step_count: 51 }), '', 'step_count'],
+    ['a step_count of 2.5', viewed({ step_count: 2.5 }), '', 'step_count'],
+    ['a step_position of 0', viewed({ step_position: 0 }), '', 'step_position'],
+    ['a step_position of step_count plus one', viewed({ step_position: 4 }), '', 'step_position'],
+    ['an attempt_id in upper case', viewed({ attempt_id: ATTEMPT.toUpperCase() }), ATTEMPT.toUpperCase(), 'attempt_id'],
+    ['an attempt_id of 35 characters', viewed({ attempt_id: ATTEMPT.slice(1) }), ATTEMPT.slice(1), 'attempt_id'],
+    ['a sequence_number of 0', viewed({ sequence_number: 0 }), '', 'sequence_number'],
+    ['a sequence_number that is a string', viewed({ sequence_number: '4' }), '', 'sequence_number'],
+    ['a duration_ms of -1', completed({ duration_ms: -1 }), '', 'duration_ms'],
+    ['a duration_ms of NaN', completed({ duration_ms: Number.NaN }), '', 'duration_ms'],
+    ['a duration_ms of 1.5', completed({ duration_ms: 1.5 }), '', 'duration_ms'],
+    ['a missing duration_ms on step completed', pkg('frontx.flow.step_completed', noDuration), '', 'duration_ms'],
+    ["a field_id of 'Email address'", validation({ field_id: 'Email address' }), 'Email address', 'field_id'],
     [
       "a failure_kind of 'Please enter a valid email'",
       validation({ failure_kind: 'Please enter a valid email' }),
       'Please enter a valid email',
+      'failure_kind',
     ],
-  ])('drops an entry with %s, with one log naming no part of the value', (_label, bad, value) => {
+  ])('drops an entry with %s, with one log naming the field and no part of the value', (_label, bad, value, field) => {
     const spies = quietConsole();
     const { telemetry, records } = client({ verbose: true });
     spies.error.mockClear();
@@ -142,6 +143,8 @@ describe('the flow field allowlist', () => {
     if (value) {
       expect(text).not.toContain(value);
     }
+    // The entry with no data has no field to name; the log says it has no data.
+    expect(text).toContain(field ? `the field ${field} of` : 'has no data');
     expect(ours(records).map((r) => r.name)).toEqual(['frontx.flow.step_viewed', 'billing.paid']);
   });
 

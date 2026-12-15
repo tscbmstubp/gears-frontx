@@ -50,13 +50,18 @@ export function checkFlowDeclaration(value: unknown): CheckedFlowDeclaration | s
   }
   // @cpt-end:cpt-frontx-telemetry-algo-flow-events-declaration-check:p1:inst-dc-check-flow-id
   // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-declaration-check:p1:inst-dc-check-count
-  if (!Array.isArray(steps) || steps.length < 1 || steps.length > MAX_FLOW_STEPS) {
+  if (!Array.isArray(steps)) {
+    return 'the step list is empty, too long or not a list';
+  }
+  // Read once: a list whose length changes between reads is copied to the length checked here.
+  const count: number = steps.length;
+  if (!Number.isInteger(count) || count < 1 || count > MAX_FLOW_STEPS) {
     return 'the step list is empty, too long or not a list';
   }
   // @cpt-end:cpt-frontx-telemetry-algo-flow-events-declaration-check:p1:inst-dc-check-count
   const copy: string[] = [];
   // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-declaration-check:p1:inst-dc-each-step
-  for (let i = 0; i < steps.length; i += 1) {
+  for (let i = 0; i < count; i += 1) {
     const step: unknown = steps[i];
     // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-declaration-check:p1:inst-dc-check-step
     if (!isValidName(step)) {

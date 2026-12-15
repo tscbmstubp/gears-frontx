@@ -244,6 +244,49 @@ describe('declarations', () => {
     ]);
     expect(reads).toBe(1);
   });
+
+  it('reads the length of the step list once, and copies that many steps', () => {
+    quietConsole();
+    const { telemetry, records } = client();
+    const target = Array.from({ length: 60 }, (_, i) => `s${i}`);
+    let lengthReads = 0;
+    // An array to Array.isArray whose length is 3 on the first read and 60 after.
+    const steps = new Proxy(target, {
+      get(array, key, receiver) {
+        if (key === 'length') {
+          lengthReads += 1;
+          return lengthReads === 1 ? 3 : array.length;
+        }
+        return Reflect.get(array, key, receiver) as unknown;
+      },
+    });
+    const tracker = telemetry.createFlowTracker({ flowId: 'checkout', steps });
+    tracker.start();
+    tracker.stepViewed('s2');
+    tracker.stepViewed('s3');
+    expect(flows(records).map((r) => [data(r).step_id, data(r).step_position, data(r).step_count])).toEqual([
+      ['s0', 1, 3],
+      ['s2', 3, 3],
+    ]);
+    expect(lengthReads).toBe(1);
+  });
+});
+
+describe('the clock', () => {
+  it('a call refused for its state reads no clock, so a missing clock logs the refusal', () => {
+    const spies = quietConsole();
+    const { telemetry, records } = client({ verbose: true });
+    const tracker = telemetry.createFlowTracker({ flowId: 'checkout', steps: ['address'] });
+    spies.error.mockClear();
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => {
+      throw new Error('no clock');
+    });
+    tracker.stepFailed();
+    expect(now).not.toHaveBeenCalled();
+    expect(spies.error).toHaveBeenCalledTimes(1);
+    expect(String(spies.error.mock.calls[0][0])).toContain('stepFailed on a flow tracker refused');
+    expect(flows(records)).toEqual([]);
+  });
 });
 
 describe('the eight events and their fields', () => {
