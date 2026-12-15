@@ -49,6 +49,7 @@ description: "Feature specification of microfrontend reporting: the reporter in 
   - [One Entry Never Stops The Rest](#one-entry-never-stops-the-rest)
   - [A Report While The Page Is Hidden](#a-report-while-the-page-is-hidden)
   - [Reports After Destroy](#reports-after-destroy)
+  - [A Record Made Before A Denial Ended](#a-record-made-before-a-denial-ended)
   - [The Microfrontend Limit](#the-microfrontend-limit)
   - [The Microfrontend Limit Notice](#the-microfrontend-limit-notice)
   - [Development Notices](#development-notices)
@@ -64,7 +65,7 @@ The feature-entry identifier the kit's template places here is deliberately abse
 
 ### 1.1 Overview
 
-Covers how records made inside a microfrontend reach the shell's connectors. A microfrontend is a part of the application that is built and deployed on its own and loaded by the shell at runtime. It holds no client, no connector and no consent. Instead it holds a reporter, a small object from the package's second entry point. The reporter batches the microfrontend's records into payloads and hands them to the shell. On the shell's client, the receiver checks each payload, attributes its records and records them through the client, so enrichment, consent, the collector and connectors apply as they do to the shell's own records. While consent is unknown, the consent gate holds these records within a limit of their own.
+Covers how records made inside a microfrontend reach the shell's connectors. A microfrontend is a part of the application that is built and deployed on its own and loaded by the shell at runtime. It holds no client, no connector and no consent. Instead it holds a reporter, a small object from the package's second entry point. The reporter batches the microfrontend's records into payloads and hands them to the shell. On the shell's client, the receiver checks each payload, attributes its records and records them through the client, so enrichment, consent, the collector and connectors apply as they do to the shell's own records. While consent is unknown, the consent gate holds these records within a limit of their own. A record meets the consent state the shell has when it arrives, with one exception: in a client with application connectors, the receiver drops a record the microfrontend produced at or before the time the effective consent state last stopped being denied, so a record made while consent was denied, or before a denial, does not reach a connector after a later grant.
 
 A few terms used throughout:
 - The template wiring is code in the templates repository, not in this package. It creates the reporter in a microfrontend, binds its send function to a transport, registers the payload's schema with that transport, and in the shell registers a handler that calls the receiver.
@@ -102,7 +103,7 @@ Not applicable to this feature:
 
 Realizes the microfrontend reporting requirements and the sequence `cpt-frontx-telemetry-seq-mfe-report-forwarding`. A microfrontend reports what happens inside it, and nothing more, through the shell's one client. Its records go to the shell's connectors under the shell's consent and identity, carry the namespace it declared, and are not lost when it leaves the page. In a shell without telemetry, the reporter sends and prints nothing.
 
-This feature attaches the microfrontend limit to the consent-gate feature's hold, `cpt-frontx-telemetry-algo-consent-gate-hold`, before its step `inst-hold-check-full`. It carries the microfrontend mark through step `inst-hand-toward-connectors` of `cpt-frontx-telemetry-algo-connector-delivery-record-handoff`, step `inst-pass-at-once` of `cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through`, and step `inst-rules-hold` of `cpt-frontx-telemetry-algo-consent-gate-apply-rules`. It adds the mark to what those steps carry and changes nothing else in them. It changes the text of step `inst-sp-hint-notice` of `cpt-frontx-telemetry-algo-consent-gate-start-pass` so that it names both limits. It calls dispatch's flush-request entry, step `inst-flush-on-request` of `cpt-frontx-telemetry-algo-connector-delivery-page-flush`, and the collector's immediate drain, step `inst-exec-drain` of `cpt-frontx-telemetry-algo-event-collection-forced-drain`.
+This feature attaches the microfrontend limit to the consent-gate feature's hold, `cpt-frontx-telemetry-algo-consent-gate-hold`, before its step `inst-hold-check-full`. It carries the microfrontend mark through step `inst-hand-toward-connectors` of `cpt-frontx-telemetry-algo-connector-delivery-record-handoff`, step `inst-pass-at-once` of `cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through`, and step `inst-rules-hold` of `cpt-frontx-telemetry-algo-consent-gate-apply-rules`. It adds the mark to what those steps carry and changes nothing else in them. It changes the text of step `inst-sp-hint-notice` of `cpt-frontx-telemetry-algo-consent-gate-start-pass` so that it names both limits. It reads the consent gate's denied-end time through the gate's internal accessor, as `cpt-frontx-telemetry-algo-consent-gate-denied-end` gives it, and changes nothing in the gate. It calls dispatch's flush-request entry, step `inst-flush-on-request` of `cpt-frontx-telemetry-algo-connector-delivery-page-flush`, and the collector's immediate drain, step `inst-exec-drain` of `cpt-frontx-telemetry-algo-event-collection-forced-drain`.
 
 **Requirements**: `cpt-frontx-telemetry-fr-mfe-reporting`, `cpt-frontx-telemetry-fr-mfe-report-scope`, `cpt-frontx-telemetry-fr-mfe-declared-attribution`, `cpt-frontx-telemetry-fr-mfe-no-loss-on-removal`, `cpt-frontx-telemetry-fr-event-namespace`, `cpt-frontx-telemetry-fr-declared-events`, `cpt-frontx-telemetry-fr-connectors`, `cpt-frontx-telemetry-fr-consent-gate`, `cpt-frontx-telemetry-fr-telemetry-states`, `cpt-frontx-telemetry-fr-dev-visibility`, `cpt-frontx-telemetry-fr-independent-publication`, `cpt-frontx-telemetry-nfr-non-blocking-emission`, `cpt-frontx-telemetry-nfr-unused-cost`, `cpt-frontx-telemetry-nfr-standalone`
 
@@ -178,6 +179,7 @@ This feature attaches the microfrontend limit to the consent-gate feature's hold
 **Error Scenarios**:
 - The payload fails its check, claims the shell's namespace, or comes from a second entry identity for a taken namespace: the whole payload is dropped, and nothing reaches the handler.
 - One entry fails its checks or its enrichment: that entry is dropped, and the rest of the payload goes on.
+- In a client with application connectors, an entry was produced at or before the time the effective consent state last stopped being denied: that entry is dropped, the rest of the payload goes on, and the shipped logger reports the count once for the payload.
 - The client is destroyed: the payload is dropped silently.
 - The client has not started: each accepted record goes through the record hand-off as the shell's own records do before start, so it is queued for the collector where the collector is on and reaches no connector. The namespace claim is still made.
 
@@ -367,9 +369,11 @@ This feature attaches the microfrontend limit to the consent-gate feature's hold
    2. [x] - `p1` - Check the namespace claim, using `cpt-frontx-telemetry-algo-microfrontend-reporting-namespace-claim`. **IF** it is refused, **RETURN** nothing - `inst-rc-check-claim`
    3. [x] - `p1` - **FOR EACH** entry, in payload order - `inst-rc-each-entry`
       1. [x] - `p1` - **IF** the client was destroyed during this loop, stop - `inst-rc-stop-destroyed`
-      2. [x] - `p1` - **TRY** check the entry, using `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`, and record an accepted one, using `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record` - `inst-rc-record-entry`
+      2. [x] - `p1` - **TRY** check the entry, using `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`, and record an accepted one that the step below does not drop, using `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record` - `inst-rc-record-entry`
+         1. [x] - `p1` - **IF** the client has application connectors, the consent gate has a denied-end time, read through its internal accessor for each entry as `cpt-frontx-telemetry-algo-consent-gate-denied-end` gives it, and the accepted entry's production time is at or before that time, drop the entry and count it. This runs for declared and package-defined entries alike and before anything else is done with the entry, so a dropped error entry uses no microfrontend allowance. A collector-only client skips this step - `inst-rc-drop-denied-period`
       3. [x] - `p1` - **CATCH** a failure for that entry: report it through the shipped logger and go on to the next entry - `inst-rc-catch-entry`
-   4. [x] - `p1` - **IF** at least one entry was recorded, the client is not destroyed, and the page is hidden - `inst-rc-check-hidden`
+   4. [x] - `p1` - **IF** step `inst-rc-drop-denied-period` dropped at least one entry of the payload, report the count once through the shipped logger, which prints only when verbose logging is on. The report holds no part of an entry - `inst-rc-log-denied-period`
+   5. [x] - `p1` - **IF** at least one entry was recorded, the client is not destroyed, and the page is hidden - `inst-rc-check-hidden`
       1. [x] - `p1` - Ask connector dispatch for another flush, through its flush-request entry, step `inst-flush-on-request` of `cpt-frontx-telemetry-algo-connector-delivery-page-flush` - `inst-rc-request-flush`
       2. [x] - `p1` - Ask the events manager for an immediate collector drain, as step `inst-exec-drain` of `cpt-frontx-telemetry-algo-event-collection-forced-drain` runs; with the collector off, its queue is empty and nothing is posted - `inst-rc-request-drain`
 3. [x] - `p1` - **CATCH** any other failure: report it through the shipped logger; nothing reaches the handler - `inst-rc-catch`
@@ -397,7 +401,7 @@ The client's internal record path for the receiver. No public client method offe
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit`
 
-This attaches to `cpt-frontx-telemetry-algo-consent-gate-hold` and runs at its start, before step `inst-hold-check-full`. A copy without the mark skips this algorithm and goes on to that step, which counts only the shell's own records against the shell limit. Records the shell's own listeners make from a microfrontend's activity, for example through autocapture, carry no mark and count against the shell limit. The consent-gate feature's other rules apply to both limits as they are. A grant releases every held record, from both limits, in the order the records arrived at the gate (steps `inst-chg-snapshot` and `inst-chg-each-held`). A denial drops them all (`inst-chg-drop-held`). The destroy drop empties both (`inst-dd-drop-all`). With `holdWhileUnknown` off, step `inst-rules-check-drop` drops a marked record before it reaches the hold. A microfrontend record's reported time never orders, drops or releases anything.
+This attaches to `cpt-frontx-telemetry-algo-consent-gate-hold` and runs at its start, before step `inst-hold-check-full`. A copy without the mark skips this algorithm and goes on to that step, which counts only the shell's own records against the shell limit. Records the shell's own listeners make from a microfrontend's activity, for example through autocapture, carry no mark and count against the shell limit. The consent-gate feature's other rules apply to both limits as they are. A grant releases every held record, from both limits, in the order the records arrived at the gate (steps `inst-chg-snapshot` and `inst-chg-each-held`). A denial drops them all (`inst-chg-drop-held`). The destroy drop empties both (`inst-dd-drop-all`). With `holdWhileUnknown` off, step `inst-rules-check-drop` drops a marked record before it reaches the hold. Within the gate, a microfrontend record's reported time never orders, drops or releases anything. The receiver reads it once, before the record reaches the gate, at step `inst-rc-drop-denied-period` of `cpt-frontx-telemetry-algo-microfrontend-reporting-receipt`.
 
 **Input**: One frozen copy to hold, with the microfrontend mark
 
@@ -715,6 +719,21 @@ After the client is destroyed, the receiver **MUST** drop every payload silently
 **Touches**:
 - Entities: `ReportPayload`
 
+### A Record Made Before A Denial Ended
+
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-denied-period`
+
+In a client with application connectors, the receiver **MUST** drop each entry whose production time is at or before the time the effective consent state last stopped being denied, so a record a microfrontend made while consent was denied, or before a denial, does not reach a connector after a later grant. It **MUST** decide for each entry on its own, leaving the rest of the payload unaffected, for declared and package-defined entries alike, and **MUST** decide before the microfrontend allowance is used, so a dropped error entry uses none. While consent has never stopped being denied, this rule **MUST** drop nothing. A drop **MUST** be reported through the shipped logger once per payload with the count, and with no part of an entry. A collector-only client **MUST NOT** apply this rule, since it concerns records that reach connectors through the consent gate.
+
+**Verification**: Unit tests with the system time set through fake timers send payloads through `receiveReport` to a client with a test connector. They assert that an entry produced during a denial that a grant ended reaches no connector; that an entry produced while consent was unknown, before a denial and a grant, reaches none; that with consent granted from the start entries of any production time are delivered; that in one payload an entry produced before the grant is dropped while one produced after it is delivered; that an entry produced exactly at the kept time is dropped and one a millisecond later is delivered; and that after a denial set back to unknown, with holding on, an entry produced during the denial is neither held nor released by a later grant, while one produced after the change is held and released. A unit test denies and grants in another client and delivers the tab messages, and asserts the same drop. A unit test sends error entries produced during the denial and then 12 produced after the grant, and asserts the 10 recorded error events are all from after the grant. A unit test asserts one log line for a payload with two such entries, naming the count and no data. A unit test in a collector-only client denies, grants, and asserts the collector posts an entry produced during the denial.
+
+**Implements**:
+- `cpt-frontx-telemetry-algo-microfrontend-reporting-receipt`
+- `cpt-frontx-telemetry-algo-consent-gate-denied-end`
+
+**Touches**:
+- Entities: `ReportPayload`, `Record`, `TelemetryConsentState`
+
 ### The Microfrontend Limit
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-mfe-limit`
@@ -823,6 +842,7 @@ The test uses Playwright (`@playwright/test`) with Chromium, a development depen
 - [x] One failing entry does not stop the rest of its payload, and `receiveReport` never throws.
 - [x] A payload handled while the page is hidden is followed by another connector flush and an immediate collector drain.
 - [x] After destroy, every payload is dropped silently.
+- [x] In a client with application connectors, an entry produced at or before the time consent last stopped being denied is dropped on its own, before it uses any microfrontend allowance, and the drop is logged once per payload with the count.
 - [x] While consent is unknown, the gate holds at most 500 marked records, and never displaces a shell record for them or them for a shell record. It releases both limits together in arrival order on a grant, and empties both on a denial and on destroy.
 - [x] A development build shows the microfrontend limit notice at most once for each period in which consent is unknown, and the receiver's notices; a production build shows none.
 - [x] An integration test through the real runtime and type system shows a declared event reaching a shell connector, pending records delivered by the flush inside unmount, and a silent reporter when the shell does not accept reports.

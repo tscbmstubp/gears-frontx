@@ -201,6 +201,9 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     requestFlush: () => dispatch.requestFlush(),
     drainNow: () => eventsManager.drainNow(),
     mfeAllowance,
+    // Only a client with application connectors drops a reported entry made before a denial
+    // ended. The rule concerns what reaches connectors, so a collector-only client has no such drop.
+    deniedEnd: config.connectors.length > 0 ? gate.accessor.deniedEnd : undefined,
   });
   const recorders = createInteractionRecorders({
     logger,

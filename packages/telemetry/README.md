@@ -161,7 +161,8 @@ governs what connectors receive:
   is dropped. After a denial, records passed to connectors lack the six `context_user_*` identity
   fields (`context_user_data` stays) until the application calls `identify` again while consent
   allows it and that identity has been passed to connectors. An `identify` made while consent is
-  denied is dropped.
+  denied is dropped. A microfrontend record produced while consent was denied, or before a denial,
+  is dropped when it arrives, also after a later grant (see *Microfrontend reporting*).
 
 With the default options a client that supplies connectors passes them no records and no identity
 until the application calls `setConsent('granted')` (or sets `consent.unsetCountsAsGranted: true`),
@@ -418,7 +419,11 @@ reserved or is over 64 characters, and an entry identity over 256 characters. An
 name is over 128 characters or whose data is over 2 KB is dropped on its own while the rest of the
 payload goes on. A development build shows a notice for the shell's namespace, a second entry
 identity, the 64-namespace limit, a namespace or entry identity that is too long, an event name that
-is too long and data that is too large; the other refusals are only logged. The template
+is too long and data that is too large; the other refusals are only logged. In a client with
+connectors, the receiver also drops an entry whose `time_produced` is at or before the moment
+consent last stopped being denied, so a record a microfrontend made while consent was denied, or
+before a denial, never reaches a connector after a later grant; the drop is logged once per payload
+with its count. The template
 wiring (transport, schema registration, shell handler and the accepts-reports signal) lives in the
 templates repository; this package has no framework-plugin entry.
 

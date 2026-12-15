@@ -15,6 +15,7 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-gate-drop-before-copy:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-gate-start-hint:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-gate-queue-drain-limit:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-consent-gate-denied-end:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-connector-delivery-gate-pass-through:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-mfe-limit:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-limit-notice:p1
@@ -51,6 +52,12 @@ export type ConsentGateState = {
   keptIdentity: { id: TelemetryUserId | undefined } | undefined;
   /** Raised on a deny, stays raised across denied to granted. */
   regrantMarker: boolean;
+  /**
+   * The page-clock time, `Date.now()`, at which the effective state last changed from denied to
+   * granted or unknown; undefined while it never has. The receiver drops a reported entry produced
+   * at or before it.
+   */
+  deniedEnd: number | undefined;
   /** The destroy second guard. */
   closed: boolean;
   /** One operation at a time. */
@@ -59,7 +66,8 @@ export type ConsentGateState = {
   queue: QueuedCall[];
 };
 
-// Internal test accessor; exported from this module only.
+// Internal accessor, for the gate's own tests and for the client's receiver; exported from this
+// module only, never from src/index.ts.
 export type ConsentGateAccessor = {
   shellLimitSize: () => number;
   mfeLimitSize: () => number;
@@ -68,6 +76,8 @@ export type ConsentGateAccessor = {
   marker: () => boolean;
   queueSize: () => number;
   closed: () => boolean;
+  /** The time the effective state last stopped being denied, or undefined while it never has. */
+  deniedEnd: () => number | undefined;
 };
 
 const HOLD_LIMIT = 1000;
@@ -197,6 +207,7 @@ export function createConsentGate(params: {
     heldIdentity: undefined,
     keptIdentity: undefined,
     regrantMarker: false,
+    deniedEnd: undefined,
     closed: false,
     busy: false,
     queue: [],
@@ -250,6 +261,22 @@ export function createConsentGate(params: {
 
   const setState = (next: TelemetryConsentState): void => {
     state.consent = next;
+  };
+
+  // Keeps the time a denial ended: run after every change of the set state, with the effective
+  // state before it. A locked gate is denied for life, so it never keeps one.
+  // @cpt-algo:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1
+  const noteDeniedEnd = (before: TelemetryConsentState): void => {
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1:inst-de-check
+    if (before === 'denied' && effectiveState() !== 'denied') {
+      // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1:inst-de-keep
+      state.deniedEnd = Date.now();
+      // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1:inst-de-keep
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1:inst-de-check
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1:inst-de-return
+    return;
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1:inst-de-return
   };
 
   const shellSize = (): number => state.hold.filter((item) => !item.marked).length;
@@ -554,6 +581,10 @@ export function createConsentGate(params: {
     // @cpt-end:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-locked
     // @cpt-end:cpt-frontx-telemetry-flow-consent-source-missing:p1:inst-ms-set-consent
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-check-same
+    // Kept before any connector hears of the change, so a report a handler passes in meets it.
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-denied-end
+    noteDeniedEnd(before);
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-denied-end
     // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-limit-notice:p1:inst-ln-rearm
     if (before === 'unknown') {
       mfeNoticeShown = false;
@@ -641,12 +672,15 @@ export function createConsentGate(params: {
     runQueued(() => consentChange(next, deps, origin), next);
 
   // The consent source's answer at start becomes the set state and nothing else happens here: the
-  // start pass that follows tells the store and every connector the effective state once.
+  // start pass that follows tells the store and every connector the effective state once. A
+  // denial set before start that the answer ends still counts as ended, at this time.
   const takeSourceState = (next: TelemetryConsentState): void => {
     if (state.closed) {
       return;
     }
+    const before = effectiveState();
     setState(next);
+    noteDeniedEnd(before);
   };
 
   // The one place an identity change is passed: a set identity lowers the re-grant marker,
@@ -879,6 +913,9 @@ export function createConsentGate(params: {
       marker: () => state.regrantMarker,
       queueSize: () => state.queue.length,
       closed: () => state.closed,
+      // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1:inst-de-read
+      deniedEnd: () => state.deniedEnd,
+      // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1:inst-de-read
     },
     testHooks: {
       setState,

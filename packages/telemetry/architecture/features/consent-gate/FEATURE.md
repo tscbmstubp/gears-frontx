@@ -23,6 +23,7 @@ description: Feature specification of the telemetry consent gate: the consent st
   - [Hold Add And Evict](#hold-add-and-evict)
   - [Gate Operation Queue](#gate-operation-queue)
   - [Consent Change](#consent-change)
+  - [Time A Denial Ended](#time-a-denial-ended)
   - [Identity Through The Gate](#identity-through-the-gate)
   - [Identity Reset](#identity-reset)
   - [Start-Time Consent Pass](#start-time-consent-pass)
@@ -52,6 +53,7 @@ description: Feature specification of the telemetry consent gate: the consent st
   - [The Queue Drain Is Capped](#the-queue-drain-is-capped)
   - [Invalid Input And Non-Blocking Calls](#invalid-input-and-non-blocking-calls)
   - [Nothing Is Copied For A Dropped Record](#nothing-is-copied-for-a-dropped-record)
+  - [The Time A Denial Ended Is Kept](#the-time-a-denial-ended-is-kept)
 - [6. Acceptance Criteria](#6-acceptance-criteria)
 
 <!-- /toc -->
@@ -69,6 +71,7 @@ A few terms used throughout:
 - The effective state is the set state, except that unknown counts as granted when the option `unsetCountsAsGranted` is on. Every rule below reads the effective state. With that option on, the gate has no unknown state and holds nothing.
 - A locked gate is the gate of a client with application connectors and no consent source. Its effective state is denied whatever the application sets and whatever `unsetCountsAsGranted` says, so its connectors receive the denied state once from the start pass, and after that no record, no identity change and no consent change. It shows no start-pass hint. The consent-source feature defines the lock. A locked gate is not the closed gate of the destroy drop: it applies every rule below, and only its effective state differs.
 - The hold is the gate's store of records that wait for an answer, first in, first out by arrival at the gate. Its shell limit holds up to 1000 of the shell's own records. The microfrontend-reporting feature attaches a second limit to the hold, the microfrontend limit, for records the receiver marks as microfrontend records. A held identity is the identity the application supplied while consent was unknown, or a cleared identity that a reset left there. It waits beside the hold. A kept identity is the latest identity the application supplied before the client started.
+- The denied-end time is the time, on the page clock `Date.now()`, at which the effective state last changed from denied to granted or unknown. The gate has none while its effective state has never stopped being denied. The microfrontend receiver reads it through the gate's internal accessor and drops a reported record produced at or before it, so a record a microfrontend made while consent was denied, or before a denial, does not reach a connector after a later grant. It is not part of the public API.
 - A frozen copy is the JSON-like deep copy of a record, locked against change, that the connector-delivery stage makes. Connector dispatch is the part that calls every connector's handlers.
 - The user fields are the top-level record keys `context_user_id`, `context_user_distinct_id`, `context_user_email`, `context_user_username`, `context_user_first_name` and `context_user_last_name`. The key `context_user_data` is not one of them.
 - A development notice is a console message that only the development build shows.
@@ -82,7 +85,7 @@ The client gains two methods, `setConsent(state)` and `resetIdentity()`. The shi
 
 Out of scope, and touched only where a step meets them:
 - The collector path. The gate applies only to connectors the application supplies. The shipped collector delivery is unchanged, including for an application that sets no consent.
-- The microfrontend reporter and receiver. A microfrontend has no path to consent or identity. The microfrontend-reporting feature brings the receiver and the microfrontend limit of 500 records, which attaches to this feature's hold algorithm, `cpt-frontx-telemetry-algo-consent-gate-hold`. It also brings the receiver's microfrontend mark and the gate's development notice for a microfrontend record dropped because that limit is full. It also changes the start notice of step `inst-sp-hint-notice` so that, with unknown and holding on, it names both limits. That limit never displaces the shell's records. A record without the receiver's mark is the shell's own.
+- The microfrontend reporter and receiver. A microfrontend has no path to consent or identity. The microfrontend-reporting feature brings the receiver and the microfrontend limit of 500 records, which attaches to this feature's hold algorithm, `cpt-frontx-telemetry-algo-consent-gate-hold`. It also brings the receiver's microfrontend mark and the gate's development notice for a microfrontend record dropped because that limit is full. It also changes the start notice of step `inst-sp-hint-notice` so that, with unknown and holding on, it names both limits. That limit never displaces the shell's records. A record without the receiver's mark is the shell's own. The receiver's drop of a record produced at or before the denied-end time belongs to that feature too; this feature only keeps the time and gives it through the internal accessor.
 - Where the session and device identifiers are kept: the mode, the removal of the stored keys and their replacement on a reset belong to the identifier-storage feature. The gate only calls the store. Keeping both identifiers always in memory, with no stored identifier at all, is out of scope.
 - Measurements. Nothing calls a connector's handler for a measurement.
 - Persisting or asking for consent. The application does both.
@@ -303,17 +306,34 @@ Applying the rules to a record and the start pass mark the gate busy in the same
 4. [x] - `p1` - In a client with application connectors, tell the identifier store the effective state after the update, using `cpt-frontx-telemetry-algo-identifier-storage-consent-state`, before the comparison below and before anything reaches a connector. The store acts also when the effective state is the same, so a state that is not granted, set again, removes both keys again. Before start the store does nothing, and the start pass tells it the state - `inst-chg-tell-store`
 5. [x] - `p1` - **IF** the call is the application's own `setConsent` call, in a client with application connectors, have tab sync announce a consent change, using `cpt-frontx-telemetry-algo-tab-sync-announce`. This comes after the store has acted, so a tab that receives the message finds browser storage in this tab's new state, and before the comparison below, so a call that leaves the effective state the same is announced too. Before start, and during the start pass, tab sync keeps the announcement and posts it right after the start pass. A state the client applies from the consent source, as the consent-source feature defines, skips this step, so a change another tab reported is not announced again - `inst-chg-announce`
 6. [x] - `p1` - Read the effective state again. **IF** it equals the earlier one, **RETURN** nothing; connectors receive nothing and the hold stays as it is - `inst-chg-check-same`
-7. [x] - `p1` - Pass the new effective state to every connector at once, using `cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal`. Before start, dispatch is WAITING, so no connector is called and the state is kept for the start pass - `inst-chg-pass-state`
-8. [x] - `p1` - **IF** the effective state is now granted - `inst-chg-check-granted`
+7. [x] - `p1` - Keep the denied-end time when the change ends a denial, using `cpt-frontx-telemetry-algo-consent-gate-denied-end` with the effective state noted at step `inst-chg-update`, before anything reaches a connector, so a report a connector handler passes in meets it - `inst-chg-denied-end`
+8. [x] - `p1` - Pass the new effective state to every connector at once, using `cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal`. Before start, dispatch is WAITING, so no connector is called and the state is kept for the start pass - `inst-chg-pass-state`
+9. [x] - `p1` - **IF** the effective state is now granted - `inst-chg-check-granted`
    1. [x] - `p1` - Take the held records and the held identity out of the gate, and clear both in the gate, before releasing any of them, so the release cannot pass an item twice whatever happens during it - `inst-chg-snapshot`
    2. [x] - `p1` - **IF** an identity was held, set or cleared, pass it as an identity change, using `cpt-frontx-telemetry-algo-consent-gate-identity-through-gate` - `inst-chg-release-identity`
    3. [x] - `p1` - **FOR EACH** held record taken out, in the order the records arrived at the gate - `inst-chg-each-held`
       1. [x] - `p1` - **IF** the client was destroyed during this release, stop at once and pass no more - `inst-chg-stop-destroyed`
       2. [x] - `p1` - **IF** a connector handler has asked, during this release, for a consent change to denied or unknown, put this record and the ones after it back in the hold, in order, and stop. The waiting change then drops them or leaves them held, so no held record is passed after a handler asked for consent to end - `inst-chg-stop-consent-waiting`
       3. [x] - `p1` - Pass the record to dispatch as it was held, using `cpt-frontx-telemetry-algo-connector-delivery-dispatch-record`. The re-grant decision was made when the gate received it, and is not made again - `inst-chg-pass-held`
-9. [x] - `p1` - **ELSE IF** the effective state is now denied - `inst-chg-check-denied`
+10. [x] - `p1` - **ELSE IF** the effective state is now denied - `inst-chg-check-denied`
    1. [x] - `p1` - Drop the held records, the held identity and the kept identity, and raise the re-grant marker, using `cpt-frontx-telemetry-state-consent-gate-regrant-marker` - `inst-chg-drop-held`
-10. [x] - `p1` - **RETURN** nothing. A `setConsent` call a handler made during this release was queued and runs now, so the release has finished first and every connector sees the consent changes in the same order - `inst-chg-return`
+11. [x] - `p1` - **RETURN** nothing. A `setConsent` call a handler made during this release was queued and runs now, so the release has finished first and every connector sees the consent changes in the same order - `inst-chg-return`
+
+### Time A Denial Ended
+
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-gate-denied-end`
+
+The gate keeps the denied-end time in memory for the client's life and starts with none. It runs after every change of the set state: from the consent change, at step `inst-chg-denied-end`, for the application's own `setConsent` call and for a state the client takes from the consent source after another tab reported a change; and when the gate takes the consent source's answer at start as the set state, so a denial set before start that the answer ends counts as ended at start. A locked gate is denied for life, so it never keeps a time; nothing reaches its connectors anyway. While the effective state is denied, the consent rules already drop every record, so this time matters only after a denial has ended. The time is read on the same page clock the reporter stamps `time_produced` with.
+
+**Input**: The effective state before a change of the set state; or a read through the gate's internal accessor
+
+**Output**: The denied-end time kept or left as it is; or, for a read, the kept time or none
+
+**Steps**:
+1. [x] - `p1` - **IF** the call is a read through the internal accessor, **RETURN** the kept time, or none when the effective state has never stopped being denied. Only the client's microfrontend receiver reads it, in a client with application connectors; no public client method offers it - `inst-de-read`
+2. [x] - `p1` - **IF** the effective state before the change was denied and the effective state after it, read using `cpt-frontx-telemetry-algo-consent-gate-effective-state`, is granted or unknown - `inst-de-check`
+   1. [x] - `p1` - Keep the current time, `Date.now()`, as the denied-end time, replacing any earlier one - `inst-de-keep`
+3. [x] - `p1` - **RETURN** nothing; a change between granted and unknown, or one that stays denied, leaves the kept time as it is - `inst-de-return`
 
 ### Identity Through The Gate
 
@@ -752,6 +772,21 @@ The gate **MUST** read the effective state before it copies a record. A record t
 **Touches**:
 - Entities: `Record`
 
+### The Time A Denial Ended Is Kept
+
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-gate-denied-end`
+
+The gate **MUST** keep the time, `Date.now()`, of every change of the effective state from denied to granted or unknown, whether it comes from the application's `setConsent`, from a state the client reads from the consent source after another tab's message, or from the consent source's answer at start ending a denial set before start. It **MUST** keep no time while the effective state has never stopped being denied, and a locked gate **MUST** keep none. A change between granted and unknown **MUST** leave the kept time as it is. The time **MUST** be readable through the gate's internal accessor only, never through the public client API.
+
+**Verification**: Unit tests on the gate module, with the system time set through fake timers, read the time through the internal accessor. They assert there is none before any denial and none while denied, that a grant and a set to unknown after a denial each keep the time they ran at, that unknown to granted keeps the earlier time, that with `unsetCountsAsGranted` on a set to unknown after a denial keeps its time, that the consent source's answer at start keeps the time when it ends a denial set before start, and that a locked gate keeps none. A client-level unit test denies and then grants in one client, delivers the tab messages to a second client on the same stored answer, and asserts that an entry the second client receives, produced during the denial, reaches no connector while one produced after the grant does, so the change read from the consent source kept the time.
+
+**Implements**:
+- `cpt-frontx-telemetry-algo-consent-gate-denied-end`
+- `cpt-frontx-telemetry-algo-consent-gate-consent-change`
+
+**Touches**:
+- Entities: `TelemetryConsentState`, `Record`
+
 ## 6. Acceptance Criteria
 
 - [x] A test connector receives no record and no identity while consent is not granted.
@@ -774,3 +809,4 @@ The gate **MUST** read the effective state before it copies a record. A record t
 - [x] A throw inside a gate operation does not strand the queue, and a handler that calls back on every change cannot keep the gate running: the drain stops at 100 queued calls.
 - [x] An invalid consent value is ignored and logged as an error, the three methods never throw, and `identify` still returns the client.
 - [x] A record that is dropped for consent is not copied, so no copy failure is logged for it.
+- [x] The gate keeps the time the effective state last stopped being denied, from every path that ends a denial, and gives it only through its internal accessor.

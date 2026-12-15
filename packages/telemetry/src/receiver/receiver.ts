@@ -6,6 +6,7 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-page-close:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-mfe-records:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-allowance:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-denied-period:p1
 
 // The report receipt: checks a payload, records each accepted entry through the events manager as a
 // call from a new surface, and asks for another flush and a collector drain on a hidden page.
@@ -31,6 +32,11 @@ export type ReceiverDeps = {
   drainNow: () => void;
   /** The microfrontend allowance, shared by every microfrontend; never the shell's. */
   mfeAllowance: ErrorAllowance;
+  /**
+   * The consent gate's time at which the effective state last stopped being denied, in a client
+   * with application connectors; absent in a collector-only client, where nothing is dropped by it.
+   */
+  deniedEnd?: () => number | undefined;
 };
 
 type MarkedCall = TelemetryEventRecord & {
@@ -96,6 +102,14 @@ function recordPackageEntry(
   // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-receiver-record:p1:inst-pr-record
 }
 
+// Whether the entry was produced at or before the time the effective consent state last stopped
+// being denied. The time is read for each entry, so a change made while the payload is handled
+// applies to the entries after it. With no such time, nothing is dropped here.
+function madeBeforeDeniedEnd(deps: ReceiverDeps, accepted: AcceptedEntry): boolean {
+  const deniedEnd = deps.deniedEnd?.();
+  return deniedEnd !== undefined && accepted.time_produced <= deniedEnd;
+}
+
 /** Builds the receipt function; one per client, with the client's own check state. */
 // @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1
 export function createReceiver(deps: ReceiverDeps): (payload: unknown) => void {
@@ -119,6 +133,7 @@ export function createReceiver(deps: ReceiverDeps): (payload: unknown) => void {
       }
       // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-check-claim
       let recorded = 0;
+      let deniedPeriod = 0;
       // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-each-entry
       for (const entry of checked.entries) {
         // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-stop-destroyed
@@ -129,6 +144,14 @@ export function createReceiver(deps: ReceiverDeps): (payload: unknown) => void {
         // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-record-entry
         try {
           const accepted = checkEntry(deps.checks, entry, checked.namespace);
+          // An entry made while consent was denied, or before a denial, never reaches a connector
+          // after a later grant. Checked before the microfrontend allowance, so it uses none.
+          // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-drop-denied-period
+          if (accepted !== undefined && madeBeforeDeniedEnd(deps, accepted)) {
+            deniedPeriod += 1;
+            continue;
+          }
+          // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-drop-denied-period
           if (accepted !== undefined) {
             // @cpt-begin:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-record
             const handedOn =
@@ -148,6 +171,14 @@ export function createReceiver(deps: ReceiverDeps): (payload: unknown) => void {
         // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-catch-entry
       }
       // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-each-entry
+      // One log line per payload with the count; no part of an entry is in it.
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-log-denied-period
+      if (deniedPeriod > 0) {
+        deps.logger.logError(
+          `Telemetry: ${deniedPeriod} microfrontend ${deniedPeriod === 1 ? 'entry was' : 'entries were'} dropped, produced at or before the time consent last stopped being denied.`,
+        );
+      }
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-log-denied-period
       // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-check-hidden
       if (recorded > 0 && !deps.isDestroyed() && document.visibilityState === 'hidden') {
         // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-request-flush
