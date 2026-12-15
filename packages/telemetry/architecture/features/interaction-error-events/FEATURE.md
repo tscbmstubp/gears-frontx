@@ -106,7 +106,7 @@ Limits, each with its consequence. They are stated here and not removed by this 
 - A microfrontend's invalid values reach the shell before they are dropped. They take a place in the reporter's buffer and in the payload. The microfrontend is not told; the shell logs the drop when verbose logging is on.
 
 Out of scope, each owned elsewhere:
-- Flow and form events. The flow tracker's feature brings them, with their names in the receiver's fixed list and their field allowlists.
+- Flow and form events. The flow-events feature brings them, with their names in the receiver's fixed list and their field allowlists.
 - List and tab events. The p3 requirement `cpt-frontx-telemetry-fr-list-tab-events` brings them once the package offers them.
 - A UI framework's error boundary. It lives in the templates repository and reports through `reportError`.
 - The shipped DOM autocapture. The dom-autocapture feature owns it, and this feature does not change it.
@@ -566,7 +566,7 @@ The reporter entry with the four calls **MUST** stay within the size limit the p
 
 The receiver's fixed list of package-defined names **MUST** include `frontx.dialog.opened`, `frontx.dialog.closed`, `frontx.action.performed` and `frontx.error.occurred`. It **MUST** accept those names only on an entry of kind `'package'`, and **MUST** drop, each on its own, a package-defined entry with any other name and a declared entry in `frontx`.
 
-**Verification**: Receiver tests send one payload mixing a valid entry of each of the four names with an entry of kind `'package'` named `frontx.flow.started`, one named `frontx.unknown`, and an entry of kind `'declared'` named `frontx.dialog.opened`, and assert that only the four valid entries reach the test connector, in payload order.
+**Verification**: Receiver tests send one payload mixing a valid entry of each of the four names with an entry of kind `'package'` named `frontx.unknown`, and an entry of kind `'declared'` named `frontx.dialog.opened`, and assert that only the four valid entries reach the test connector, in payload order.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry`
