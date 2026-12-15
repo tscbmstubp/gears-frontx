@@ -15,10 +15,13 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-source-missing:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-source-other-tab:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-source-checks-pass:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-checks-pass:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-source-ordering:p1
 // @cpt-flow:cpt-frontx-telemetry-flow-consent-source-start:p1
 // @cpt-flow:cpt-frontx-telemetry-flow-consent-source-other-tab:p1
 // @cpt-flow:cpt-frontx-telemetry-flow-consent-source-missing:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-listeners:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-allowance:p1
 import { createEventsManager } from '../managers/events';
 import { createPluginsManager } from '../managers/plugins';
 import { createIdentifierStore } from '../managers/identifierStore';
@@ -52,6 +55,9 @@ import { consentSourceUse, LOCK_NOTICE, readConsentSource } from '../connectors/
 import { createInspector } from '../inspector/inspector';
 import { createReceiverChecksState } from '../receiver/checks';
 import { createReceiver } from '../receiver/receiver';
+import { createErrorAllowance } from '../interaction/errorAllowance';
+import { createErrorListeners } from '../interaction/errorListeners';
+import { createInteractionRecorders } from '../interaction/recorders';
 import { createTabSync } from '../sync/tabSync';
 import { deriveTelemetryState } from './state';
 import type { TelemetryService } from './types';
@@ -81,7 +87,9 @@ export function createTelemetry<C extends object = TelemetryNoCatalog>(
   // @cpt-end:cpt-frontx-telemetry-flow-declared-events-shell-events:p1:inst-write-shell-catalog
   // @cpt-begin:cpt-frontx-telemetry-flow-connector-delivery-connect-backend:p1:inst-create-client
   // @cpt-begin:cpt-frontx-telemetry-flow-connector-delivery-accepts-reports:p1:inst-shell-creates-client
+  // @cpt-begin:cpt-frontx-telemetry-flow-interaction-error-events-shell-interaction:p1:inst-si-create
   return createTelemetryWithBuildKind(configRaw, BUILD_KIND);
+  // @cpt-end:cpt-frontx-telemetry-flow-interaction-error-events-shell-interaction:p1:inst-si-create
   // @cpt-end:cpt-frontx-telemetry-flow-connector-delivery-accepts-reports:p1:inst-shell-creates-client
   // @cpt-end:cpt-frontx-telemetry-flow-connector-delivery-connect-backend:p1:inst-create-client
 }
@@ -175,6 +183,10 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
   const eventsManager = createEventsManager(context);
   const userInfoManager = createUserInfoManager(context);
   const pluginsManager = createPluginsManager(context, sessionManager, eventsManager);
+  // The two error allowances, kept for the client's life: the shell's own error events, and error
+  // entries from every microfrontend through the receiver. Neither counts the other's events.
+  const shellAllowance = createErrorAllowance();
+  const mfeAllowance = createErrorAllowance();
   // One set of receiver check state per client: the claims and the once-per-key notice lists.
   const receiveReportChecked = createReceiver({
     checks: createReceiverChecksState({
@@ -188,6 +200,20 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     record: (call, marked) => eventsManager.record([call], 'new', marked),
     requestFlush: () => dispatch.requestFlush(),
     drainNow: () => eventsManager.drainNow(),
+    mfeAllowance,
+  });
+  const recorders = createInteractionRecorders({
+    logger,
+    allowance: shellAllowance,
+    recordWillBeDropped: () => isDestroyed() || dispatch.getDepth() > 0,
+    record: (name, data) => {
+      eventsManager.record([name, data], 'new');
+    },
+  });
+  const errorListeners = createErrorListeners({
+    hasApplicationConnectors: config.connectors.length > 0,
+    reportError: recorders.reportError,
+    logger,
   });
   const rootApi: TelemetryService<C> = {
     plugin,
@@ -202,6 +228,10 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     acceptsReports,
     // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-create-client
     receiveReport,
+    recordDialogOpened: recorders.recordDialogOpened,
+    recordDialogClosed: recorders.recordDialogClosed,
+    recordAction: recorders.recordAction,
+    reportError: recorders.reportError,
     getRecords,
     buildKind,
   };
@@ -635,6 +665,9 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     document.addEventListener('visibilitychange', handlePageVisibility);
     window.addEventListener('pagehide', handlePageHide);
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-start:p1:inst-install-page-listeners
+    // @cpt-begin:cpt-frontx-telemetry-flow-interaction-error-events-uncaught-error:p1:inst-ue-install
+    errorListeners.install();
+    // @cpt-end:cpt-frontx-telemetry-flow-interaction-error-events-uncaught-error:p1:inst-ue-install
 
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-start:p1:inst-shipped-start-steps
     // @cpt-begin:cpt-frontx-telemetry-flow-event-collection-instrument:p1:inst-start-collection
@@ -848,6 +881,10 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-destroy:p1:inst-remove-page-listeners
     document.removeEventListener('visibilitychange', handlePageVisibility);
     window.removeEventListener('pagehide', handlePageHide);
+    // The last teardown step; it runs also when a destroy hook or the final send threw.
+    // @cpt-begin:cpt-frontx-telemetry-flow-interaction-error-events-uncaught-error:p1:inst-ue-remove
+    errorListeners.remove();
+    // @cpt-end:cpt-frontx-telemetry-flow-interaction-error-events-uncaught-error:p1:inst-ue-remove
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-destroy:p1:inst-remove-page-listeners
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-destroy:p1:inst-attach-after-shipped-teardown
 

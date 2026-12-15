@@ -9,6 +9,7 @@ import type { TelemetryLogEventParams, TelemetryRecord, TelemetryUserId } from '
 import type { TelemetryPluginOption } from '../utils/types';
 import type { TelemetryConsentState } from '../connectors/types';
 import type { BuildKind } from '../build/kind';
+import type { TelemetryActionKind } from '../interaction/names';
 
 export type TelemetryService<C extends object = TelemetryNoCatalog> = {
   plugin: (...newPlugins: TelemetryPluginOption[]) => TelemetryService<C>;
@@ -26,6 +27,25 @@ export type TelemetryService<C extends object = TelemetryNoCatalog> = {
    * never throws; a payload that fails its checks is dropped and logged.
    */
   receiveReport: (payload: unknown) => void;
+  /**
+   * Records `frontx.dialog.opened` under a dialog identity the developer assigns: a lower-case
+   * name of 1 to 64 characters (`a-z`, then `a-z`, `0-9`, `_`, `.`, `-`). Returns nothing and
+   * never throws; an identity that is not such a name is refused and logged.
+   */
+  recordDialogOpened: (dialogId: string) => undefined;
+  /** Records `frontx.dialog.closed`; the same identity rule as `recordDialogOpened`. */
+  recordDialogClosed: (dialogId: string) => undefined;
+  /**
+   * Records `frontx.action.performed` for a primary or destructive action, under an action
+   * identity the developer assigns. There is no label parameter. Returns nothing and never throws.
+   */
+  recordAction: (actionId: string, actionKind: TelemetryActionKind) => undefined;
+  /**
+   * Records `frontx.error.occurred` with the kind only, never an error's message or stack. At most
+   * 10 error events of one kind and 30 of all kinds in any 60 seconds. Returns nothing and never
+   * throws.
+   */
+  reportError: (kind: string) => undefined;
   identify: (id: TelemetryUserId) => TelemetryService<C>;
   /**
    * Sets the application's consent answer. Returns nothing and never throws; a value that is not

@@ -254,6 +254,28 @@ describe('microfrontend reporting through the real runtime', () => {
     expect(got[0]).toMatchObject({ name: 'billing.paid', context_mfe_namespace: NAMESPACE });
   });
 
+  it('dialog and error calls in the microfrontend reach a shell connector with their fields and namespace', async () => {
+    const { records, reporter } = await wire(true);
+
+    reporter().recordDialogOpened('invoice_edit');
+    reporter().reportError('invoice_load_failed');
+    reporter().flush();
+    await settle();
+
+    const got = records.filter((r) => String(r.name).startsWith('frontx.'));
+    expect(got).toHaveLength(2);
+    expect(got[0]).toMatchObject({
+      name: 'frontx.dialog.opened',
+      data: { dialog_id: 'invoice_edit' },
+      context_mfe_namespace: NAMESPACE,
+    });
+    expect(got[1]).toMatchObject({
+      name: 'frontx.error.occurred',
+      data: { error_kind: 'invoice_load_failed' },
+      context_mfe_namespace: NAMESPACE,
+    });
+  });
+
   it('a report sent to a domain other than the one the microfrontend is mounted in reaches the connector', async () => {
     const { records, sends, reporter } = await wire(true, true);
 

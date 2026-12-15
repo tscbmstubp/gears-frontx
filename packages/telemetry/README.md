@@ -103,6 +103,9 @@ it cannot be started again.
 | `identify(id)`         | `TelemetryService`| Attach a user id to subsequent events. `string \| number`.                          |
 | `logEvent(name, data?)`| `void`            | Record a custom event. Also accepts a full record: `logEvent({ name, data, ... })`. |
 | `record(name, data)`   | `undefined`       | Record a declared event from the catalog. Never throws. See *Declared events*.      |
+| `recordDialogOpened(dialogId)` / `recordDialogClosed(dialogId)` | `undefined` | Record `frontx.dialog.opened` / `frontx.dialog.closed` with `dialog_id`. Never throws. See *Dialogs, actions and errors*. |
+| `recordAction(actionId, actionKind)` | `undefined` | Record `frontx.action.performed` with `action_id` and `action_kind` (`'primary'` or `'destructive'`). Never throws. |
+| `reportError(kind)`    | `undefined`       | Record `frontx.error.occurred` with `error_kind` only. Never throws.                |
 | `acceptsReports()`     | `boolean`         | Whether this client takes reports anywhere. Fixed at construction.                  |
 | `getRecords()`         | `TelemetryRecord[]` | The latest enriched records (up to 1000) in a development build; `[]` in production. |
 | `buildKind`            | `'development' \| 'production'` | Which build of the package this is. A property, not a method. Assert it in a test to learn whether your toolchain resolves the `development` export condition. |
@@ -111,7 +114,7 @@ it cannot be started again.
 | `plugin(...plugins)`   | `TelemetryService`| Register plugins. Falsy entries are ignored, so `cond && myPlugin()` is safe.       |
 | `destroy()`            | `void`            | Run the `destroy` hooks, send the queue, then call every connector's `onFlush` and `onShutdown`, remove listeners (page listeners included), stop collecting. |
 
-All methods except `logEvent`, `record`, `acceptsReports`, `getRecords`, `setConsent`, `resetIdentity` and `destroy` are chainable.
+All methods except `logEvent`, `record`, the dialog, action and error calls, `acceptsReports`, `getRecords`, `setConsent`, `resetIdentity` and `destroy` are chainable.
 
 `acceptsReports()` is `false` only in a production build whose client has no application
 connector and the collector switched off; it is `true` in every other case: an application
@@ -308,6 +311,29 @@ segments, and the namespaces `frontx`, `page_view`, `session_start` and any star
 `CatalogCheck<Catalog, 'namespace'>` type. Without a catalog, `record` cannot be called and no
 `namespace` is needed; `logEvent` keeps working as before.
 
+## Dialogs, actions and errors
+
+```ts
+telemetry.recordDialogOpened('delete_user');
+telemetry.recordAction('delete_user.confirm', 'destructive');
+telemetry.recordDialogClosed('delete_user');
+telemetry.reportError('save_failed');
+```
+
+Identities and error kinds are names you assign: 1 to 64 characters, a lower-case letter first,
+then `a-z`, `0-9`, `_`, `.` or `-`. There is no label parameter, so a visible label never becomes an
+identity. A value that is not such a name, or an action kind other than `'primary'` and
+`'destructive'`, is refused and logged (with `verbose`) without the value; nothing is recorded.
+
+In a client with connectors, `start()` adds window `error` and `unhandledrejection` listeners and
+`destroy()` removes them last. They record `frontx.error.occurred` with `error_kind`
+`uncaught_error` or `unhandled_rejection`, read nothing from the event and do not cancel it. A
+client without connectors adds neither. An error event never carries a message or a stack. At most
+10 error events of one kind and 30 in total are recorded in any 60 seconds; the rest are dropped
+silently. Error entries from microfrontends have a separate allowance with the same numbers, shared
+by all microfrontends. Catch your connector's own request failures: an unhandled one shares the
+`unhandled_rejection` allowance with the application's.
+
 ## Two builds
 
 The main entry is built twice. `dist/` is the production build. `dist/development/` is the
@@ -329,7 +355,7 @@ connectors received. In production `getRecords()` returns `[]`.
 - Microfrontend reporter: the entry `@gears-frontx/telemetry/reporter` exports
   `createTelemetryReporter(options)`, which lets a microfrontend hand declared events to the shell
   through the host's channel. It stays silent and prints nothing when the shell does not accept
-  reports. A size check keeps its minified and gzipped build at most 700 bytes. The reporter entry has
+  reports. A size check keeps its minified and gzipped build at most 800 bytes. The reporter entry has
   no development build.
 - Payload schema: `telemetryReportPayloadSchema` and the `TelemetryReportPayload` type describe
   what a reporter sends.
@@ -379,6 +405,11 @@ reporter.record('billing.invoice_opened', { id: 42 });
 reporter.flush();
 reporter.dispose();
 ```
+
+The reporter also offers `recordDialogOpened`, `recordDialogClosed`, `recordAction` and
+`reportError`, with the client's parameters. It sends the values as given and installs no error
+listener; the shell's receiver checks each value, drops an entry that fails on its own and keeps
+only the fields of its kind.
 
 On the shell side, the handler passes each payload to `client.receiveReport(payload)`. The receiver
 refuses the whole payload for the shell's own namespace, a second entry identity for a namespace

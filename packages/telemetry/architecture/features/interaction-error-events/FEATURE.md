@@ -4,7 +4,7 @@ description: Feature specification of the telemetry interaction and error events
 
 # Feature: Interaction And Error Events
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-interaction-error-events`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-interaction-error-events`
 
 <!-- toc -->
 
@@ -161,7 +161,7 @@ This feature adds four calls to the client and to the reporter. It attaches erro
 
 ### Application Records A Dialog Or A Key Action
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-interaction-error-events-shell-interaction`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-interaction-error-events-shell-interaction`
 
 **Actor**: `cpt-frontx-telemetry-actor-application-developer`
 
@@ -180,16 +180,16 @@ This feature adds four calls to the client and to the reporter. It attaches erro
 - The client is destroyed: the record path drops the record, as for any record after teardown.
 
 **Steps**:
-1. [ ] - `p1` - Developer creates and starts the client as the other features specify; nothing in this flow needs an application connector - `inst-si-create`
-2. [ ] - `p1` - Developer calls `recordDialogOpened(dialogId)` when a dialog opens and `recordDialogClosed(dialogId)` when it closes, under one identity the developer assigns to that dialog - `inst-si-dialog`
-3. [ ] - `p1` - Developer calls `recordAction(actionId, actionKind)` when the user takes a primary or destructive action, under an identity the developer assigns to that action - `inst-si-action`
-4. [ ] - `p1` - System runs `cpt-frontx-telemetry-algo-interaction-error-events-shell-call` for each call - `inst-si-run`
-5. [ ] - `p1` - The collector, the consent gate and dispatch handle each record as any record, as the connector-delivery and consent-gate features specify - `inst-si-deliver`
-6. [ ] - `p1` - **RETURN** `undefined` to the caller; no call throws - `inst-si-return`
+1. [x] - `p1` - Developer creates and starts the client as the other features specify; nothing in this flow needs an application connector - `inst-si-create`
+2. [x] - `p1` - Developer calls `recordDialogOpened(dialogId)` when a dialog opens and `recordDialogClosed(dialogId)` when it closes, under one identity the developer assigns to that dialog - `inst-si-dialog`
+3. [x] - `p1` - Developer calls `recordAction(actionId, actionKind)` when the user takes a primary or destructive action, under an identity the developer assigns to that action - `inst-si-action`
+4. [x] - `p1` - System runs `cpt-frontx-telemetry-algo-interaction-error-events-shell-call` for each call - `inst-si-run`
+5. [x] - `p1` - The collector, the consent gate and dispatch handle each record as any record, as the connector-delivery and consent-gate features specify - `inst-si-deliver`
+6. [x] - `p1` - **RETURN** `undefined` to the caller; no call throws - `inst-si-return`
 
 ### Application Reports A Caught Error
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-interaction-error-events-caught-error`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-interaction-error-events-caught-error`
 
 **Actor**: `cpt-frontx-telemetry-actor-application-developer`
 
@@ -207,14 +207,14 @@ This feature adds four calls to the client and to the reporter. It attaches erro
 - The application passes an `Error` object instead of a kind: it is not a string, so the call is refused and logged; neither its message nor its stack is recorded.
 
 **Steps**:
-1. [ ] - `p1` - Developer catches an error and calls `reportError(kind)` with a kind the developer chooses - `inst-ce-call`
-2. [ ] - `p1` - System runs `cpt-frontx-telemetry-algo-interaction-error-events-shell-call`, which passes the error event through `cpt-frontx-telemetry-algo-interaction-error-events-error-allowance` - `inst-ce-run`
-3. [ ] - `p1` - The collector, the consent gate and dispatch handle the record as any record - `inst-ce-deliver`
-4. [ ] - `p1` - **RETURN** `undefined` to the caller; the call never throws - `inst-ce-return`
+1. [x] - `p1` - Developer catches an error and calls `reportError(kind)` with a kind the developer chooses - `inst-ce-call`
+2. [x] - `p1` - System runs `cpt-frontx-telemetry-algo-interaction-error-events-shell-call`, which passes the error event through `cpt-frontx-telemetry-algo-interaction-error-events-error-allowance` - `inst-ce-run`
+3. [x] - `p1` - The collector, the consent gate and dispatch handle the record as any record - `inst-ce-deliver`
+4. [x] - `p1` - **RETURN** `undefined` to the caller; the call never throws - `inst-ce-return`
 
 ### An Uncaught Error Or Unhandled Rejection In The Page
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-interaction-error-events-uncaught-error`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-interaction-error-events-uncaught-error`
 
 **Actor**: `cpt-frontx-telemetry-actor-browser-runtime`
 
@@ -231,15 +231,15 @@ This feature adds four calls to the client and to the reporter. It attaches erro
 - The error happens before start or after teardown: no listener is installed then, so nothing is recorded.
 
 **Steps**:
-1. [ ] - `p1` - Developer starts a client created with at least one application connector; the client installs the window listeners, using `cpt-frontx-telemetry-algo-interaction-error-events-listeners` - `inst-ue-install`
-2. [ ] - `p1` - The browser dispatches a window `error` event for an uncaught error, or an `unhandledrejection` event for an unhandled rejection - `inst-ue-event`
-3. [ ] - `p1` - The listener reports its package-set kind through `cpt-frontx-telemetry-algo-interaction-error-events-shell-call`, reading nothing from the event - `inst-ue-record`
-4. [ ] - `p1` - Developer destroys the client; the listeners are removed at the last teardown step, using `cpt-frontx-telemetry-algo-interaction-error-events-listeners` - `inst-ue-remove`
-5. [ ] - `p1` - **RETURN** nothing; the listener lets the browser handle the event as it would without it - `inst-ue-return`
+1. [x] - `p1` - Developer starts a client created with at least one application connector; the client installs the window listeners, using `cpt-frontx-telemetry-algo-interaction-error-events-listeners` - `inst-ue-install`
+2. [x] - `p1` - The browser dispatches a window `error` event for an uncaught error, or an `unhandledrejection` event for an unhandled rejection - `inst-ue-event`
+3. [x] - `p1` - The listener reports its package-set kind through `cpt-frontx-telemetry-algo-interaction-error-events-shell-call`, reading nothing from the event - `inst-ue-record`
+4. [x] - `p1` - Developer destroys the client; the listeners are removed at the last teardown step, using `cpt-frontx-telemetry-algo-interaction-error-events-listeners` - `inst-ue-remove`
+5. [x] - `p1` - **RETURN** nothing; the listener lets the browser handle the event as it would without it - `inst-ue-return`
 
 ### Microfrontend Records Dialogs, Actions And Errors
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-interaction-error-events-microfrontend`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-interaction-error-events-microfrontend`
 
 **Actor**: `cpt-frontx-telemetry-actor-microfrontend`
 
@@ -256,18 +256,18 @@ This feature adds four calls to the client and to the reporter. It attaches erro
 - The shell does not accept reports, or the reporter is disposed: the calls behave as `record` does, as the microfrontend-reporting feature specifies.
 
 **Steps**:
-1. [ ] - `p1` - Developer calls one of the four calls on the microfrontend's reporter - `inst-mf-call`
-2. [ ] - `p1` - System runs `cpt-frontx-telemetry-algo-interaction-error-events-reporter-call`, which buffers an entry of kind `'package'` - `inst-mf-buffer`
-3. [ ] - `p1` - The reporter hands its buffer over as `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over` defines, and the shell's handler calls `receiveReport` - `inst-mf-hand-over`
-4. [ ] - `p1` - The receiver runs `cpt-frontx-telemetry-algo-microfrontend-reporting-receipt`; for an entry with one of this feature's names, its entry check runs `cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry` - `inst-mf-receive`
-5. [ ] - `p1` - Each accepted entry is recorded using `cpt-frontx-telemetry-algo-interaction-error-events-receiver-record`, through the marked record path, and reaches the consent gate with the microfrontend mark - `inst-mf-record`
-6. [ ] - `p1` - **RETURN** `undefined` to the microfrontend's caller; no call throws - `inst-mf-return`
+1. [x] - `p1` - Developer calls one of the four calls on the microfrontend's reporter - `inst-mf-call`
+2. [x] - `p1` - System runs `cpt-frontx-telemetry-algo-interaction-error-events-reporter-call`, which buffers an entry of kind `'package'` - `inst-mf-buffer`
+3. [x] - `p1` - The reporter hands its buffer over as `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over` defines, and the shell's handler calls `receiveReport` - `inst-mf-hand-over`
+4. [x] - `p1` - The receiver runs `cpt-frontx-telemetry-algo-microfrontend-reporting-receipt`; for an entry with one of this feature's names, its entry check runs `cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry` - `inst-mf-receive`
+5. [x] - `p1` - Each accepted entry is recorded using `cpt-frontx-telemetry-algo-interaction-error-events-receiver-record`, through the marked record path, and reaches the consent gate with the microfrontend mark - `inst-mf-record`
+6. [x] - `p1` - **RETURN** `undefined` to the microfrontend's caller; no call throws - `inst-mf-return`
 
 ## 3. Processes / Business Logic (CDSL)
 
 ### Name Check
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-interaction-error-events-name-check`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-interaction-error-events-name-check`
 
 The client's calls and the receiver both use this for a dialog identity, an action identity and an error kind. The reporter does not.
 
@@ -276,15 +276,15 @@ The client's calls and the receiver both use this for a dialog identity, an acti
 **Output**: Valid or not valid
 
 **Steps**:
-1. [ ] - `p1` - **IF** the value is not a string, **RETURN** not valid - `inst-nm-check-string`
-2. [ ] - `p1` - **IF** it is empty or longer than 64 characters, **RETURN** not valid - `inst-nm-check-length`
-3. [ ] - `p1` - **IF** its first character is not a lower-case ASCII letter, `a` to `z`, **RETURN** not valid - `inst-nm-check-first`
-4. [ ] - `p1` - **IF** any other character is not a lower-case ASCII letter, a digit `0` to `9`, `_`, `.` or `-`, **RETURN** not valid - `inst-nm-check-rest`
-5. [ ] - `p1` - **RETURN** valid - `inst-nm-return`
+1. [x] - `p1` - **IF** the value is not a string, **RETURN** not valid - `inst-nm-check-string`
+2. [x] - `p1` - **IF** it is empty or longer than 64 characters, **RETURN** not valid - `inst-nm-check-length`
+3. [x] - `p1` - **IF** its first character is not a lower-case ASCII letter, `a` to `z`, **RETURN** not valid - `inst-nm-check-first`
+4. [x] - `p1` - **IF** any other character is not a lower-case ASCII letter, a digit `0` to `9`, `_`, `.` or `-`, **RETURN** not valid - `inst-nm-check-rest`
+5. [x] - `p1` - **RETURN** valid - `inst-nm-return`
 
 ### Shell Call
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-interaction-error-events-shell-call`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-interaction-error-events-shell-call`
 
 The client runs this for each of its four calls, and for each event a window listener receives. It runs before and after start, as any record call does.
 
@@ -293,20 +293,20 @@ The client runs this for each of its four calls, and for each event a window lis
 **Output**: One record handed to the record path, or none; `undefined` to the caller
 
 **Steps**:
-1. [ ] - `p1` - **TRY** the steps below - `inst-sc-try`
-   1. [ ] - `p1` - **IF** the call is a dialog call and its identity is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, log through the shipped logger that the dialog identity is not a valid name, and **RETURN** `undefined` - `inst-sc-check-dialog`
-   2. [ ] - `p1` - **IF** the call is an action call and its identity is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, or its kind is not exactly `'primary'` or `'destructive'`, log through the shipped logger which value is not valid, and **RETURN** `undefined` - `inst-sc-check-action`
-   3. [ ] - `p1` - **IF** the call is an error call and its kind is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, log through the shipped logger that the error kind is not a valid name, and **RETURN** `undefined`. The log names no part of the value, which could be an error's message - `inst-sc-check-error`
-   4. [ ] - `p1` - Build the name and the data from the checked values only: `frontx.dialog.opened` or `frontx.dialog.closed` with `dialog_id`; `frontx.action.performed` with `action_id` and `action_kind`; `frontx.error.occurred` with `error_kind`. Nothing else from the call reaches the record - `inst-sc-build`
-   5. [ ] - `p1` - **IF** the call is an error call and the client is destroyed, or the call is made synchronously inside a connector handler, skip the next step without using the shell allowance; the record path drops the record at step `inst-sc-record`, with the log or the development notice it gives any such record - `inst-sc-skip-allowance`
-   6. [ ] - `p1` - **IF** the call is an error call, pass its kind to the shell allowance, using `cpt-frontx-telemetry-algo-interaction-error-events-error-allowance`; **IF** it is dropped, **RETURN** `undefined`, with nothing printed - `inst-sc-allowance`
-   7. [ ] - `p1` - Pass the name and the data to the events manager as a call from a surface this design adds, which runs `cpt-frontx-telemetry-algo-connector-delivery-record-handoff`. Enrichment is contained, using `cpt-frontx-telemetry-algo-declared-events-contained-enrichment`, and the record passes the consent gate's rules as any record does - `inst-sc-record`
-2. [ ] - `p1` - **CATCH** a failure inside the package: log it through the shipped logger; nothing reaches the caller - `inst-sc-catch`
-3. [ ] - `p1` - **RETURN** `undefined` - `inst-sc-return`
+1. [x] - `p1` - **TRY** the steps below - `inst-sc-try`
+   1. [x] - `p1` - **IF** the call is a dialog call and its identity is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, log through the shipped logger that the dialog identity is not a valid name, and **RETURN** `undefined` - `inst-sc-check-dialog`
+   2. [x] - `p1` - **IF** the call is an action call and its identity is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, or its kind is not exactly `'primary'` or `'destructive'`, log through the shipped logger which value is not valid, and **RETURN** `undefined` - `inst-sc-check-action`
+   3. [x] - `p1` - **IF** the call is an error call and its kind is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, log through the shipped logger that the error kind is not a valid name, and **RETURN** `undefined`. The log names no part of the value, which could be an error's message - `inst-sc-check-error`
+   4. [x] - `p1` - Build the name and the data from the checked values only: `frontx.dialog.opened` or `frontx.dialog.closed` with `dialog_id`; `frontx.action.performed` with `action_id` and `action_kind`; `frontx.error.occurred` with `error_kind`. Nothing else from the call reaches the record - `inst-sc-build`
+   5. [x] - `p1` - **IF** the call is an error call and the client is destroyed, or the call is made synchronously inside a connector handler, skip the next step without using the shell allowance; the record path treats the record at step `inst-sc-record` as it treats any record made in that state, with the log or the development notice it gives, and no connector receives it - `inst-sc-skip-allowance`
+   6. [x] - `p1` - **IF** the call is an error call, pass its kind to the shell allowance, using `cpt-frontx-telemetry-algo-interaction-error-events-error-allowance`; **IF** it is dropped, **RETURN** `undefined`, with nothing printed - `inst-sc-allowance`
+   7. [x] - `p1` - Pass the name and the data to the events manager as a call from a surface this design adds, which runs `cpt-frontx-telemetry-algo-connector-delivery-record-handoff`. Enrichment is contained, using `cpt-frontx-telemetry-algo-declared-events-contained-enrichment`, and the record passes the consent gate's rules as any record does - `inst-sc-record`
+2. [x] - `p1` - **CATCH** a failure inside the package: log it through the shipped logger; nothing reaches the caller - `inst-sc-catch`
+3. [x] - `p1` - **RETURN** `undefined` - `inst-sc-return`
 
 ### Error Allowance
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-interaction-error-events-error-allowance`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-interaction-error-events-error-allowance`
 
 The client makes two allowances at construction, the shell allowance and the microfrontend allowance, and keeps them in memory for its life. Each holds a list of the error events it let through, each as its time on the monotonic clock and its kind, oldest first, and a count for each kind in that list. The shell call uses the shell allowance for each of the shell's own error events, from a call or a listener. The receiver uses the microfrontend allowance for each accepted error entry, from any microfrontend. No event is ever counted in both, and one allowance never reads or changes the other. The reporter has none. Each list never holds more than 30 items, and each allowance never holds more than 30 counts.
 
@@ -315,17 +315,17 @@ The client makes two allowances at construction, the shell allowance and the mic
 **Output**: Let through or dropped, by that allowance alone
 
 **Steps**:
-1. [ ] - `p1` - Read the current time from the monotonic clock - `inst-ea-now`
-2. [ ] - `p1` - **FOR EACH** item at the start of the list whose time is 60,000 milliseconds or more before the current time - `inst-ea-each-expired`
-   1. [ ] - `p1` - Remove it, lower its kind's count by one, and remove the count when it reaches zero - `inst-ea-expire`
-3. [ ] - `p1` - **IF** the kind's count is 10, **RETURN** dropped - `inst-ea-check-kind`
-4. [ ] - `p1` - **IF** the list holds 30 items, **RETURN** dropped - `inst-ea-check-total`
-5. [ ] - `p1` - Add the current time and the kind at the end of the list, and raise the kind's count by one. A dropped event is not added, so it does not lengthen any window - `inst-ea-add`
-6. [ ] - `p1` - **RETURN** let through - `inst-ea-return`
+1. [x] - `p1` - Read the current time from the monotonic clock - `inst-ea-now`
+2. [x] - `p1` - **FOR EACH** item at the start of the list whose time is 60,000 milliseconds or more before the current time - `inst-ea-each-expired`
+   1. [x] - `p1` - Remove it, lower its kind's count by one, and remove the count when it reaches zero - `inst-ea-expire`
+3. [x] - `p1` - **IF** the kind's count is 10, **RETURN** dropped - `inst-ea-check-kind`
+4. [x] - `p1` - **IF** the list holds 30 items, **RETURN** dropped - `inst-ea-check-total`
+5. [x] - `p1` - Add the current time and the kind at the end of the list, and raise the kind's count by one. A dropped event is not added, so it does not lengthen any window - `inst-ea-add`
+6. [x] - `p1` - **RETURN** let through - `inst-ea-return`
 
 ### Error Listeners
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-interaction-error-events-listeners`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-interaction-error-events-listeners`
 
 This attaches to `cpt-frontx-telemetry-algo-connector-delivery-start` right after its step `inst-install-page-listeners`, and to `cpt-frontx-telemetry-algo-connector-delivery-destroy` at its step `inst-remove-page-listeners`. A start that returns before the install step installs nothing: a missing `window`, a second start, a start after destroy, a production build in the state without a connector, and a destroy during the consent start pass all return earlier.
 
@@ -334,17 +334,17 @@ This attaches to `cpt-frontx-telemetry-algo-connector-delivery-start` right afte
 **Output**: The two listeners installed or removed; an error event recorded
 
 **Steps**:
-1. [ ] - `p1` - At start, **IF** the client has no application connector, install nothing; its collector receives no automatic error record - `inst-ls-check-connectors`
-2. [ ] - `p1` - At start, otherwise, add one window listener for `error` and one for `unhandledrejection`, without the capture option, right after the page-lifecycle listeners and before the shipped start steps, so a start hook that throws still leaves them in place - `inst-ls-install`
-3. [ ] - `p1` - **IF** a window `error` event arrives, run `cpt-frontx-telemetry-algo-interaction-error-events-shell-call` as an error call with the kind `uncaught_error` - `inst-ls-on-error`
-4. [ ] - `p1` - **IF** an `unhandledrejection` event arrives, run `cpt-frontx-telemetry-algo-interaction-error-events-shell-call` as an error call with the kind `unhandled_rejection` - `inst-ls-on-rejection`
-5. [ ] - `p1` - In both handlers, read nothing from the event, neither its message, its error, its reason nor its stack, and do not cancel the event, so the browser reports it as it would without the listener. A failure in the handler is caught and logged through the shipped logger - `inst-ls-read-nothing`
-6. [ ] - `p1` - At teardown, at step `inst-remove-page-listeners` of `cpt-frontx-telemetry-algo-connector-delivery-destroy`, after the page-lifecycle listeners are removed, remove both listeners. This is the last teardown step. It runs also when a destroy hook or the final delivery threw, as that algorithm defines, and removing a listener that was never added does nothing - `inst-ls-remove`
-7. [ ] - `p1` - **RETURN** nothing - `inst-ls-return`
+1. [x] - `p1` - At start, **IF** the client has no application connector, install nothing; its collector receives no automatic error record - `inst-ls-check-connectors`
+2. [x] - `p1` - At start, otherwise, add one window listener for `error` and one for `unhandledrejection`, without the capture option, right after the page-lifecycle listeners and before the shipped start steps, so a start hook that throws still leaves them in place - `inst-ls-install`
+3. [x] - `p1` - **IF** a window `error` event arrives, run `cpt-frontx-telemetry-algo-interaction-error-events-shell-call` as an error call with the kind `uncaught_error` - `inst-ls-on-error`
+4. [x] - `p1` - **IF** an `unhandledrejection` event arrives, run `cpt-frontx-telemetry-algo-interaction-error-events-shell-call` as an error call with the kind `unhandled_rejection` - `inst-ls-on-rejection`
+5. [x] - `p1` - In both handlers, read nothing from the event, neither its message, its error, its reason nor its stack, and do not cancel the event, so the browser reports it as it would without the listener. A failure in the handler is caught and logged through the shipped logger - `inst-ls-read-nothing`
+6. [x] - `p1` - At teardown, at step `inst-remove-page-listeners` of `cpt-frontx-telemetry-algo-connector-delivery-destroy`, after the page-lifecycle listeners are removed, remove both listeners. This is the last teardown step. It runs also when a destroy hook or the final delivery threw, as that algorithm defines, and removing a listener that was never added does nothing - `inst-ls-remove`
+7. [x] - `p1` - **RETURN** nothing - `inst-ls-return`
 
 ### Reporter Call
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-interaction-error-events-reporter-call`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-interaction-error-events-reporter-call`
 
 The reporter runs this for each of its four calls. It checks no value and prints nothing; the receiver checks every entry.
 
@@ -353,13 +353,13 @@ The reporter runs this for each of its four calls. It checks no value and prints
 **Output**: One entry of kind `'package'` added to the buffer, dropped, or handed over with the buffer; `undefined` to the caller
 
 **Steps**:
-1. [ ] - `p1` - Build the name and the data from the values as given, with the names and fields of step `inst-sc-build` of `cpt-frontx-telemetry-algo-interaction-error-events-shell-call`; nothing else reaches the entry - `inst-rp-build`
-2. [ ] - `p1` - Run `cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record` with that name and data, making an entry of kind `'package'` where its step `inst-rr-make-entry` makes one of kind `'declared'`. Its disposed check, its silent drop, its buffer limit, its timer and its hand-over apply as they are, and it catches any failure - `inst-rp-record`
-3. [ ] - `p1` - **RETURN** `undefined`. The reporter keeps no allowance and installs no listener - `inst-rp-return`
+1. [x] - `p1` - Build the name and the data from the values as given, with the names and fields of step `inst-sc-build` of `cpt-frontx-telemetry-algo-interaction-error-events-shell-call`; nothing else reaches the entry - `inst-rp-build`
+2. [x] - `p1` - Run `cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record` with that name and data, making an entry of kind `'package'` where its step `inst-rr-make-entry` makes one of kind `'declared'`. Its disposed check, its silent drop, its buffer limit, its timer and its hand-over apply as they are, and it catches any failure - `inst-rp-record`
+3. [x] - `p1` - **RETURN** `undefined`. The reporter keeps no allowance and installs no listener - `inst-rp-return`
 
 ### Receiver Entry Rebuild
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry`
 
 The receiver's fixed list of package-defined names includes `frontx.dialog.opened`, `frontx.dialog.closed`, `frontx.action.performed` and `frontx.error.occurred`. An entry of kind `'declared'` with one of these names is still dropped at `inst-ec-drop-frontx` of `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`.
 
@@ -370,17 +370,17 @@ The receiver's fixed list of package-defined names includes `frontx.dialog.opene
 **Output**: The entry's data rebuilt from its kind's field allowlist, or the entry dropped on its own
 
 **Steps**:
-1. [ ] - `p1` - **IF** the entry has no data, drop the entry - `inst-pe-check-data`
-2. [ ] - `p1` - **IF** the name is `frontx.dialog.opened` or `frontx.dialog.closed`, read `dialog_id` once; **IF** it is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, drop the entry; otherwise the rebuilt data is that field alone - `inst-pe-dialog`
-3. [ ] - `p1` - **IF** the name is `frontx.action.performed`, read `action_id` and `action_kind` once each; **IF** the identity is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, or the kind is not exactly `'primary'` or `'destructive'`, drop the entry; otherwise the rebuilt data is those two fields alone - `inst-pe-action`
-4. [ ] - `p1` - **IF** the name is `frontx.error.occurred`, read `error_kind` once; **IF** it is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, drop the entry; otherwise the rebuilt data is that field alone. The package-set kinds are valid here too - `inst-pe-error`
-5. [ ] - `p1` - Leave out every other field of the data without dropping the entry, so nothing beyond the allowlist reaches a record - `inst-pe-allowlist`
-6. [ ] - `p1` - **IF** the entry was dropped, report it through the shipped logger, as the entry check reports its other drops. The log says which field is not valid and names no part of its value, which could be an error's message or entered text - `inst-pe-log-drop`
-7. [ ] - `p1` - **RETURN** the rebuilt data to the entry check, or the entry dropped - `inst-pe-return`
+1. [x] - `p1` - **IF** the entry has no data, drop the entry - `inst-pe-check-data`
+2. [x] - `p1` - **IF** the name is `frontx.dialog.opened` or `frontx.dialog.closed`, read `dialog_id` once; **IF** it is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, drop the entry; otherwise the rebuilt data is that field alone - `inst-pe-dialog`
+3. [x] - `p1` - **IF** the name is `frontx.action.performed`, read `action_id` and `action_kind` once each; **IF** the identity is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, or the kind is not exactly `'primary'` or `'destructive'`, drop the entry; otherwise the rebuilt data is those two fields alone - `inst-pe-action`
+4. [x] - `p1` - **IF** the name is `frontx.error.occurred`, read `error_kind` once; **IF** it is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, drop the entry; otherwise the rebuilt data is that field alone. The package-set kinds are valid here too - `inst-pe-error`
+5. [x] - `p1` - Leave out every other field of the data without dropping the entry, so nothing beyond the allowlist reaches a record - `inst-pe-allowlist`
+6. [x] - `p1` - **IF** the entry was dropped, report it through the shipped logger, as the entry check reports its other drops. The log says which field is not valid and names no part of its value, which could be an error's message or entered text - `inst-pe-log-drop`
+7. [x] - `p1` - **RETURN** the rebuilt data to the entry check, or the entry dropped - `inst-pe-return`
 
 ### Recording A Package Entry
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-interaction-error-events-receiver-record`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-interaction-error-events-receiver-record`
 
 **Attach point**: this runs at step `inst-rc-record-entry` of `cpt-frontx-telemetry-algo-microfrontend-reporting-receipt`, after the entry check accepts an entry with one of the four names, in place of the plain call of `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record`. Its step `inst-pr-build` sets the attribution at step `inst-mr-build-call` of that algorithm, as the DESIGN says of each accepted record. A failure here is caught by the receipt's `inst-rc-catch-entry`, so the rest of the payload goes on.
 
@@ -389,16 +389,16 @@ The receiver's fixed list of package-defined names includes `frontx.dialog.opene
 **Output**: One marked record handed on through the marked record path, or the entry dropped by the microfrontend allowance
 
 **Steps**:
-1. [ ] - `p1` - **IF** the name is `frontx.error.occurred`, pass its `error_kind` to the microfrontend allowance, using `cpt-frontx-telemetry-algo-interaction-error-events-error-allowance`; **IF** it is dropped, **RETURN** the entry dropped, with nothing printed. The shell allowance is not read or changed - `inst-pr-allowance`
-2. [ ] - `p1` - Build the record call as step `inst-mr-build-call` of `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record` does, and give it `context_mfe_attribution` set to `'declared'`, beside `context_mfe_namespace` and `context_mfe_produced_time`, as for a declared entry - `inst-pr-build`
-3. [ ] - `p1` - Run the rest of `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record` from its step `inst-mr-pass`, so the record reaches the consent gate with the microfrontend mark - `inst-pr-record`
-4. [ ] - `p1` - **RETURN** the record handed on - `inst-pr-return`
+1. [x] - `p1` - **IF** the name is `frontx.error.occurred`, pass its `error_kind` to the microfrontend allowance, using `cpt-frontx-telemetry-algo-interaction-error-events-error-allowance`; **IF** it is dropped, **RETURN** the entry dropped, with nothing printed. The shell allowance is not read or changed - `inst-pr-allowance`
+2. [x] - `p1` - Build the record call as step `inst-mr-build-call` of `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record` does, and give it `context_mfe_attribution` set to `'declared'`, beside `context_mfe_namespace` and `context_mfe_produced_time`, as for a declared entry - `inst-pr-build`
+3. [x] - `p1` - Run the rest of `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record` from its step `inst-mr-pass`, so the record reaches the consent gate with the microfrontend mark - `inst-pr-record`
+4. [x] - `p1` - **RETURN** the record handed on - `inst-pr-return`
 
 ## 4. States (CDSL)
 
 ### Error Listener State Machine
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-state-interaction-error-events-listeners`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-state-interaction-error-events-listeners`
 
 One machine per client. A collector-only client stays in not installed until destroy. The client is single-use, so no state returns to not installed.
 
@@ -407,11 +407,11 @@ One machine per client. A collector-only client stays in not installed until des
 **Initial State**: not installed
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** not installed **TO** installed **WHEN** start reaches the install step in a client with at least one application connector - `inst-lst-install`
-2. [ ] - `p1` - **FROM** not installed **TO** not installed **WHEN** a client without application connectors starts, or start returns before the install step; the explicit calls still record - `inst-lst-none`
-3. [ ] - `p1` - **FROM** installed **TO** installed **WHEN** a window `error` or `unhandledrejection` event arrives; one error event is recorded if the shell allowance lets it through - `inst-lst-event`
-4. [ ] - `p1` - **FROM** installed **TO** removed **WHEN** teardown reaches its last step - `inst-lst-remove`
-5. [ ] - `p1` - **FROM** not installed **TO** removed **WHEN** destroy runs; there is nothing to remove - `inst-lst-destroy-unstarted`
+1. [x] - `p1` - **FROM** not installed **TO** installed **WHEN** start reaches the install step in a client with at least one application connector - `inst-lst-install`
+2. [x] - `p1` - **FROM** not installed **TO** not installed **WHEN** a client without application connectors starts, or start returns before the install step; the explicit calls still record - `inst-lst-none`
+3. [x] - `p1` - **FROM** installed **TO** installed **WHEN** a window `error` or `unhandledrejection` event arrives; one error event is recorded if the shell allowance lets it through - `inst-lst-event`
+4. [x] - `p1` - **FROM** installed **TO** removed **WHEN** teardown reaches its last step - `inst-lst-remove`
+5. [x] - `p1` - **FROM** not installed **TO** removed **WHEN** destroy runs; there is nothing to remove - `inst-lst-destroy-unstarted`
 
 ## 5. Definitions of Done
 
@@ -419,7 +419,7 @@ Unit tests use the test connector and the package's existing test helpers, under
 
 ### The Client's Four Calls
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-client-calls`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-client-calls`
 
 The client **MUST** offer `recordDialogOpened(dialogId)`, `recordDialogClosed(dialogId)`, `recordAction(actionId, actionKind)` and `reportError(kind)`. Each **MUST NOT** take a label parameter. Each **MUST** return `undefined` and **MUST NOT** throw, also when a value is not valid or a plugin hook throws.
 
@@ -435,7 +435,7 @@ The client **MUST** offer `recordDialogOpened(dialogId)`, `recordDialogClosed(di
 
 ### Dialog And Action Records
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-dialog-action`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-dialog-action`
 
 A dialog call **MUST** record `frontx.dialog.opened` or `frontx.dialog.closed` with `dialog_id` and no other data field. An action call **MUST** record `frontx.action.performed` with `action_id` and `action_kind` and no other data field. Each record **MUST** pass the record path and the consent gate as any record does, and in a collector-only client **MUST** reach the collector queue.
 
@@ -452,7 +452,7 @@ A dialog call **MUST** record `frontx.dialog.opened` or `frontx.dialog.closed` w
 
 ### Identities And Kinds Are Valid Names
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-names`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-names`
 
 The client **MUST** refuse a dialog identity, an action identity or an error kind that is not a valid name, and an action kind that is not `'primary'` or `'destructive'`. A refused call **MUST** be logged through the shipped logger, **MUST** record nothing and **MUST NOT** use the shell allowance.
 
@@ -467,7 +467,7 @@ The client **MUST** refuse a dialog identity, an action identity or an error kin
 
 ### A Caught Error Is Recorded By Kind
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-caught-error`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-caught-error`
 
 `reportError(kind)` **MUST** record `frontx.error.occurred` with `error_kind` and no other data field, whether or not the listeners are installed. It **MUST** accept the package-set kinds, which share their allowance with the listeners.
 
@@ -482,7 +482,7 @@ The client **MUST** refuse a dialog identity, an action identity or an error kin
 
 ### The Window Listeners
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-listeners`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-listeners`
 
 A client with at least one application connector **MUST** install the window `error` and `unhandledrejection` listeners at start, right after the page-lifecycle listeners, and **MUST** remove them at the end of teardown. A collector-only client **MUST** install neither, and its collector **MUST** receive no automatic error record. A start that returns before the install step **MUST** install neither. The listeners **MUST NOT** cancel the event.
 
@@ -500,7 +500,7 @@ A client with at least one application connector **MUST** install the window `er
 
 ### An Error Event Carries The Kind Only
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-kind-only`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-kind-only`
 
 An error event **MUST** carry `error_kind` as its only data field, and **MUST NOT** carry an error's message or stack, from a listener, from a call or from a microfrontend.
 
@@ -515,7 +515,7 @@ An error event **MUST** carry `error_kind` as its only data field, and **MUST NO
 
 ### The Error Allowance
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-allowance`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-allowance`
 
 The client **MUST** record at most 10 of its own error events of the same kind and at most 30 of all kinds in any 60 seconds on the monotonic clock, under the shell allowance, and **MUST** drop further ones, with nothing printed. Error entries that arrive through the receiver **MUST** be limited by the microfrontend allowance, with the same numbers, shared by all microfrontends. Neither allowance **MUST** ever count an event of the other. A dropped event **MUST NOT** count. A shell error call made after destroy or inside a connector handler **MUST NOT** use the shell allowance. Each allowance **MUST** hold at most 30 items.
 
@@ -531,7 +531,7 @@ The client **MUST** record at most 10 of its own error events of the same kind a
 
 ### The Reporter's Four Calls
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-reporter-calls`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-reporter-calls`
 
 The reporter **MUST** offer the same four calls with the same parameters, and no label parameter. Each **MUST** buffer an entry of kind `'package'` with the name and data fields of section 1.1, through the reporter-record algorithm, and **MUST** return `undefined` and never throw. The reporter **MUST NOT** check the values, print anything, install an error listener or keep an allowance.
 
@@ -548,7 +548,7 @@ The reporter **MUST** offer the same four calls with the same parameters, and no
 
 ### The Reporter's Size
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-reporter-size`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-reporter-size`
 
 The reporter entry with the four calls **MUST** stay within the size limit the package's size check, `scripts/check-reporter-size.mjs`, enforces.
 
@@ -562,7 +562,7 @@ The reporter entry with the four calls **MUST** stay within the size limit the p
 
 ### The Receiver's Package-Defined Names
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-receiver-names`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-receiver-names`
 
 The receiver's fixed list of package-defined names **MUST** include `frontx.dialog.opened`, `frontx.dialog.closed`, `frontx.action.performed` and `frontx.error.occurred`. It **MUST** accept those names only on an entry of kind `'package'`, and **MUST** drop, each on its own, a package-defined entry with any other name and a declared entry in `frontx`.
 
@@ -577,7 +577,7 @@ The receiver's fixed list of package-defined names **MUST** include `frontx.dial
 
 ### The Field Allowlist
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-allowlist`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-allowlist`
 
 The receiver **MUST** rebuild each entry with one of the four names from its kind's field allowlist, reading each field once, and **MUST** leave out every other field. It **MUST** drop, on its own and logged, an entry with no data, with an identity or an error kind that is not a valid name, or with an action kind other than the two values.
 
@@ -592,7 +592,7 @@ The receiver **MUST** rebuild each entry with one of the four names from its kin
 
 ### Microfrontend Records And Attribution
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-mfe-records`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-mfe-records`
 
 A record from an accepted entry with one of the four names **MUST** carry `context_mfe_namespace`, `context_mfe_produced_time` and `context_mfe_attribution` set to `'declared'`, and **MUST** reach the consent gate with the microfrontend mark.
 
@@ -607,7 +607,7 @@ A record from an accepted entry with one of the four names **MUST** carry `conte
 
 ### Through The Real Runtime
 
-- [ ] `p2` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-runtime`
+- [x] `p2` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-runtime`
 
 The reporter's calls **MUST** reach a shell connector through the real microfrontend runtime and type system.
 
@@ -623,7 +623,7 @@ The reporter's calls **MUST** reach a shell connector through the real microfron
 
 ### The Package's Tests And Artifact Checks Pass
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-checks-pass`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-checks-pass`
 
 The package's checks **MUST** keep passing, and `cfs validate` **MUST** report no error.
 
@@ -634,13 +634,13 @@ The package's checks **MUST** keep passing, and `cfs validate` **MUST** report n
 
 ## 6. Acceptance Criteria
 
-- [ ] The client and the reporter offer `recordDialogOpened`, `recordDialogClosed`, `recordAction` and `reportError`, with no label parameter; each returns `undefined` and never throws.
-- [ ] Dialog events carry `dialog_id`, the action event carries `action_id` and `action_kind`, and the error event carries `error_kind`, each and nothing else.
-- [ ] An identity or a kind that is not a valid name, or an action kind that is not `'primary'` or `'destructive'`, is refused and logged, in the client and in the receiver.
-- [ ] A client with an application connector records `uncaught_error` and `unhandled_rejection` from its window listeners, installed at start and removed at the end of teardown; a collector-only client installs none, and what it sends is unchanged.
-- [ ] A caught error is recorded by the kind the caller gives, with or without the listeners; no error event carries a message or a stack.
-- [ ] The shell records at most 10 of its own error events of one kind and 30 of all kinds in any 60 seconds, and drops the rest; error entries from microfrontends have a separate allowance with the same numbers, shared by all microfrontends, so no microfrontend can use up the shell's.
-- [ ] The receiver accepts the four names only as package-defined entries, rebuilds each from its field allowlist, and gives the record the microfrontend's declared attribution and mark.
-- [ ] Every record of this feature passes the consent gate like any other record.
-- [ ] The reporter stays within the size limit its size check enforces.
-- [ ] The package's checks pass and `cfs validate` reports no error.
+- [x] The client and the reporter offer `recordDialogOpened`, `recordDialogClosed`, `recordAction` and `reportError`, with no label parameter; each returns `undefined` and never throws.
+- [x] Dialog events carry `dialog_id`, the action event carries `action_id` and `action_kind`, and the error event carries `error_kind`, each and nothing else.
+- [x] An identity or a kind that is not a valid name, or an action kind that is not `'primary'` or `'destructive'`, is refused and logged, in the client and in the receiver.
+- [x] A client with an application connector records `uncaught_error` and `unhandled_rejection` from its window listeners, installed at start and removed at the end of teardown; a collector-only client installs none, and what it sends is unchanged.
+- [x] A caught error is recorded by the kind the caller gives, with or without the listeners; no error event carries a message or a stack.
+- [x] The shell records at most 10 of its own error events of one kind and 30 of all kinds in any 60 seconds, and drops the rest; error entries from microfrontends have a separate allowance with the same numbers, shared by all microfrontends, so no microfrontend can use up the shell's.
+- [x] The receiver accepts the four names only as package-defined entries, rebuilds each from its field allowlist, and gives the record the microfrontend's declared attribution and mark.
+- [x] Every record of this feature passes the consent gate like any other record.
+- [x] The reporter stays within the size limit its size check enforces.
+- [x] The package's checks pass and `cfs validate` reports no error.

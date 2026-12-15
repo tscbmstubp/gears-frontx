@@ -209,7 +209,15 @@ describe('reporter scope', () => {
 
   it('has no identify, reset or consent member', () => {
     const { reporter } = setup();
-    expect(Object.keys(reporter).sort()).toEqual(['dispose', 'flush', 'record']);
+    expect(Object.keys(reporter).sort()).toEqual([
+      'dispose',
+      'flush',
+      'record',
+      'recordAction',
+      'recordDialogClosed',
+      'recordDialogOpened',
+      'reportError',
+    ]);
   });
 
   it('survives a throwing send and the next batch is still sent', () => {

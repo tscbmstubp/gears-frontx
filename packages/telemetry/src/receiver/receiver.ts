@@ -4,11 +4,15 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-after-destroy:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-runtime-forwarding:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-page-close:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-mfe-records:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-allowance:p1
 
 // The report receipt: checks a payload, records each accepted entry through the events manager as a
 // call from a new surface, and asks for another flush and a collector drain on a hidden page.
 import type { TelemetryEventRecord, TelemetryRecord } from '../utils/eventTypes';
 import type { TelemetryLoggerService } from '../utils/logger';
+import type { ErrorAllowance } from '../interaction/errorAllowance';
+import { ERROR_OCCURRED, INTERACTION_EVENT_NAMES } from '../interaction/names';
 import {
   checkEntry,
   checkPayload,
@@ -25,24 +29,31 @@ export type ReceiverDeps = {
   record: (call: TelemetryEventRecord, marked: boolean) => TelemetryRecord | undefined;
   requestFlush: () => void;
   drainNow: () => void;
+  /** The microfrontend allowance, shared by every microfrontend; never the shell's. */
+  mfeAllowance: ErrorAllowance;
 };
 
-// @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1
-function recordAccepted(
-  deps: ReceiverDeps,
-  namespace: string,
-  accepted: AcceptedEntry,
-): boolean {
+type MarkedCall = TelemetryEventRecord & {
+  context_mfe_namespace: string;
+  context_mfe_produced_time: number;
+  context_mfe_attribution: 'declared';
+};
+
+// Every accepted entry, declared or package-defined, is attributed as declared: the microfrontend
+// stated the namespace and the time, and nothing verified them.
+function buildCall(namespace: string, accepted: AcceptedEntry): MarkedCall {
   // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-build-call
-  const call = {
+  return {
     name: accepted.name,
     data: accepted.data,
     context_mfe_namespace: namespace,
     context_mfe_produced_time: accepted.time_produced,
-    // Only an entry of kind 'declared' is attributed to the microfrontend.
-    ...(accepted.kind === 'declared' ? { context_mfe_attribution: 'declared' as const } : {}),
+    context_mfe_attribution: 'declared',
   };
   // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-build-call
+}
+
+function passMarked(deps: ReceiverDeps, call: MarkedCall): boolean {
   // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-pass
   // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-handoff
   const record = deps.record(call, true);
@@ -51,6 +62,38 @@ function recordAccepted(
   // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-return
   return record !== undefined;
   // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-return
+}
+
+// @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1
+function recordAccepted(
+  deps: ReceiverDeps,
+  namespace: string,
+  accepted: AcceptedEntry,
+): boolean {
+  return passMarked(deps, buildCall(namespace, accepted));
+}
+
+// A dialog, action or error entry: an error entry passes the microfrontend allowance first, which
+// leaves the shell allowance untouched. A drop here prints nothing.
+// @cpt-algo:cpt-frontx-telemetry-algo-interaction-error-events-receiver-record:p1
+function recordPackageEntry(
+  deps: ReceiverDeps,
+  namespace: string,
+  accepted: AcceptedEntry,
+): boolean {
+  // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-receiver-record:p1:inst-pr-allowance
+  if (accepted.name === ERROR_OCCURRED && !deps.mfeAllowance.allow(String(accepted.data?.error_kind))) {
+    return false;
+  }
+  // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-receiver-record:p1:inst-pr-allowance
+  // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-receiver-record:p1:inst-pr-build
+  const call = buildCall(namespace, accepted);
+  // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-receiver-record:p1:inst-pr-build
+  // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-receiver-record:p1:inst-pr-record
+  // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-receiver-record:p1:inst-pr-return
+  return passMarked(deps, call);
+  // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-receiver-record:p1:inst-pr-return
+  // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-receiver-record:p1:inst-pr-record
 }
 
 /** Builds the receipt function; one per client, with the client's own check state. */
@@ -87,7 +130,13 @@ export function createReceiver(deps: ReceiverDeps): (payload: unknown) => void {
         try {
           const accepted = checkEntry(deps.checks, entry, checked.namespace);
           if (accepted !== undefined) {
-            if (recordAccepted(deps, checked.namespace, accepted)) {
+            // @cpt-begin:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-record
+            const handedOn =
+              accepted.kind === 'package' && INTERACTION_EVENT_NAMES.has(accepted.name)
+                ? recordPackageEntry(deps, checked.namespace, accepted)
+                : recordAccepted(deps, checked.namespace, accepted);
+            // @cpt-end:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-record
+            if (handedOn) {
               recorded += 1;
             }
           }

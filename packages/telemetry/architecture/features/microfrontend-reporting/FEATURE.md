@@ -86,7 +86,7 @@ The client's `acceptsReports()` method and the value it returns are specified by
 Out of scope, and touched only where a step meets them:
 - The interaction recorders and error capture. The interaction-error-events feature brings the reporter's dialog, action and error calls, their names in the receiver's fixed list of package-defined names, and the field allowlist for each of those kinds.
 - The flow tracker. It is a later feature, and brings the reporter's flow operations, the flow names in the fixed list and their field allowlist.
-- The fixed list is empty in this feature, so the receiver drops every package-defined entry as an unknown name, on its own and not the whole payload.
+- The names in the fixed list. The receiver drops a package-defined entry whose name the list does not hold as an unknown name, on its own and not the whole payload.
 - The template wiring. Registering the transport and the payload schema, the shell handler that calls the receiver, and the accepts-reports signal in the shell's base domains all live in the templates repository.
 - Verifying which microfrontend sent a record. The runtime gives a handler no authenticated sender identity, so attribution is declared only.
 - Limiting how often a microfrontend sends. It is not designed: the DESIGN states it as a trust boundary. Payload size is capped, and a flooding microfrontend can push only other microfrontend records out of the consent hold, and can grow the collector queue where the collector is on.
@@ -340,7 +340,7 @@ This feature attaches the microfrontend limit to the consent-gate feature's hold
 1. [x] - `p1` - **IF** the entry is not a plain object, `name` is not a string, `time_produced` is not a finite number, or `data` is present and is not a plain object, drop the entry - `inst-ec-check-shape`
 2. [x] - `p1` - Ignore every other field of the entry - `inst-ec-ignore-unknown`
 3. [x] - `p1` - **IF** `kind` is `'package'` - `inst-ec-check-package`
-   1. [x] - `p1` - **IF** the name is not in the fixed list of package-defined names, drop the entry. The list is empty in this feature. The interaction-error-events feature adds the dialog, action and error names, and the rebuild of each of those kinds from its field allowlist after this step; the feature that brings flows adds the flow names and their rebuild - `inst-ec-drop-unknown-package`
+   1. [x] - `p1` - **IF** the name is not in the fixed list of package-defined names, drop the entry. The interaction-error-events feature adds the dialog, action and error names, and the rebuild of each of those kinds from its field allowlist after this step; the feature that brings flows adds the flow names and their rebuild - `inst-ec-drop-unknown-package`
 4. [x] - `p1` - **ELSE IF** `kind` is `'declared'` - `inst-ec-check-declared`
    1. [x] - `p1` - **IF** the name's first segment is `frontx`, drop the entry - `inst-ec-drop-frontx`
    2. [x] - `p1` - **IF** the name is `page_view` or `session_start`, or starts with `autocapture_`, drop the entry - `inst-ec-drop-shipped-name`
@@ -386,7 +386,7 @@ The client's internal record path for the receiver. No public client method offe
 **Output**: One record built, enriched and handed on as any record from a surface this design adds, with the mark beside it until the consent gate
 
 **Steps**:
-1. [x] - `p1` - Build the record call from the name, the data, `context_mfe_namespace` set to the payload's namespace, `context_mfe_produced_time` set to the entry's production time, and, for an entry of kind `'declared'`, `context_mfe_attribution` set to `'declared'`; package-defined entries are unreachable in this feature, and the interaction-error-events feature states the attribution of the ones it adds. Nothing else from the entry or the payload reaches the record - `inst-mr-build-call`
+1. [x] - `p1` - Build the record call from the name, the data, `context_mfe_namespace` set to the payload's namespace, `context_mfe_produced_time` set to the entry's production time, and `context_mfe_attribution` set to `'declared'`, for an entry of kind `'declared'` and for the package-defined entries whose attribution the interaction-error-events feature states. Nothing else from the entry or the payload reaches the record - `inst-mr-build-call`
 2. [x] - `p1` - Pass the call and the mark to the events manager as a call from a surface this design adds. The record path assigns the record identifier and the trigger time after these fields, as steps `inst-normalize-params` to `inst-apply-identity-last` of `cpt-frontx-telemetry-algo-event-collection-record-build` say, so the reported time never replaces the trigger time - `inst-mr-pass`
 3. [x] - `p1` - Run `cpt-frontx-telemetry-algo-connector-delivery-record-handoff`. Enrichment is contained, using `cpt-frontx-telemetry-algo-declared-events-contained-enrichment`. The collector queue and the dev inspector receive the record without the mark - `inst-mr-handoff`
 4. [x] - `p1` - At step `inst-hand-toward-connectors` of that hand-off, pass the mark with the record to the gate's stage. Its step `inst-pass-at-once` passes the mark to `cpt-frontx-telemetry-algo-consent-gate-apply-rules` - `inst-mr-carry-mark`
@@ -604,9 +604,9 @@ The receiver **MUST** refuse, as a whole, a payload that is not an object. It **
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-names`
 
-The receiver **MUST** accept a `frontx` name only on a package-defined entry and only from the fixed list, which is empty in this feature; the interaction-error-events feature adds the dialog, action and error names. It **MUST** drop, each on its own, a package-defined entry with any other name and an entry of unknown kind. It **MUST** also drop, each on its own, a declared entry whose name is in `frontx`, is `page_view` or `session_start`, starts with `autocapture_`, is outside the payload's namespace or is longer than 128 characters.
+The receiver **MUST** accept a `frontx` name only on a package-defined entry and only from the fixed list, to which the interaction-error-events feature adds the dialog, action and error names. It **MUST** drop, each on its own, a package-defined entry with any other name and an entry of unknown kind. It **MUST** also drop, each on its own, a declared entry whose name is in `frontx`, is `page_view` or `session_start`, starts with `autocapture_`, is outside the payload's namespace or is longer than 128 characters.
 
-**Verification**: Unit tests send one payload mixing a valid declared entry with each dropped kind of entry, and assert that only the valid one reaches the test connector. A unit test sends a package-defined entry named in `frontx` and asserts that it is dropped and its payload's other entries are not. A unit test asserts that a declared name of 128 characters is accepted, and that one of 129 characters is dropped while the rest of its payload goes on.
+**Verification**: Unit tests send one payload mixing a valid declared entry with each dropped kind of entry, and assert that only the valid one reaches the test connector. A unit test sends a package-defined entry named in `frontx` outside the fixed list and asserts that it is dropped and its payload's other entries are not. A unit test asserts that a declared name of 128 characters is accepted, and that one of 129 characters is dropped while the rest of its payload goes on.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`
@@ -646,7 +646,7 @@ The receiver **MUST** refuse a payload whose namespace equals the shell's namesp
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-attribution`
 
-Every record the receiver accepts **MUST** carry `context_mfe_namespace` with the payload's namespace and `context_mfe_produced_time` with the entry's production time. A record from an entry of kind `'declared'` **MUST** also carry `context_mfe_attribution` set to `'declared'`; package-defined entries are unreachable in this feature, and the interaction-error-events feature states the attribution of the ones it adds. The shell **MUST** assign its record identifier and trigger time on receipt, and neither the payload nor the reported time can replace them. These fields are additions to the external record schema and change no existing field.
+Every record the receiver accepts **MUST** carry `context_mfe_namespace` with the payload's namespace and `context_mfe_produced_time` with the entry's production time. A record from an entry of kind `'declared'` **MUST** also carry `context_mfe_attribution` set to `'declared'`; the interaction-error-events feature states the same for the package-defined entries it adds. The shell **MUST** assign its record identifier and trigger time on receipt, and neither the payload nor the reported time can replace them. These fields are additions to the external record schema and change no existing field.
 
 **Verification**: A unit test sends an entry with a production time in the past and asserts that the connector's record carries the three fields, an identifier of the shell's own form, and a trigger time from receipt that differs from the reported time. A unit test asserts that a payload carrying `id` or `time_triggered` in an entry changes neither.
 
@@ -817,7 +817,7 @@ The test uses Playwright (`@playwright/test`) with Chromium, a development depen
 - [x] The reporter has no identify, reset or consent operation, installs no error listener, never prints and never throws; `dispose()` removes its listeners and timer.
 - [x] The main entry exports the payload's JSON Schema as plain data, which allows additional properties at payload and entry level.
 - [x] The receiver refuses a malformed payload, a payload over 100 entries, a payload in the shell's namespace, and a second entry identity for a taken namespace, and accepts a remount.
-- [x] The receiver drops, each on its own, every package-defined entry, a declared entry with a reserved or shipped name or outside its namespace, and declared data over 2048 bytes. The fixed list of package-defined names is empty in this feature; the interaction-error-events feature adds the dialog, action and error names.
+- [x] The receiver drops, each on its own, every package-defined entry whose name is not in the fixed list, a declared entry with a reserved or shipped name or outside its namespace, and declared data over 2048 bytes. The interaction-error-events feature adds the dialog, action and error names to the fixed list.
 - [x] An accepted record carries the declared namespace, the reported time and `'declared'` attribution, with a shell-assigned identifier and trigger time.
 - [x] Every accepted record reaches the consent gate with the microfrontend mark, which no plugin, collector, inspector or connector sees.
 - [x] One failing entry does not stop the rest of its payload, and `receiveReport` never throws.

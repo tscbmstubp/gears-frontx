@@ -8,6 +8,7 @@ import type { TelemetryConnector } from '../connectors/types';
 import { nothingStored } from './helpers/consentSource';
 import { createReceiverChecksState } from '../receiver/checks';
 import { createReceiver } from '../receiver/receiver';
+import { createErrorAllowance } from '../interaction/errorAllowance';
 import { createInspector } from '../inspector/inspector';
 import { telemetryReportPayloadSchema } from '../reporting/payloadSchema';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
@@ -442,6 +443,7 @@ describe('hidden-page, counted by records', () => {
       record: record as never,
       requestFlush,
       drainNow,
+      mfeAllowance: createErrorAllowance(),
     });
     return { receive, requestFlush, drainNow };
   }

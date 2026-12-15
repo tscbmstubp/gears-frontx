@@ -4,6 +4,8 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-reporter-scope:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-dispose:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-runtime-forwarding:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-reporter-calls:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-runtime:p2
 
 import type {
   CatalogCheck,
@@ -15,11 +17,13 @@ import type {
   TelemetryCatalogOk,
   TelemetryNoCatalog,
 } from '../catalog/types';
+import type { TelemetryActionKind } from '../interaction/names';
 import type { TelemetryReportEntry, TelemetryReportPayload } from '../reporting/payload';
 
 // The microfrontend reporter. It holds no client, connector or consent: it batches a
-// microfrontend's declared events and hands them to the shell through `send`. It imports only
-// types, so nothing of the client reaches a microfrontend's bundle.
+// microfrontend's declared events and its dialog, action and error events and hands them to the
+// shell through `send`. It imports only types, so nothing of the client reaches a microfrontend's
+// bundle. It checks no value: the shell's receiver checks every entry and logs what it drops.
 
 const MAX_ENTRIES = 100;
 const HAND_OVER_DELAY_MS = 1000;
@@ -64,6 +68,14 @@ export type TelemetryReporterOptions<C extends object = TelemetryNoCatalog> = {
 
 export type TelemetryReporter<C extends object = TelemetryNoCatalog> = {
   record: TelemetryReporterRecord<C>;
+  /** Sends `frontx.dialog.opened` with `dialog_id`. Values are sent as given; the shell checks them. */
+  recordDialogOpened(dialogId: string): undefined;
+  /** Sends `frontx.dialog.closed` with `dialog_id`. */
+  recordDialogClosed(dialogId: string): undefined;
+  /** Sends `frontx.action.performed` with `action_id` and `action_kind`. */
+  recordAction(actionId: string, actionKind: TelemetryActionKind): undefined;
+  /** Sends `frontx.error.occurred` with `error_kind` only. */
+  reportError(kind: string): undefined;
   /** Hands over what is buffered, synchronously, when the shell accepts reports. */
   flush(): undefined;
   /** Removes listeners, timer and subscription, and drops what is buffered. */
@@ -139,7 +151,9 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
     // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-build
     try {
       // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-send
+      // @cpt-begin:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-hand-over
       const result = send(payload);
+      // @cpt-end:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-hand-over
       if ((result !== null && typeof result === 'object') || typeof result === 'function') {
         const then = (result as { then?: unknown }).then;
         if (typeof then === 'function') {
@@ -158,7 +172,11 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
   }
 
   // @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1
-  function recordEntry(name: string, data: Record<string, unknown>): undefined {
+  function recordEntry(
+    kind: TelemetryReportEntry['kind'],
+    name: string,
+    data: Record<string, unknown>,
+  ): undefined {
     // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-check-disposed
     // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-disposed
     if (state === 'DISPOSED') {
@@ -177,7 +195,7 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
       // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-check-silent
       // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-make-entry
       const entry: TelemetryReportEntry = {
-        kind: 'declared',
+        kind,
         name,
         data,
         time_produced: Date.now(),
@@ -328,7 +346,7 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
 
   // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-run-record
   const record = ((name: string, data: Record<string, unknown>): undefined =>
-    recordEntry(name, data)) as unknown as TelemetryReporterRecord<C>;
+    recordEntry('declared', name, data)) as unknown as TelemetryReporterRecord<C>;
   // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-run-record
 
   // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-leave-page:p1:inst-lv-flush
@@ -339,9 +357,36 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
   const disposeCall = (): undefined => dispose();
   // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-leave-page:p1:inst-lv-dispose
 
+  // One helper for the four package-defined calls keeps the reporter bundle small.
+  // @cpt-algo:cpt-frontx-telemetry-algo-interaction-error-events-reporter-call:p1
+  const packageEntry = (name: string, data: Record<string, unknown>): undefined =>
+    // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-reporter-call:p1:inst-rp-record
+    // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-reporter-call:p1:inst-rp-return
+    // @cpt-begin:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-buffer
+    recordEntry('package', name, data);
+  // @cpt-end:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-buffer
+  // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-reporter-call:p1:inst-rp-return
+  // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-reporter-call:p1:inst-rp-record
+
   // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-return
   // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-leave-page:p1:inst-lv-return
-  return { record, flush, dispose: disposeCall };
+  // @cpt-flow:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1
+  return {
+    record,
+    flush,
+    dispose: disposeCall,
+    // @cpt-begin:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-call
+    // @cpt-begin:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-return
+    // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-reporter-call:p1:inst-rp-build
+    recordDialogOpened: (dialog_id) => packageEntry('frontx.dialog.opened', { dialog_id }),
+    recordDialogClosed: (dialog_id) => packageEntry('frontx.dialog.closed', { dialog_id }),
+    recordAction: (action_id, action_kind) =>
+      packageEntry('frontx.action.performed', { action_id, action_kind }),
+    reportError: (error_kind) => packageEntry('frontx.error.occurred', { error_kind }),
+    // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-reporter-call:p1:inst-rp-build
+    // @cpt-end:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-return
+    // @cpt-end:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-call
+  };
   // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-leave-page:p1:inst-lv-return
   // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-return
 }

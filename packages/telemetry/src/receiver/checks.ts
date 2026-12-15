@@ -2,12 +2,23 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-names:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-data-cap:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-namespace-owner:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-receiver-names:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-allowlist:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-kind-only:p1
 
 // The receiver's three checks: the payload check, the namespace claim and the entry check. A
 // client creates one set of state (claims and notice lists) and passes it to each check.
 import type { BuildKind } from '../build/kind';
 import { JsonLikeBudgetError, toJsonLike } from '../connectors/jsonLike';
 import type { Inspector } from '../inspector/inspector';
+import {
+  ACTION_PERFORMED,
+  DIALOG_CLOSED,
+  DIALOG_OPENED,
+  INTERACTION_EVENT_NAMES,
+  isActionKind,
+  isValidName,
+} from '../interaction/names';
 import type { TelemetryReportEntry, TelemetryReportPayload } from '../reporting/payload';
 import { createNoticeKeys, pairKey, shortenQuoted, type NoticeKeys } from '../utils/noticeKeys';
 import type { TelemetryLoggerService } from '../utils/logger';
@@ -25,8 +36,9 @@ export const MAX_CLAIMS = 64;
 // leaves out (an undefined property); any input over it is dropped as over the data cap.
 export const COPY_NODE_BUDGET = 2 * 1024;
 
-// Names a package-defined entry may carry. Empty here; later features add their names.
-export const PACKAGE_DEFINED_NAMES: ReadonlySet<string> = new Set<string>();
+// Names a package-defined entry may carry: the dialog, action and error events. Each is rebuilt
+// from its field allowlist before the copy and the cap.
+export const PACKAGE_DEFINED_NAMES: ReadonlySet<string> = new Set<string>(INTERACTION_EVENT_NAMES);
 
 export type AcceptedEntry = {
   kind: 'declared' | 'package';
@@ -250,6 +262,67 @@ function dropOversize(state: ReceiverChecksState, namespace: string, name: strin
   return drop(state, `the data of "${quotedName}" is over ${MAX_DATA_BYTES} bytes`);
 }
 
+// Rebuilds a dialog, action or error entry's data from the fields its kind has, each read once.
+// The log names the field, never its value, which could be entered text or an error's message.
+// @cpt-algo:cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry:p1
+function rebuildPackageData(
+  state: ReceiverChecksState,
+  name: string,
+  data: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  const quotedName = shortenQuoted(name);
+  // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry:p1:inst-pe-check-data
+  if (data === undefined) {
+    // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry:p1:inst-pe-log-drop
+    return drop(state, `"${quotedName}" has no data`);
+    // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry:p1:inst-pe-log-drop
+  }
+  // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry:p1:inst-pe-check-data
+  let invalidField: string | undefined;
+  let rebuilt: Record<string, unknown> | undefined;
+  // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry:p1:inst-pe-allowlist
+  if (name === DIALOG_OPENED || name === DIALOG_CLOSED) {
+    // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry:p1:inst-pe-dialog
+    const dialogId = data.dialog_id;
+    if (isValidName(dialogId)) {
+      rebuilt = { dialog_id: dialogId };
+    } else {
+      invalidField = 'dialog_id';
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry:p1:inst-pe-dialog
+  } else if (name === ACTION_PERFORMED) {
+    // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry:p1:inst-pe-action
+    const actionId = data.action_id;
+    const actionKind = data.action_kind;
+    if (!isValidName(actionId)) {
+      invalidField = 'action_id';
+    } else if (!isActionKind(actionKind)) {
+      invalidField = 'action_kind';
+    } else {
+      rebuilt = { action_id: actionId, action_kind: actionKind };
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry:p1:inst-pe-action
+  } else {
+    // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry:p1:inst-pe-error
+    const errorKind = data.error_kind;
+    if (isValidName(errorKind)) {
+      rebuilt = { error_kind: errorKind };
+    } else {
+      invalidField = 'error_kind';
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry:p1:inst-pe-error
+  }
+  // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry:p1:inst-pe-allowlist
+  // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry:p1:inst-pe-log-drop
+  if (rebuilt === undefined) {
+    return drop(state, `the field ${String(invalidField)} of "${quotedName}" is not valid`);
+  }
+  // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry:p1:inst-pe-log-drop
+  // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry:p1:inst-pe-return
+  return rebuilt;
+  // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry:p1:inst-pe-return
+}
+
 // @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1
 export function checkEntry(
   state: ReceiverChecksState,
@@ -286,6 +359,14 @@ export function checkEntry(
       return drop(state, `"${quotedName}" is not a package-defined name`);
     }
     // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1:inst-ec-drop-unknown-package
+    // @cpt-begin:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-receive
+    if (INTERACTION_EVENT_NAMES.has(name)) {
+      data = rebuildPackageData(state, name, data);
+      if (data === undefined) {
+        return undefined;
+      }
+    }
+    // @cpt-end:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-receive
     // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1:inst-ec-check-package
     // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1:inst-ec-check-declared
   } else if (kind === 'declared') {
