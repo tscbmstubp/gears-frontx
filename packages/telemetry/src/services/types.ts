@@ -10,6 +10,7 @@ import type { TelemetryPluginOption } from '../utils/types';
 import type { TelemetryConsentState } from '../connectors/types';
 import type { BuildKind } from '../build/kind';
 import type { TelemetryActionKind } from '../interaction/names';
+import type { TelemetryFlowDeclaration, TelemetryFlowTracker } from '../flow/tracker';
 
 export type TelemetryService<C extends object = TelemetryNoCatalog> = {
   plugin: (...newPlugins: TelemetryPluginOption[]) => TelemetryService<C>;
@@ -46,6 +47,11 @@ export type TelemetryService<C extends object = TelemetryNoCatalog> = {
    * throws.
    */
   reportError: (kind: string) => undefined;
+  /**
+   * Creates a tracker for one declared flow, which records the eight `frontx.flow.*` events. Never
+   * throws; a declaration that is not valid is logged and gives a tracker that records nothing.
+   */
+  createFlowTracker: (declaration: TelemetryFlowDeclaration) => TelemetryFlowTracker;
   identify: (id: TelemetryUserId) => TelemetryService<C>;
   /**
    * Sets the application's consent answer. Returns nothing and never throws; a value that is not

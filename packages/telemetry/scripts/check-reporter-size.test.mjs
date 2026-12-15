@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { checkSize, measureGzipMinified } from './check-reporter-size.mjs';
+import { checkSize, LIMIT, measureGzipMinified } from './check-reporter-size.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'reporter-size-'));
 const file = join(dir, 'sample.js');
@@ -13,6 +13,11 @@ describe('check-reporter-size', () => {
   it('fails for a file over the limit', () => {
     const size = measureGzipMinified(file);
     expect(checkSize(file, size - 1).ok).toBe(false);
+  });
+  // Verifies cpt-frontx-telemetry-dod-flow-events-reporter-size: within the DESIGN's 2048 bytes.
+  it('holds a limit that is a multiple of 100 and at most 2000', () => {
+    expect(LIMIT % 100).toBe(0);
+    expect(LIMIT).toBeLessThanOrEqual(2000);
   });
   it('passes for a file at the limit', () => {
     const size = measureGzipMinified(file);

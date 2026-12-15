@@ -22,6 +22,9 @@
 // @cpt-flow:cpt-frontx-telemetry-flow-consent-source-missing:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-listeners:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-allowance:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-flow-events-client-factory:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-flow-events-record-path:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-flow-events-checks-pass:p1
 import { createEventsManager } from '../managers/events';
 import { createPluginsManager } from '../managers/plugins';
 import { createIdentifierStore } from '../managers/identifierStore';
@@ -58,6 +61,7 @@ import { createReceiver } from '../receiver/receiver';
 import { createErrorAllowance } from '../interaction/errorAllowance';
 import { createErrorListeners } from '../interaction/errorListeners';
 import { createInteractionRecorders } from '../interaction/recorders';
+import { createShellFlowTracker } from '../flow/shell';
 import { createTabSync } from '../sync/tabSync';
 import { deriveTelemetryState } from './state';
 import type { TelemetryService } from './types';
@@ -240,6 +244,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     recordDialogClosed: recorders.recordDialogClosed,
     recordAction: recorders.recordAction,
     reportError: recorders.reportError,
+    createFlowTracker,
     getRecords,
     buildKind,
   };
@@ -287,6 +292,21 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
 
   function isDestroyed() {
     return lifecycle === 'destroyed';
+  }
+
+  // Before or after start, as any record call; the record path applies its own rules to each record.
+  // @cpt-flow:cpt-frontx-telemetry-flow-flow-events-shell:p1
+  // @cpt-begin:cpt-frontx-telemetry-flow-flow-events-shell:p1:inst-fs-create
+  function createFlowTracker(declaration: unknown) {
+    // @cpt-end:cpt-frontx-telemetry-flow-flow-events-shell:p1:inst-fs-create
+    return createShellFlowTracker(declaration, {
+      logger,
+      // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-shell-tracker:p1:inst-ss-build
+      // @cpt-begin:cpt-frontx-telemetry-flow-flow-events-shell:p1:inst-fs-deliver
+      record: (name, data) => eventsManager.record([name, data as TelemetryData], 'new'),
+      // @cpt-end:cpt-frontx-telemetry-flow-flow-events-shell:p1:inst-fs-deliver
+      // @cpt-end:cpt-frontx-telemetry-algo-flow-events-shell-tracker:p1:inst-ss-build
+    });
   }
 
   // The development inspector's record list for this client; `[]` in the production build.

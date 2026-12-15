@@ -106,6 +106,7 @@ it cannot be started again.
 | `recordDialogOpened(dialogId)` / `recordDialogClosed(dialogId)` | `undefined` | Record `frontx.dialog.opened` / `frontx.dialog.closed` with `dialog_id`. Never throws. See *Dialogs, actions and errors*. |
 | `recordAction(actionId, actionKind)` | `undefined` | Record `frontx.action.performed` with `action_id` and `action_kind` (`'primary'` or `'destructive'`, the exported `TelemetryActionKind` type). Never throws. |
 | `reportError(kind)`    | `undefined`       | Record `frontx.error.occurred` with `error_kind` only. Never throws.                |
+| `createFlowTracker(declaration)` | `TelemetryFlowTracker` | A tracker for one declared flow (`TelemetryFlowDeclaration`), recording the eight `frontx.flow.*` events. Never throws. See *Flows*. |
 | `acceptsReports()`     | `boolean`         | Whether this client takes reports anywhere. Fixed at construction.                  |
 | `getRecords()`         | `TelemetryRecord[]` | The latest enriched records (up to 1000) in a development build; `[]` in production. |
 | `buildKind`            | `'development' \| 'production'` | Which build of the package this is. A property, not a method. Assert it in a test to learn whether your toolchain resolves the `development` export condition. |
@@ -114,7 +115,7 @@ it cannot be started again.
 | `plugin(...plugins)`   | `TelemetryService`| Register plugins. Falsy entries are ignored, so `cond && myPlugin()` is safe.       |
 | `destroy()`            | `void`            | Run the `destroy` hooks, send the queue, then call every connector's `onFlush` and `onShutdown`, remove listeners (page listeners included), stop collecting. |
 
-All methods except `logEvent`, `record`, the dialog, action and error calls, `acceptsReports`, `getRecords`, `setConsent`, `resetIdentity` and `destroy` are chainable.
+All methods except `logEvent`, `record`, the dialog, action and error calls, `createFlowTracker`, `acceptsReports`, `getRecords`, `setConsent`, `resetIdentity` and `destroy` are chainable.
 
 `acceptsReports()` is `false` only in a production build whose client has no application
 connector and the collector switched off; it is `true` in every other case: an application
@@ -335,6 +336,46 @@ silently. Error entries from microfrontends have a separate allowance with the s
 by all microfrontends. Catch your connector's own request failures: an unhandled one shares the
 `unhandled_rejection` allowance with the application's.
 
+## Flows
+
+```ts
+const checkout = telemetry.createFlowTracker({ flowId: 'checkout', steps: ['address', 'payment'] });
+checkout.start();
+checkout.stepViewed('address');
+checkout.validationFailed('email', 'format');
+checkout.stepCompleted();
+checkout.stepViewed('payment');
+checkout.stepCompleted();
+checkout.complete();
+```
+
+Declare each flow once: a flow identity and its ordered step identities, 1 to 50, each a name as
+for dialogs and actions, none twice. A form is a flow of one step. A declaration that is not valid
+is logged (with `verbose`) and gives a tracker that records nothing. The tracker only observes; the
+application shows the steps and tells the tracker.
+
+| Call | Records |
+| ---- | ------- |
+| `start()` | `frontx.flow.started`, on the first step. A start during an open attempt ends it with no record. |
+| `stepViewed(stepId)` | `frontx.flow.step_viewed`; the step becomes the current step. |
+| `validationFailed(fieldId, failureKind)` | `frontx.flow.step_validation_failed` with `field_id` and `failure_kind`, never the entered value or the message. |
+| `stepFailed()` | `frontx.flow.step_failed`. |
+| `stepCompleted()` | `frontx.flow.step_completed` with `duration_ms` since the step was viewed, or since start. |
+| `stepWentBack()` | `frontx.flow.step_went_back`, naming the step left; call `stepViewed` for the step shown next. |
+| `complete()` | `frontx.flow.completed` with `duration_ms` since start; closes the attempt. |
+| `cancel()` | `frontx.flow.discarded`; closes the attempt. Call it only on the user's explicit cancel. |
+
+Every record carries `flow_id`, `step_id`, `step_position`, `step_count`, `attempt_id` (a new
+`crypto.randomUUID()` for each `start()`) and `sequence_number` (1 for flow started, one higher for
+each later call of the attempt). Durations come from `performance.now()`, rounded to whole
+milliseconds. A call before `start()`, after `complete()` or `cancel()`, or a `stepViewed` of an
+undeclared step is refused and logged, records nothing and takes no number; a `validationFailed`
+with a value that is not a valid name is refused and logged but takes its number. No call throws.
+
+There is no abandonment event: the tracker installs no listener, so a user who closes or leaves the
+page leaves an attempt with no closing record, which a backend reads as incomplete. The attempt
+lives in memory, so a reload starts over with a new attempt.
+
 ## Two builds
 
 The main entry is built twice. `dist/` is the production build. `dist/development/` is the
@@ -356,7 +397,7 @@ connectors received. In production `getRecords()` returns `[]`.
 - Microfrontend reporter: the entry `@gears-frontx/telemetry/reporter` exports
   `createTelemetryReporter(options)`, which lets a microfrontend hand declared events to the shell
   through the host's channel. It stays silent and prints nothing when the shell does not accept
-  reports. A size check keeps its minified and gzipped build at most 800 bytes. The reporter entry has
+  reports. A size check keeps its minified and gzipped build at most 1300 bytes. The reporter entry has
   no development build.
 - Payload schema: `telemetryReportPayloadSchema` and the `TelemetryReportPayload` type describe
   what a reporter sends.
@@ -412,6 +453,12 @@ The reporter also offers `recordDialogOpened`, `recordDialogClosed`, `recordActi
 `TelemetryActionKind` type of `recordAction`'s kind. It sends the values as given and installs no error
 listener; the shell's receiver checks each value, drops an entry that fails on its own and keeps
 only the fields of its kind.
+
+The reporter also offers `createFlowTracker(declaration)`, with the client's tracker; the entry also
+exports the `TelemetryFlowDeclaration` and `TelemetryFlowTracker` types. Its tracker refuses calls
+out of order as the client's does, silently, and sends identities as given: the shell's receiver
+checks each flow entry's values and drops one that fails on its own. The shell and the
+microfrontend number the same calls the same way.
 
 On the shell side, the handler passes each payload to `client.receiveReport(payload)`. The receiver
 refuses the whole payload for the shell's own namespace, a second entry identity for a namespace

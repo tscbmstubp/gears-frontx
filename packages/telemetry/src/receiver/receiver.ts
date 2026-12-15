@@ -7,6 +7,7 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-mfe-records:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-allowance:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-denied-period:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-flow-events-mfe-records:p1
 
 // The report receipt: checks a payload, records each accepted entry through the events manager as a
 // call from a new surface, and asks for another flush and a collector drain on a hidden page.
@@ -163,11 +164,14 @@ export function createReceiver(deps: ReceiverDeps): (payload: unknown) => void {
           }
           // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-drop-denied-period
           if (accepted !== undefined) {
+            // A flow entry takes the plain marked path: it uses no allowance.
             // @cpt-begin:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-record
+            // @cpt-begin:cpt-frontx-telemetry-flow-flow-events-microfrontend:p1:inst-fm-record
             const handedOn =
               accepted.kind === 'package' && INTERACTION_EVENT_NAMES.has(accepted.name)
                 ? recordPackageEntry(deps, checked.namespace, accepted)
                 : recordAccepted(deps, checked.namespace, accepted);
+            // @cpt-end:cpt-frontx-telemetry-flow-flow-events-microfrontend:p1:inst-fm-record
             // @cpt-end:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-record
             if (handedOn) {
               recorded += 1;

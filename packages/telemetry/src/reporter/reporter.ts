@@ -6,6 +6,8 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-runtime-forwarding:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-reporter-calls:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-runtime:p2
+// @cpt-dod:cpt-frontx-telemetry-dod-flow-events-reporter-tracker:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-flow-events-runtime:p2
 
 import type {
   CatalogCheck,
@@ -17,13 +19,15 @@ import type {
   TelemetryCatalogOk,
   TelemetryNoCatalog,
 } from '../catalog/types';
+import { createFlowTracker, type TelemetryFlowDeclaration, type TelemetryFlowTracker } from '../flow/tracker';
 import type { TelemetryActionKind } from '../interaction/names';
 import type { TelemetryReportEntry, TelemetryReportPayload } from '../reporting/payload';
 
 // The microfrontend reporter. It holds no client, connector or consent: it batches a
-// microfrontend's declared events and its dialog, action and error events and hands them to the
-// shell through `send`. It imports only types, so nothing of the client reaches a microfrontend's
-// bundle. It checks no value: the shell's receiver checks every entry and logs what it drops.
+// microfrontend's declared events, its dialog, action and error events and its flow events and
+// hands them to the shell through `send`. Besides types it imports only the shared flow tracker,
+// so nothing of the client reaches a microfrontend's bundle. It checks no value: the shell's
+// receiver checks every entry and logs what it drops.
 
 const MAX_ENTRIES = 100;
 const HAND_OVER_DELAY_MS = 1000;
@@ -76,6 +80,11 @@ export type TelemetryReporter<C extends object = TelemetryNoCatalog> = {
   recordAction(actionId: string, actionKind: TelemetryActionKind): undefined;
   /** Sends `frontx.error.occurred` with `error_kind` only. */
   reportError(kind: string): undefined;
+  /**
+   * Creates a tracker for one declared flow, with the client's tracker calls. Identities are sent
+   * as given; the shell's receiver checks them. Calls out of order send nothing.
+   */
+  createFlowTracker(declaration: TelemetryFlowDeclaration): TelemetryFlowTracker;
   /** Hands over what is buffered, synchronously, when the shell accepts reports. */
   flush(): undefined;
   /** Removes listeners, timer and subscription, and drops what is buffered. */
@@ -152,7 +161,9 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
     try {
       // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-send
       // @cpt-begin:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-hand-over
+      // @cpt-begin:cpt-frontx-telemetry-flow-flow-events-microfrontend:p1:inst-fm-hand-over
       const result = send(payload);
+      // @cpt-end:cpt-frontx-telemetry-flow-flow-events-microfrontend:p1:inst-fm-hand-over
       // @cpt-end:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-hand-over
       if ((result !== null && typeof result === 'object') || typeof result === 'function') {
         const then = (result as { then?: unknown }).then;
@@ -357,7 +368,7 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
   const disposeCall = (): undefined => dispose();
   // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-leave-page:p1:inst-lv-dispose
 
-  // One helper for the four package-defined calls keeps the reporter bundle small.
+  // One helper for the package-defined calls and the flow tracker keeps the reporter bundle small.
   // @cpt-algo:cpt-frontx-telemetry-algo-interaction-error-events-reporter-call:p1
   const packageEntry = (name: string, data: Record<string, unknown>): undefined =>
     // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-reporter-call:p1:inst-rp-record
@@ -386,6 +397,20 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
     // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-reporter-call:p1:inst-rp-build
     // @cpt-end:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-return
     // @cpt-end:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-call
+    // No check part: names pass as given, and a refused call prints nothing.
+    // @cpt-algo:cpt-frontx-telemetry-algo-flow-events-reporter-tracker:p1
+    // @cpt-flow:cpt-frontx-telemetry-flow-flow-events-microfrontend:p1
+    // @cpt-begin:cpt-frontx-telemetry-flow-flow-events-microfrontend:p1:inst-fm-create
+    // @cpt-begin:cpt-frontx-telemetry-flow-flow-events-microfrontend:p1:inst-fm-buffer
+    // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-reporter-tracker:p1:inst-rk-build
+    // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-reporter-tracker:p1:inst-rk-no-check
+    // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-reporter-tracker:p1:inst-rk-return
+    createFlowTracker: (declaration) => createFlowTracker(packageEntry, declaration),
+    // @cpt-end:cpt-frontx-telemetry-algo-flow-events-reporter-tracker:p1:inst-rk-return
+    // @cpt-end:cpt-frontx-telemetry-algo-flow-events-reporter-tracker:p1:inst-rk-no-check
+    // @cpt-end:cpt-frontx-telemetry-algo-flow-events-reporter-tracker:p1:inst-rk-build
+    // @cpt-end:cpt-frontx-telemetry-flow-flow-events-microfrontend:p1:inst-fm-buffer
+    // @cpt-end:cpt-frontx-telemetry-flow-flow-events-microfrontend:p1:inst-fm-create
   };
   // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-leave-page:p1:inst-lv-return
   // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-return

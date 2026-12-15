@@ -1,6 +1,7 @@
 export { createTelemetry } from './services/telemetry';
 export type { TelemetryService, TelemetryLogEvent, TelemetryRecordEvent } from './services/types';
 export type { TelemetryActionKind } from './interaction/names';
+export type { TelemetryFlowDeclaration, TelemetryFlowTracker } from './flow/tracker';
 export type {
   CatalogCheck,
   CatalogData,

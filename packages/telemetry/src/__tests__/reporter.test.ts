@@ -210,6 +210,7 @@ describe('reporter scope', () => {
   it('has no identify, reset or consent member', () => {
     const { reporter } = setup();
     expect(Object.keys(reporter).sort()).toEqual([
+      'createFlowTracker',
       'dispose',
       'flush',
       'record',

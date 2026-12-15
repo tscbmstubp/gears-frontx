@@ -276,6 +276,32 @@ describe('microfrontend reporting through the real runtime', () => {
     });
   });
 
+  it('a flow tracked in the microfrontend reaches a shell connector with its fields, numbers and namespace', async () => {
+    const { records, reporter } = await wire(true);
+
+    const tracker = reporter().createFlowTracker({ flowId: 'invoice_create', steps: ['details', 'review'] });
+    tracker.start();
+    tracker.stepViewed('review');
+    tracker.complete();
+    reporter().flush();
+    await settle();
+
+    const got = records.filter((r) => String(r.name).startsWith('frontx.flow.'));
+    expect(got.map((r) => r.name)).toEqual(['frontx.flow.started', 'frontx.flow.step_viewed', 'frontx.flow.completed']);
+    const data = got.map((r) => r.data as Record<string, unknown>);
+    expect(data.map((d) => [d.flow_id, d.step_id, d.step_position, d.step_count, d.sequence_number])).toEqual([
+      ['invoice_create', 'details', 1, 2, 1],
+      ['invoice_create', 'review', 2, 2, 2],
+      ['invoice_create', 'review', 2, 2, 3],
+    ]);
+    expect(new Set(data.map((d) => d.attempt_id)).size).toBe(1);
+    expect(data[0].attempt_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(data[2].duration_ms).toEqual(expect.any(Number));
+    for (const record of got) {
+      expect(record).toMatchObject({ context_mfe_namespace: NAMESPACE, context_mfe_attribution: 'declared' });
+    }
+  });
+
   it('a report sent to a domain other than the one the microfrontend is mounted in reaches the connector', async () => {
     const { records, sends, reporter } = await wire(true, true);
 

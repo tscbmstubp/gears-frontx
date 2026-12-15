@@ -73,7 +73,7 @@ describe("the receiver's package-defined names", () => {
     telemetry.receiveReport(
       payload([
         valid[0],
-        pkg('frontx.flow.started', { flow_id: 'checkout' }),
+        pkg('frontx.wizard.started', { flow_id: 'checkout' }),
         valid[1],
         pkg('frontx.unknown', { dialog_id: 'invoice_edit' }),
         { ...valid[0], kind: 'declared' },

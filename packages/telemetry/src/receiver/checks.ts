@@ -5,12 +5,15 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-receiver-names:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-allowlist:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-kind-only:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-flow-events-receiver-names:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-flow-events-allowlist:p1
 
 // The receiver's three checks: the payload check, the namespace claim and the entry check. A
 // client creates one set of state (claims and notice lists) and passes it to each check.
 import type { BuildKind } from '../build/kind';
 import { JsonLikeBudgetError, toJsonLike } from '../connectors/jsonLike';
 import type { Inspector } from '../inspector/inspector';
+import { FLOW_EVENT_NAMES, MAX_FLOW_STEPS } from '../flow/names';
 import {
   ACTION_PERFORMED,
   DIALOG_CLOSED,
@@ -36,9 +39,22 @@ export const MAX_CLAIMS = 64;
 // leaves out (an undefined property); any input over it is dropped as over the data cap.
 export const COPY_NODE_BUDGET = 2 * 1024;
 
-// Names a package-defined entry may carry: the dialog, action and error events. Each is rebuilt
-// from its field allowlist before the copy and the cap.
-export const PACKAGE_DEFINED_NAMES: ReadonlySet<string> = new Set<string>(INTERACTION_EVENT_NAMES);
+// Names a package-defined entry may carry: the dialog, action and error events and the eight flow
+// events. Each is rebuilt from its field allowlist before the copy and the cap.
+export const PACKAGE_DEFINED_NAMES: ReadonlySet<string> = new Set<string>([
+  ...INTERACTION_EVENT_NAMES,
+  ...FLOW_EVENT_NAMES,
+]);
+
+const FLOW_NAMES: ReadonlySet<string> = new Set<string>(FLOW_EVENT_NAMES);
+const [, , FLOW_STEP_VALIDATION_FAILED, , FLOW_STEP_COMPLETED, , FLOW_COMPLETED] = FLOW_EVENT_NAMES;
+
+// The form of `crypto.randomUUID()`: lower-case hexadecimal in groups of 8, 4, 4, 4 and 12.
+const ATTEMPT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function isIntegerIn(value: unknown, min: number, max: number): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= max;
+}
 
 export type AcceptedEntry = {
   kind: 'declared' | 'package';
@@ -323,6 +339,89 @@ function rebuildPackageData(
   // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry:p1:inst-pe-return
 }
 
+// Rebuilds a flow entry's data from the fields its kind has, each read once. The receiver keeps no
+// state about attempts: each entry's values are checked on their own. The log names the field,
+// never its value, which could be entered text.
+// @cpt-algo:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1
+function rebuildFlowData(
+  state: ReceiverChecksState,
+  name: string,
+  data: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  const quotedName = shortenQuoted(name);
+  // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-data
+  if (data === undefined) {
+    // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-log-drop
+    return drop(state, `"${quotedName}" has no data`);
+    // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-log-drop
+  }
+  // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-data
+  // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-read
+  const hasDuration = name === FLOW_STEP_COMPLETED || name === FLOW_COMPLETED;
+  const isValidation = name === FLOW_STEP_VALIDATION_FAILED;
+  const rebuilt: Record<string, unknown> = {
+    flow_id: data.flow_id,
+    step_id: data.step_id,
+    step_position: data.step_position,
+    step_count: data.step_count,
+    attempt_id: data.attempt_id,
+    sequence_number: data.sequence_number,
+  };
+  if (hasDuration) {
+    rebuilt.duration_ms = data.duration_ms;
+  }
+  if (isValidation) {
+    rebuilt.field_id = data.field_id;
+    rebuilt.failure_kind = data.failure_kind;
+  }
+  // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-read
+  let invalidField: string | undefined;
+  // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-ids
+  if (!isValidName(rebuilt.flow_id)) {
+    invalidField = 'flow_id';
+  } else if (!isValidName(rebuilt.step_id)) {
+    invalidField = 'step_id';
+    // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-ids
+    // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-count
+  } else if (!isIntegerIn(rebuilt.step_count, 1, MAX_FLOW_STEPS)) {
+    invalidField = 'step_count';
+    // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-count
+    // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-position
+  } else if (!isIntegerIn(rebuilt.step_position, 1, rebuilt.step_count)) {
+    invalidField = 'step_position';
+    // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-position
+    // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-attempt
+  } else if (typeof rebuilt.attempt_id !== 'string' || !ATTEMPT_ID.test(rebuilt.attempt_id)) {
+    invalidField = 'attempt_id';
+    // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-attempt
+    // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-sequence
+  } else if (!isIntegerIn(rebuilt.sequence_number, 1, Number.MAX_SAFE_INTEGER)) {
+    invalidField = 'sequence_number';
+    // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-sequence
+    // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-duration
+  } else if (hasDuration && !isIntegerIn(rebuilt.duration_ms, 0, Number.MAX_SAFE_INTEGER)) {
+    invalidField = 'duration_ms';
+    // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-duration
+    // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-validation
+  } else if (isValidation && !isValidName(rebuilt.field_id)) {
+    invalidField = 'field_id';
+  } else if (isValidation && !isValidName(rebuilt.failure_kind)) {
+    invalidField = 'failure_kind';
+  }
+  // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-validation
+  // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-log-drop
+  if (invalidField !== undefined) {
+    return drop(state, `the field ${invalidField} of "${quotedName}" is not valid`);
+  }
+  // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-log-drop
+  // Only the values read above are in `rebuilt`; every other field of the data is left out.
+  // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-allowlist
+  // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-return
+  return rebuilt;
+  // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-return
+  // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-allowlist
+}
+
 // @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1
 export function checkEntry(
   state: ReceiverChecksState,
@@ -360,12 +459,19 @@ export function checkEntry(
     }
     // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1:inst-ec-drop-unknown-package
     // @cpt-begin:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-receive
+    // @cpt-begin:cpt-frontx-telemetry-flow-flow-events-microfrontend:p1:inst-fm-receive
     if (INTERACTION_EVENT_NAMES.has(name)) {
       data = rebuildPackageData(state, name, data);
       if (data === undefined) {
         return undefined;
       }
+    } else if (FLOW_NAMES.has(name)) {
+      data = rebuildFlowData(state, name, data);
+      if (data === undefined) {
+        return undefined;
+      }
     }
+    // @cpt-end:cpt-frontx-telemetry-flow-flow-events-microfrontend:p1:inst-fm-receive
     // @cpt-end:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-receive
     // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1:inst-ec-check-package
     // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1:inst-ec-check-declared

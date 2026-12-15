@@ -4,7 +4,7 @@ description: Feature specification of the telemetry flow events: the flow tracke
 
 # Feature: Flow Events
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-flow-events`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-flow-events`
 
 <!-- toc -->
 
@@ -179,7 +179,7 @@ This feature adds `createFlowTracker` to the client and to the reporter, and one
 
 ### Application Tracks A Flow In The Shell
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-flow-events-shell`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-flow-events-shell`
 
 **Actor**: `cpt-frontx-telemetry-actor-application-developer`
 
@@ -201,18 +201,18 @@ This feature adds `createFlowTracker` to the client and to the reporter, and one
 - The call is made synchronously inside a connector handler, or after the client is destroyed: the record path drops the record, as for any record.
 
 **Steps**:
-1. [ ] - `p1` - Developer declares the flow once, with a stable flow identity and its ordered step identities; a form is declared with one step - `inst-fs-declare`
-2. [ ] - `p1` - Developer calls `createFlowTracker(declaration)` on the client, which runs `cpt-frontx-telemetry-algo-flow-events-shell-tracker` and returns a tracker - `inst-fs-create`
-3. [ ] - `p1` - Developer calls `start()` when the user opens the flow, and `stepViewed(stepId)` each time the application shows a step - `inst-fs-start`
-4. [ ] - `p1` - Developer calls `validationFailed(fieldId, failureKind)`, `stepFailed()`, `stepCompleted()` and `stepWentBack()` as the user meets them on the current step - `inst-fs-step-calls`
-5. [ ] - `p1` - Developer calls `complete()` when the user finishes, or `cancel()` when the user cancels explicitly - `inst-fs-close`
-6. [ ] - `p1` - System runs `cpt-frontx-telemetry-algo-flow-events-tracker-call` for each call - `inst-fs-run`
-7. [ ] - `p1` - The collector, the consent gate and dispatch handle each record as any record, as the connector-delivery and consent-gate features specify - `inst-fs-deliver`
-8. [ ] - `p1` - **RETURN** `undefined` to the caller; no call throws - `inst-fs-return`
+1. [x] - `p1` - Developer declares the flow once, with a stable flow identity and its ordered step identities; a form is declared with one step - `inst-fs-declare`
+2. [x] - `p1` - Developer calls `createFlowTracker(declaration)` on the client, which runs `cpt-frontx-telemetry-algo-flow-events-shell-tracker` and returns a tracker - `inst-fs-create`
+3. [x] - `p1` - Developer calls `start()` when the user opens the flow, and `stepViewed(stepId)` each time the application shows a step - `inst-fs-start`
+4. [x] - `p1` - Developer calls `validationFailed(fieldId, failureKind)`, `stepFailed()`, `stepCompleted()` and `stepWentBack()` as the user meets them on the current step - `inst-fs-step-calls`
+5. [x] - `p1` - Developer calls `complete()` when the user finishes, or `cancel()` when the user cancels explicitly - `inst-fs-close`
+6. [x] - `p1` - System runs `cpt-frontx-telemetry-algo-flow-events-tracker-call` for each call - `inst-fs-run`
+7. [x] - `p1` - The collector, the consent gate and dispatch handle each record as any record, as the connector-delivery and consent-gate features specify - `inst-fs-deliver`
+8. [x] - `p1` - **RETURN** `undefined` to the caller; no call throws - `inst-fs-return`
 
 ### The User Leaves Without Finishing
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-flow-events-leave`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-flow-events-leave`
 
 **Actor**: `cpt-frontx-telemetry-actor-end-user`
 
@@ -227,13 +227,13 @@ This feature adds `createFlowTracker` to the client and to the reporter, and one
 - The application calls `cancel()` when the page hides, to report an abandonment. The tracker records flow discarded, because it cannot tell why `cancel()` was called. The connection guide tells developers to call `cancel()` only on the user's explicit cancel.
 
 **Steps**:
-1. [ ] - `p1` - The user leaves the flow by closing, hiding, reloading or navigating away from the page, without finishing and without cancelling - `inst-lv-leave`
-2. [ ] - `p1` - The tracker receives no call and listens to no page event, so it records nothing - `inst-lv-nothing`
-3. [ ] - `p1` - **RETURN** nothing; the attempt stays open in memory until the next `start()` or until the page goes away - `inst-lv-return`
+1. [x] - `p1` - The user leaves the flow by closing, hiding, reloading or navigating away from the page, without finishing and without cancelling - `inst-lv-leave`
+2. [x] - `p1` - The tracker receives no call and listens to no page event, so it records nothing - `inst-lv-nothing`
+3. [x] - `p1` - **RETURN** nothing; the attempt stays open in memory until the next `start()` or until the page goes away - `inst-lv-return`
 
 ### Microfrontend Tracks A Flow
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-flow-events-microfrontend`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-flow-events-microfrontend`
 
 **Actor**: `cpt-frontx-telemetry-actor-microfrontend`
 
@@ -250,19 +250,19 @@ This feature adds `createFlowTracker` to the client and to the reporter, and one
 - The entry was produced at or before the time consent last stopped being denied: the receipt drops it, as any entry.
 
 **Steps**:
-1. [ ] - `p1` - Developer calls `createFlowTracker(declaration)` on the microfrontend's reporter, which runs `cpt-frontx-telemetry-algo-flow-events-reporter-tracker` and returns a tracker - `inst-fm-create`
-2. [ ] - `p1` - Developer calls the tracker's operations as in `cpt-frontx-telemetry-flow-flow-events-shell` - `inst-fm-call`
-3. [ ] - `p1` - System runs `cpt-frontx-telemetry-algo-flow-events-tracker-call`, whose sink buffers an entry of kind `'package'` - `inst-fm-buffer`
-4. [ ] - `p1` - The reporter hands its buffer over as `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over` defines, and the shell's handler calls `receiveReport` - `inst-fm-hand-over`
-5. [ ] - `p1` - The receiver runs `cpt-frontx-telemetry-algo-microfrontend-reporting-receipt`; for an entry with a flow name, its entry check runs `cpt-frontx-telemetry-algo-flow-events-receiver-entry` - `inst-fm-receive`
-6. [ ] - `p1` - Each accepted entry that the receipt's step `inst-rc-drop-denied-period` does not drop is recorded through `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record`, and reaches the consent gate with the microfrontend mark - `inst-fm-record`
-7. [ ] - `p1` - **RETURN** `undefined` to the microfrontend's caller; no call throws - `inst-fm-return`
+1. [x] - `p1` - Developer calls `createFlowTracker(declaration)` on the microfrontend's reporter, which runs `cpt-frontx-telemetry-algo-flow-events-reporter-tracker` and returns a tracker - `inst-fm-create`
+2. [x] - `p1` - Developer calls the tracker's operations as in `cpt-frontx-telemetry-flow-flow-events-shell` - `inst-fm-call`
+3. [x] - `p1` - System runs `cpt-frontx-telemetry-algo-flow-events-tracker-call`, whose sink buffers an entry of kind `'package'` - `inst-fm-buffer`
+4. [x] - `p1` - The reporter hands its buffer over as `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over` defines, and the shell's handler calls `receiveReport` - `inst-fm-hand-over`
+5. [x] - `p1` - The receiver runs `cpt-frontx-telemetry-algo-microfrontend-reporting-receipt`; for an entry with a flow name, its entry check runs `cpt-frontx-telemetry-algo-flow-events-receiver-entry` - `inst-fm-receive`
+6. [x] - `p1` - Each accepted entry that the receipt's step `inst-rc-drop-denied-period` does not drop is recorded through `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record`, and reaches the consent gate with the microfrontend mark - `inst-fm-record`
+7. [x] - `p1` - **RETURN** `undefined` to the microfrontend's caller; no call throws - `inst-fm-return`
 
 ## 3. Processes / Business Logic (CDSL)
 
 ### Declaration Check
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-flow-events-declaration-check`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-flow-events-declaration-check`
 
 The client runs this once, when it creates a tracker. The reporter does not; the receiver checks the values each entry carries.
 
@@ -271,18 +271,18 @@ The client runs this once, when it creates a tracker. The reporter does not; the
 **Output**: Valid, with a copy of the step identities, or not valid with the reason
 
 **Steps**:
-1. [ ] - `p1` - **IF** the value is not an object, **RETURN** not valid: the declaration is not an object - `inst-dc-check-object`
-2. [ ] - `p1` - Read `flowId` and `steps` once each - `inst-dc-read`
-3. [ ] - `p1` - **IF** the flow identity is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, **RETURN** not valid: the flow identity is not a valid name - `inst-dc-check-flow-id`
-4. [ ] - `p1` - **IF** `steps` is not an array, or holds fewer than 1 or more than 50 items, **RETURN** not valid: the step list is empty, too long or not a list - `inst-dc-check-count`
-5. [ ] - `p1` - **FOR EACH** item of `steps`, in order - `inst-dc-each-step`
-   1. [ ] - `p1` - **IF** it is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, **RETURN** not valid: a step identity is not a valid name - `inst-dc-check-step`
-   2. [ ] - `p1` - **IF** an earlier item is the same string, **RETURN** not valid: a step identity is given twice - `inst-dc-check-duplicate`
-6. [ ] - `p1` - **RETURN** valid, with a copy of the step identities, so a later change to the caller's array does not change positions - `inst-dc-return`
+1. [x] - `p1` - **IF** the value is not an object, **RETURN** not valid: the declaration is not an object - `inst-dc-check-object`
+2. [x] - `p1` - Read `flowId` and `steps` once each - `inst-dc-read`
+3. [x] - `p1` - **IF** the flow identity is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, **RETURN** not valid: the flow identity is not a valid name - `inst-dc-check-flow-id`
+4. [x] - `p1` - **IF** `steps` is not an array, or holds fewer than 1 or more than 50 items, **RETURN** not valid: the step list is empty, too long or not a list - `inst-dc-check-count`
+5. [x] - `p1` - **FOR EACH** item of `steps`, in order - `inst-dc-each-step`
+   1. [x] - `p1` - **IF** it is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, **RETURN** not valid: a step identity is not a valid name - `inst-dc-check-step`
+   2. [x] - `p1` - **IF** an earlier item is the same string, **RETURN** not valid: a step identity is given twice - `inst-dc-check-duplicate`
+6. [x] - `p1` - **RETURN** valid, with a copy of the step identities, so a later change to the caller's array does not change positions - `inst-dc-return`
 
 ### Shell Tracker
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-flow-events-shell-tracker`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-flow-events-shell-tracker`
 
 The client runs this for each `createFlowTracker` call. It may run before or after start, as any record call may.
 
@@ -291,17 +291,17 @@ The client runs this for each `createFlowTracker` call. It may run before or aft
 **Output**: A tracker over the shared module, inert when the declaration is refused
 
 **Steps**:
-1. [ ] - `p1` - **TRY** the steps below - `inst-ss-try`
-   1. [ ] - `p1` - Check the declaration, using `cpt-frontx-telemetry-algo-flow-events-declaration-check` - `inst-ss-check`
-   2. [ ] - `p1` - **IF** it is not valid, log through the shipped logger that the declaration was refused and the reason, naming no part of any value, and **RETURN** an inert tracker - `inst-ss-refuse`
-   3. [ ] - `p1` - Build a tracker over the shared module with the flow identity and the copied step identities, with a sink that passes the name and the data to the events manager as a call from a surface this design adds, which runs `cpt-frontx-telemetry-algo-connector-delivery-record-handoff`. Enrichment is contained, using `cpt-frontx-telemetry-algo-declared-events-contained-enrichment`, and the record passes the consent gate's rules as any record does - `inst-ss-build`
-   4. [ ] - `p1` - Give the tracker the client's check-and-log part: it checks the values of `validationFailed` by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, and logs each refused call through the shipped logger, naming the call and the reason and no part of any value - `inst-ss-inject`
-2. [ ] - `p1` - **CATCH** a failure inside the package: log it through the shipped logger and return an inert tracker; nothing reaches the caller - `inst-ss-catch`
-3. [ ] - `p1` - **RETURN** the tracker - `inst-ss-return`
+1. [x] - `p1` - **TRY** the steps below - `inst-ss-try`
+   1. [x] - `p1` - Check the declaration, using `cpt-frontx-telemetry-algo-flow-events-declaration-check` - `inst-ss-check`
+   2. [x] - `p1` - **IF** it is not valid, log through the shipped logger that the declaration was refused and the reason, naming no part of any value, and **RETURN** an inert tracker - `inst-ss-refuse`
+   3. [x] - `p1` - Build a tracker over the shared module with the flow identity and the copied step identities, with a sink that passes the name and the data to the events manager as a call from a surface this design adds, which runs `cpt-frontx-telemetry-algo-connector-delivery-record-handoff`. Enrichment is contained, using `cpt-frontx-telemetry-algo-declared-events-contained-enrichment`, and the record passes the consent gate's rules as any record does - `inst-ss-build`
+   4. [x] - `p1` - Give the tracker the client's check-and-log part: it checks the values of `validationFailed` by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, and logs each refused call through the shipped logger, naming the call and the reason and no part of any value - `inst-ss-inject`
+2. [x] - `p1` - **CATCH** a failure inside the package: log it through the shipped logger and return an inert tracker; nothing reaches the caller - `inst-ss-catch`
+3. [x] - `p1` - **RETURN** the tracker - `inst-ss-return`
 
 ### Reporter Tracker
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-flow-events-reporter-tracker`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-flow-events-reporter-tracker`
 
 The reporter runs this for each `createFlowTracker` call. It checks no name and prints nothing; the receiver checks every entry.
 
@@ -310,16 +310,16 @@ The reporter runs this for each `createFlowTracker` call. It checks no name and 
 **Output**: A tracker over the shared module, inert when the step list cannot give a first step
 
 **Steps**:
-1. [ ] - `p1` - **TRY** the steps below - `inst-rk-try`
-   1. [ ] - `p1` - **IF** the declaration's `steps` is not an array with at least one item, **RETURN** an inert tracker, with nothing printed - `inst-rk-check-steps`
-   2. [ ] - `p1` - Build a tracker over the shared module with the flow identity and a copy of the step identities, as given. Its sink runs `cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record` with the name and the data, making an entry of kind `'package'` through the same helper as step `inst-rp-record` of `cpt-frontx-telemetry-algo-interaction-error-events-reporter-call`. The reporter-record algorithm's disposed check, its silent drop, its buffer limit, its timer and its hand-over apply as they are - `inst-rk-build`
-   3. [ ] - `p1` - Give the tracker no check-and-log part, so `validationFailed` passes its values as given and a refused call is not printed - `inst-rk-no-check`
-2. [ ] - `p1` - **CATCH** a failure: discard it and return an inert tracker - `inst-rk-catch`
-3. [ ] - `p1` - **RETURN** the tracker - `inst-rk-return`
+1. [x] - `p1` - **TRY** the steps below - `inst-rk-try`
+   1. [x] - `p1` - **IF** the declaration's `steps` is not an array with at least one item, **RETURN** an inert tracker, with nothing printed - `inst-rk-check-steps`
+   2. [x] - `p1` - Build a tracker over the shared module with the flow identity and a copy of the step identities, as given. Its sink runs `cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record` with the name and the data, making an entry of kind `'package'` through the same helper as step `inst-rp-record` of `cpt-frontx-telemetry-algo-interaction-error-events-reporter-call`. The reporter-record algorithm's disposed check, its silent drop, its buffer limit, its timer and its hand-over apply as they are - `inst-rk-build`
+   3. [x] - `p1` - Give the tracker no check-and-log part, so `validationFailed` passes its values as given and a refused call is not printed - `inst-rk-no-check`
+2. [x] - `p1` - **CATCH** a failure: discard it and return an inert tracker - `inst-rk-catch`
+3. [x] - `p1` - **RETURN** the tracker - `inst-rk-return`
 
 ### Tracker Call
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-flow-events-tracker-call`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-flow-events-tracker-call`
 
 The shared module runs this for each call on a tracker, in the shell and in a microfrontend. The guards in it hold on both sides. Only the check-and-log part, which the client supplies, differs. Extra arguments beyond a call's parameters are ignored.
 
@@ -328,22 +328,22 @@ The shared module runs this for each call on a tracker, in the shell and in a mi
 **Output**: One record written to the sink, or none; `undefined` to the caller
 
 **Steps**:
-1. [ ] - `p1` - **TRY** the steps below - `inst-tc-try`
-   1. [ ] - `p1` - **IF** the tracker is inert, **RETURN** `undefined`, with nothing logged - `inst-tc-inert`
-   2. [ ] - `p1` - **IF** the call is `start()` - `inst-tc-start`
-      1. [ ] - `p1` - Make the attempt identity with `crypto.randomUUID()` and read the monotonic clock, before any state changes, so a failure here leaves the tracker as it was - `inst-tc-make-attempt`
-      2. [ ] - `p1` - Open the attempt: set its identity, set the current step to the first declared step, set the attempt's and the step's start time to the clock reading, and set the last sequence number to 0. An attempt that was open ends here with no record - `inst-tc-open`
-   3. [ ] - `p1` - **ELSE IF** no attempt is open, because `start()` was never called or the last attempt completed or was discarded, refuse the call: log it through the check-and-log part, and **RETURN** `undefined` - `inst-tc-refuse-closed`
-   4. [ ] - `p1` - **ELSE IF** the call is `stepViewed(stepId)` - `inst-tc-step-viewed`
-      1. [ ] - `p1` - **IF** the declaration does not hold `stepId`, compared exactly, refuse the call: log it through the check-and-log part, and **RETURN** `undefined`; the current step does not change - `inst-tc-refuse-unknown-step`
-      2. [ ] - `p1` - Set the current step to `stepId`, at its first position in the declaration, and set the step's start time to the monotonic clock - `inst-tc-set-step`
-   5. [ ] - `p1` - Raise the attempt's last sequence number by one. Every call that reaches this step takes a number on both sides, so the shell and the reporter number the same calls the same way - `inst-tc-number`
-   6. [ ] - `p1` - **IF** the call is `validationFailed(fieldId, failureKind)` and the tracker has a check-and-log part, and either value is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, refuse the call: log which parameter is not valid, naming no part of the value, and **RETURN** `undefined`. The call keeps the number it took, which no record carries - `inst-tc-check-validation`
-   7. [ ] - `p1` - Build the name and the data, using `cpt-frontx-telemetry-algo-flow-events-event-data` - `inst-tc-build`
-   8. [ ] - `p1` - **IF** the call is `complete()` or `cancel()`, close the attempt, so every later call except `start()` is refused - `inst-tc-close`
-   9. [ ] - `p1` - Write the name and the data to the sink - `inst-tc-write`
-2. [ ] - `p1` - **CATCH** a failure inside the package: log it through the check-and-log part if the tracker has one, or discard it; nothing reaches the caller - `inst-tc-catch`
-3. [ ] - `p1` - **RETURN** `undefined` - `inst-tc-return`
+1. [x] - `p1` - **TRY** the steps below - `inst-tc-try`
+   1. [x] - `p1` - **IF** the tracker is inert, **RETURN** `undefined`, with nothing logged - `inst-tc-inert`
+   2. [x] - `p1` - **IF** the call is `start()` - `inst-tc-start`
+      1. [x] - `p1` - Make the attempt identity with `crypto.randomUUID()` and read the monotonic clock, before any state changes, so a failure here leaves the tracker as it was - `inst-tc-make-attempt`
+      2. [x] - `p1` - Open the attempt: set its identity, set the current step to the first declared step, set the attempt's and the step's start time to the clock reading, and set the last sequence number to 0. An attempt that was open ends here with no record - `inst-tc-open`
+   3. [x] - `p1` - **ELSE IF** no attempt is open, because `start()` was never called or the last attempt completed or was discarded, refuse the call: log it through the check-and-log part, and **RETURN** `undefined` - `inst-tc-refuse-closed`
+   4. [x] - `p1` - **ELSE IF** the call is `stepViewed(stepId)` - `inst-tc-step-viewed`
+      1. [x] - `p1` - **IF** the declaration does not hold `stepId`, compared exactly, refuse the call: log it through the check-and-log part, and **RETURN** `undefined`; the current step does not change - `inst-tc-refuse-unknown-step`
+      2. [x] - `p1` - Set the current step to `stepId`, at its first position in the declaration, and set the step's start time to the monotonic clock - `inst-tc-set-step`
+   5. [x] - `p1` - Raise the attempt's last sequence number by one. Every call that reaches this step takes a number on both sides, so the shell and the reporter number the same calls the same way - `inst-tc-number`
+   6. [x] - `p1` - **IF** the call is `validationFailed(fieldId, failureKind)` and the tracker has a check-and-log part, and either value is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, refuse the call: log which parameter is not valid, naming no part of the value, and **RETURN** `undefined`. The call keeps the number it took, which no record carries - `inst-tc-check-validation`
+   7. [x] - `p1` - Build the name and the data, using `cpt-frontx-telemetry-algo-flow-events-event-data` - `inst-tc-build`
+   8. [x] - `p1` - **IF** the call is `complete()` or `cancel()`, close the attempt, so every later call except `start()` is refused - `inst-tc-close`
+   9. [x] - `p1` - Write the name and the data to the sink - `inst-tc-write`
+2. [x] - `p1` - **CATCH** a failure inside the package: log it through the check-and-log part if the tracker has one, or discard it; nothing reaches the caller - `inst-tc-catch`
+3. [x] - `p1` - **RETURN** `undefined` - `inst-tc-return`
 
 The calls in each state, as the steps above give them. A refused call records nothing and, in the client, is logged once. A call refused for its state or for an undeclared step takes no sequence number; a `validationFailed` the client refuses for its values takes one.
 
@@ -358,23 +358,23 @@ The calls in each state, as the steps above give them. A refused call records no
 
 ### Event Data
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-flow-events-event-data`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-flow-events-event-data`
 
 **Input**: The call, its checked or given arguments, the declaration and the open attempt after `inst-tc-number` of `cpt-frontx-telemetry-algo-flow-events-tracker-call`
 
 **Output**: The event name and its data
 
 **Steps**:
-1. [ ] - `p1` - Take the name for the call: `start()` gives `frontx.flow.started`, `stepViewed` `frontx.flow.step_viewed`, `validationFailed` `frontx.flow.step_validation_failed`, `stepFailed` `frontx.flow.step_failed`, `stepCompleted` `frontx.flow.step_completed`, `stepWentBack` `frontx.flow.step_went_back`, `complete` `frontx.flow.completed` and `cancel` `frontx.flow.discarded` - `inst-ed-name`
-2. [ ] - `p1` - Build the six fields every flow record carries: `flow_id` from the declaration, `step_id` and `step_position` from the current step, `step_count` from the declaration, `attempt_id` and `sequence_number` from the attempt - `inst-ed-common`
-3. [ ] - `p1` - **IF** the call is `stepCompleted()`, add `duration_ms`: the monotonic clock minus the step's start time, rounded to the nearest whole millisecond with `Math.round` - `inst-ed-step-duration`
-4. [ ] - `p1` - **IF** the call is `complete()`, add `duration_ms`: the monotonic clock minus the attempt's start time, rounded to the nearest whole millisecond with `Math.round` - `inst-ed-flow-duration`
-5. [ ] - `p1` - **IF** the call is `validationFailed`, add `field_id` and `failure_kind` from its two arguments, and nothing else from the call - `inst-ed-validation`
-6. [ ] - `p1` - **RETURN** the name and the data; no other field is added - `inst-ed-return`
+1. [x] - `p1` - Take the name for the call: `start()` gives `frontx.flow.started`, `stepViewed` `frontx.flow.step_viewed`, `validationFailed` `frontx.flow.step_validation_failed`, `stepFailed` `frontx.flow.step_failed`, `stepCompleted` `frontx.flow.step_completed`, `stepWentBack` `frontx.flow.step_went_back`, `complete` `frontx.flow.completed` and `cancel` `frontx.flow.discarded` - `inst-ed-name`
+2. [x] - `p1` - Build the six fields every flow record carries: `flow_id` from the declaration, `step_id` and `step_position` from the current step, `step_count` from the declaration, `attempt_id` and `sequence_number` from the attempt - `inst-ed-common`
+3. [x] - `p1` - **IF** the call is `stepCompleted()`, add `duration_ms`: the monotonic clock minus the step's start time, rounded to the nearest whole millisecond with `Math.round` - `inst-ed-step-duration`
+4. [x] - `p1` - **IF** the call is `complete()`, add `duration_ms`: the monotonic clock minus the attempt's start time, rounded to the nearest whole millisecond with `Math.round` - `inst-ed-flow-duration`
+5. [x] - `p1` - **IF** the call is `validationFailed`, add `field_id` and `failure_kind` from its two arguments, and nothing else from the call - `inst-ed-validation`
+6. [x] - `p1` - **RETURN** the name and the data; no other field is added - `inst-ed-return`
 
 ### Receiver Entry Rebuild
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-flow-events-receiver-entry`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-flow-events-receiver-entry`
 
 The receiver's fixed list of package-defined names includes `frontx.flow.started`, `frontx.flow.step_viewed`, `frontx.flow.step_validation_failed`, `frontx.flow.step_failed`, `frontx.flow.step_completed`, `frontx.flow.step_went_back`, `frontx.flow.completed` and `frontx.flow.discarded`. An entry of kind `'declared'` with one of these names is still dropped at `inst-ec-drop-frontx` of `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`.
 
@@ -385,24 +385,24 @@ The receiver's fixed list of package-defined names includes `frontx.flow.started
 **Output**: The entry's data rebuilt from its kind's field allowlist, or the entry dropped on its own
 
 **Steps**:
-1. [ ] - `p1` - **IF** the entry has no data, drop the entry - `inst-fe-check-data`
-2. [ ] - `p1` - Read each field of the kind's allowlist once: the six common fields for every flow name, `duration_ms` also for `frontx.flow.step_completed` and `frontx.flow.completed`, and `field_id` and `failure_kind` also for `frontx.flow.step_validation_failed` - `inst-fe-read`
-3. [ ] - `p1` - **IF** `flow_id` or `step_id` is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, drop the entry - `inst-fe-check-ids`
-4. [ ] - `p1` - **IF** `step_count` is not an integer from 1 to 50, drop the entry - `inst-fe-check-count`
-5. [ ] - `p1` - **IF** `step_position` is not an integer from 1 to that `step_count`, drop the entry - `inst-fe-check-position`
-6. [ ] - `p1` - **IF** `attempt_id` is not a string of 36 characters made of lower-case hexadecimal digits in groups of 8, 4, 4, 4 and 12 separated by `-`, drop the entry - `inst-fe-check-attempt`
-7. [ ] - `p1` - **IF** `sequence_number` is not a safe integer of at least 1, drop the entry - `inst-fe-check-sequence`
-8. [ ] - `p1` - **IF** the name carries `duration_ms` and it is not a safe integer of at least 0, drop the entry - `inst-fe-check-duration`
-9. [ ] - `p1` - **IF** the name is `frontx.flow.step_validation_failed` and `field_id` or `failure_kind` is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, drop the entry - `inst-fe-check-validation`
-10. [ ] - `p1` - Build the rebuilt data from the values read at step `inst-fe-read` only, and leave out every other field of the data without dropping the entry, so nothing beyond the allowlist reaches a record - `inst-fe-allowlist`
-11. [ ] - `p1` - **IF** the entry was dropped, report it through the shipped logger, as the entry check reports its other drops. The log says which field is not valid and names no part of its value, which could be entered text - `inst-fe-log-drop`
-12. [ ] - `p1` - **RETURN** the rebuilt data to the entry check, or the entry dropped - `inst-fe-return`
+1. [x] - `p1` - **IF** the entry has no data, drop the entry - `inst-fe-check-data`
+2. [x] - `p1` - Read each field of the kind's allowlist once: the six common fields for every flow name, `duration_ms` also for `frontx.flow.step_completed` and `frontx.flow.completed`, and `field_id` and `failure_kind` also for `frontx.flow.step_validation_failed` - `inst-fe-read`
+3. [x] - `p1` - **IF** `flow_id` or `step_id` is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, drop the entry - `inst-fe-check-ids`
+4. [x] - `p1` - **IF** `step_count` is not an integer from 1 to 50, drop the entry - `inst-fe-check-count`
+5. [x] - `p1` - **IF** `step_position` is not an integer from 1 to that `step_count`, drop the entry - `inst-fe-check-position`
+6. [x] - `p1` - **IF** `attempt_id` is not a string of 36 characters made of lower-case hexadecimal digits in groups of 8, 4, 4, 4 and 12 separated by `-`, drop the entry - `inst-fe-check-attempt`
+7. [x] - `p1` - **IF** `sequence_number` is not a safe integer of at least 1, drop the entry - `inst-fe-check-sequence`
+8. [x] - `p1` - **IF** the name carries `duration_ms` and it is not a safe integer of at least 0, drop the entry - `inst-fe-check-duration`
+9. [x] - `p1` - **IF** the name is `frontx.flow.step_validation_failed` and `field_id` or `failure_kind` is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, drop the entry - `inst-fe-check-validation`
+10. [x] - `p1` - Build the rebuilt data from the values read at step `inst-fe-read` only, and leave out every other field of the data without dropping the entry, so nothing beyond the allowlist reaches a record - `inst-fe-allowlist`
+11. [x] - `p1` - **IF** the entry was dropped, report it through the shipped logger, as the entry check reports its other drops. The log says which field is not valid and names no part of its value, which could be entered text - `inst-fe-log-drop`
+12. [x] - `p1` - **RETURN** the rebuilt data to the entry check, or the entry dropped - `inst-fe-return`
 
 ## 4. States (CDSL)
 
 ### Tracker State Machine
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-state-flow-events-tracker`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-state-flow-events-tracker`
 
 One machine per tracker that creation does not make inert, in the shell and in a microfrontend. The attempt that the open state holds is described in section 1.1. The table under `cpt-frontx-telemetry-algo-flow-events-tracker-call` gives every call in every state. A tracker whose declaration the client's declaration check or the reporter's step-list check refuses, or whose creation fails, is inert from creation and has no transitions: every call on it records nothing and logs nothing.
 
@@ -411,13 +411,13 @@ One machine per tracker that creation does not make inert, in the shell and in a
 **Initial State**: no attempt yet
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** no attempt yet **TO** attempt open **WHEN** `start()` is called; flow started is recorded with sequence number 1 - `inst-fst-start`
-2. [ ] - `p1` - **FROM** attempt open **TO** attempt open **WHEN** an accepted step call is made; one record with the next sequence number - `inst-fst-step`
-3. [ ] - `p1` - **FROM** attempt open **TO** attempt open **WHEN** `start()` is called; the open attempt ends with no record, and another opens with flow started, sequence number 1 - `inst-fst-restart`
-4. [ ] - `p1` - **FROM** attempt open **TO** attempt closed **WHEN** `complete()` or `cancel()` is called; flow completed or flow discarded is recorded - `inst-fst-close`
-5. [ ] - `p1` - **FROM** attempt closed **TO** attempt open **WHEN** `start()` is called; flow started is recorded with sequence number 1 - `inst-fst-reopen`
-6. [ ] - `p1` - **FROM** no attempt yet **TO** no attempt yet **WHEN** any call other than `start()` is made; the call is refused - `inst-fst-refuse-unstarted`
-7. [ ] - `p1` - **FROM** attempt closed **TO** attempt closed **WHEN** any call other than `start()` is made; the call is refused - `inst-fst-refuse-closed`
+1. [x] - `p1` - **FROM** no attempt yet **TO** attempt open **WHEN** `start()` is called; flow started is recorded with sequence number 1 - `inst-fst-start`
+2. [x] - `p1` - **FROM** attempt open **TO** attempt open **WHEN** an accepted step call is made; one record with the next sequence number - `inst-fst-step`
+3. [x] - `p1` - **FROM** attempt open **TO** attempt open **WHEN** `start()` is called; the open attempt ends with no record, and another opens with flow started, sequence number 1 - `inst-fst-restart`
+4. [x] - `p1` - **FROM** attempt open **TO** attempt closed **WHEN** `complete()` or `cancel()` is called; flow completed or flow discarded is recorded - `inst-fst-close`
+5. [x] - `p1` - **FROM** attempt closed **TO** attempt open **WHEN** `start()` is called; flow started is recorded with sequence number 1 - `inst-fst-reopen`
+6. [x] - `p1` - **FROM** no attempt yet **TO** no attempt yet **WHEN** any call other than `start()` is made; the call is refused - `inst-fst-refuse-unstarted`
+7. [x] - `p1` - **FROM** attempt closed **TO** attempt closed **WHEN** any call other than `start()` is made; the call is refused - `inst-fst-refuse-closed`
 
 ## 5. Definitions of Done
 
@@ -425,7 +425,7 @@ Unit tests use the test connector and the package's existing test helpers, under
 
 ### The Client's Tracker Factory
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-client-factory`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-client-factory`
 
 The client **MUST** offer `createFlowTracker(declaration)`, returning a tracker with the eight calls of section 1.1. `createFlowTracker` **MUST NOT** throw. Each tracker call **MUST** return `undefined` and **MUST NOT** throw, also when it is refused, a plugin hook throws or `crypto.randomUUID` throws. The main entry **MUST** export the types `TelemetryFlowDeclaration` and `TelemetryFlowTracker`.
 
@@ -441,7 +441,7 @@ The client **MUST** offer `createFlowTracker(declaration)`, returning a tracker 
 
 ### Declarations Are Checked
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-declaration`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-declaration`
 
 The client **MUST** refuse a declaration that is not an object, whose flow identity is not a valid name, whose step list is not a list of 1 to 50 items, or which holds a step identity that is not a valid name or that is given twice. It **MUST** log the refusal once at creation, naming no part of any value, and **MUST** return an inert tracker whose calls record nothing and log nothing. It **MUST** copy the step identities, so a later change to the caller's array does not change positions.
 
@@ -457,7 +457,7 @@ The client **MUST** refuse a declaration that is not an object, whose flow ident
 
 ### The Eight Events And Their Fields
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-records`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-records`
 
 Each tracker call that is accepted **MUST** record the name section 1.1 gives it, with the six common data fields, `duration_ms` on step completed and flow completed, `field_id` and `failure_kind` on step validation failed, and no other data field. Its step fields **MUST** name the current step: the first declared step, position 1, on flow started, and on every other event the step set by the last accepted `stepViewed`, or the first step when none was accepted. `stepWentBack()` **MUST NOT** change the current step.
 
@@ -475,7 +475,7 @@ Each tracker call that is accepted **MUST** record the name section 1.1 gives it
 
 ### Attempts And Sequence Numbers
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-attempt`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-attempt`
 
 Each `start()` **MUST** open an attempt with an identity from `crypto.randomUUID()`. Flow started **MUST** carry sequence number 1, and each later record of that attempt **MUST** carry a number one higher than the one before, counted by the tracker whatever happens to the record after its sink. A call refused for its state or for an undeclared step **MUST NOT** take a number; a `validationFailed` the client refuses for its values **MUST** take one. A `start()` during an open attempt **MUST** open another attempt, with a different identity and numbers from 1, and **MUST NOT** record anything for the attempt it ends.
 
@@ -490,7 +490,7 @@ Each `start()` **MUST** open an attempt with an identity from `crypto.randomUUID
 
 ### Time Spent
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-timing`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-timing`
 
 Step completed **MUST** carry `duration_ms`, the milliseconds on the monotonic clock since the last accepted `stepViewed`, or since `start()` when none was accepted, rounded with `Math.round`. Flow completed **MUST** carry `duration_ms`, the milliseconds on the monotonic clock since `start()`, rounded with `Math.round`. A change of the wall clock **MUST NOT** change either.
 
@@ -506,7 +506,7 @@ Step completed **MUST** carry `duration_ms`, the milliseconds on the monotonic c
 
 ### Validation Failures Carry No Value
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-validation`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-validation`
 
 `validationFailed` **MUST** take a field identity and a failure kind only, and **MUST** record them as `field_id` and `failure_kind` and nothing else from the call. In the client it **MUST** refuse and log a field identity or a failure kind that is not a valid name, and the log **MUST** name no part of the value.
 
@@ -521,7 +521,7 @@ Step completed **MUST** carry `duration_ms`, the milliseconds on the monotonic c
 
 ### Calls Out Of Order
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-guards`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-guards`
 
 The tracker **MUST** refuse every call the table under `cpt-frontx-telemetry-algo-flow-events-tracker-call` marks refused, on both sides. A refused call **MUST** record nothing and leave the tracker's state and current step as they were. A call refused for its state or for an undeclared step **MUST NOT** take a sequence number. In the client each refused call **MUST** be logged once through the shipped logger, naming no part of any value.
 
@@ -536,7 +536,7 @@ The tracker **MUST** refuse every call the table under `cpt-frontx-telemetry-alg
 
 ### No Abandonment Event
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-no-abandonment`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-no-abandonment`
 
 The tracker **MUST NOT** install a listener on `window` or `document`, and **MUST NOT** record anything when the page hides, unloads or reloads. Flow discarded **MUST** be recorded only from `cancel()`.
 
@@ -550,7 +550,7 @@ The tracker **MUST NOT** install a listener on `window` or `document`, and **MUS
 
 ### Flow Records Pass The Record Path And The Consent Gate
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-record-path`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-record-path`
 
 Each flow record in the shell **MUST** pass the record path as a call from a surface this design adds, with contained enrichment, and **MUST** pass the consent gate as any record does. A record made before the client starts **MUST** follow the record path's behaviour before start.
 
@@ -565,7 +565,7 @@ Each flow record in the shell **MUST** pass the record path as a call from a sur
 
 ### The Reporter's Tracker
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-reporter-tracker`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-reporter-tracker`
 
 The reporter **MUST** offer `createFlowTracker(declaration)` with the same tracker type, and its entry **MUST** export `TelemetryFlowDeclaration` and `TelemetryFlowTracker`. Each accepted call **MUST** buffer an entry of kind `'package'`. For a declaration the client accepts, the same calls **MUST** give the same names, the same data fields and the same sequence numbers as the shell's tracker records, apart from the values of `attempt_id` and `duration_ms`, and apart from the `validationFailed` calls the client refuses for their values, which the reporter sends. Its tracker **MUST** apply the same state guards and the same unknown-step guard, and **MUST NOT** check names, print anything or install a listener. The client's and the reporter's trackers **MUST** be produced by the one factory the shared tracker module exports. That neither side carries a second copy of the tracker logic is a review obligation, not test-verified.
 
@@ -582,7 +582,7 @@ The reporter **MUST** offer `createFlowTracker(declaration)` with the same track
 
 ### The Reporter's Size
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-reporter-size`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-reporter-size`
 
 The reporter entry with the flow tracker **MUST** stay within the DESIGN's budget target of 2 kB, 2048 bytes minified and gzipped. The size check, `scripts/check-reporter-size.mjs`, **MUST** hold a limit that is the entry's measured size rounded up to a multiple of 100 bytes and at most 2000, the largest multiple of 100 within 2048.
 
@@ -596,7 +596,7 @@ The reporter entry with the flow tracker **MUST** stay within the DESIGN's budge
 
 ### The Receiver's Flow Names
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-receiver-names`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-receiver-names`
 
 The receiver's fixed list of package-defined names **MUST** include the eight flow names beside the dialog, action and error names. It **MUST** accept them only on an entry of kind `'package'`, and **MUST** drop, each on its own, a package-defined entry with any other name and a declared entry in `frontx`.
 
@@ -611,7 +611,7 @@ The receiver's fixed list of package-defined names **MUST** include the eight fl
 
 ### The Flow Field Allowlist
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-allowlist`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-allowlist`
 
 The receiver **MUST** rebuild each entry with a flow name from its kind's field allowlist, reading each field once, and **MUST** leave out every other field. It **MUST** drop, on its own and logged, an entry with no data or with any allowlisted field that fails its check in `cpt-frontx-telemetry-algo-flow-events-receiver-entry`, and the log **MUST** name the field and no part of its value. The receipt's denied-period drop **MUST** apply to flow entries as to any entry. Rebuilt flow data is far below the 2 KB data cap.
 
@@ -625,7 +625,7 @@ The receiver **MUST** rebuild each entry with a flow name from its kind's field 
 
 ### Microfrontend Flow Records And Attribution
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-mfe-records`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-mfe-records`
 
 A record from an accepted entry with a flow name **MUST** carry `context_mfe_namespace`, `context_mfe_produced_time` and `context_mfe_attribution` set to `'declared'`, and **MUST** reach the consent gate with the microfrontend mark. It **MUST NOT** use an error allowance.
 
@@ -639,7 +639,7 @@ A record from an accepted entry with a flow name **MUST** carry `context_mfe_nam
 
 ### Through The Real Runtime
 
-- [ ] `p2` - **ID**: `cpt-frontx-telemetry-dod-flow-events-runtime`
+- [x] `p2` - **ID**: `cpt-frontx-telemetry-dod-flow-events-runtime`
 
 The reporter's flow tracker **MUST** reach a shell connector through the real microfrontend runtime and type system.
 
@@ -655,7 +655,7 @@ The reporter's flow tracker **MUST** reach a shell connector through the real mi
 
 ### The Package's Tests And Artifact Checks Pass
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-checks-pass`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-checks-pass`
 
 The package's checks **MUST** keep passing, and `cfs validate` **MUST** report no error.
 
@@ -666,14 +666,14 @@ The package's checks **MUST** keep passing, and `cfs validate` **MUST** report n
 
 ## 6. Acceptance Criteria
 
-- [ ] The client and the reporter offer `createFlowTracker(declaration)`; it never throws, and each of the tracker's eight calls returns `undefined` and never throws.
-- [ ] A form is declared as a one-step flow, and a refused declaration gives a tracker that records nothing.
-- [ ] Each accepted call records one of the eight `frontx.flow.*` events with `flow_id`, `step_id`, `step_position`, `step_count`, `attempt_id` and `sequence_number`; step completed and flow completed add `duration_ms` on the monotonic clock, and step validation failed adds `field_id` and `failure_kind` only.
-- [ ] Each `start()` opens an attempt with its own identity, and the records of an attempt are numbered from 1; a call refused for its state or for an undeclared step takes no number.
-- [ ] Calls out of order are refused on both sides, and logged in the client.
-- [ ] No flow record is made when the page hides, unloads or reloads; flow discarded comes only from `cancel()`.
-- [ ] For a declaration the client accepts, the same calls give the same names, data fields and sequence numbers in the shell and in a microfrontend, apart from the attempt identity and the durations.
-- [ ] The receiver accepts the eight names only as package-defined entries, rebuilds each from its field allowlist, checks each value, and drops an invalid entry on its own.
-- [ ] Every flow record passes the consent gate like any other record.
-- [ ] The reporter entry stays within 2048 bytes minified and gzipped, under a size-check limit of at most 2000.
-- [ ] The package's checks pass and `cfs validate` reports no error.
+- [x] The client and the reporter offer `createFlowTracker(declaration)`; it never throws, and each of the tracker's eight calls returns `undefined` and never throws.
+- [x] A form is declared as a one-step flow, and a refused declaration gives a tracker that records nothing.
+- [x] Each accepted call records one of the eight `frontx.flow.*` events with `flow_id`, `step_id`, `step_position`, `step_count`, `attempt_id` and `sequence_number`; step completed and flow completed add `duration_ms` on the monotonic clock, and step validation failed adds `field_id` and `failure_kind` only.
+- [x] Each `start()` opens an attempt with its own identity, and the records of an attempt are numbered from 1; a call refused for its state or for an undeclared step takes no number.
+- [x] Calls out of order are refused on both sides, and logged in the client.
+- [x] No flow record is made when the page hides, unloads or reloads; flow discarded comes only from `cancel()`.
+- [x] For a declaration the client accepts, the same calls give the same names, data fields and sequence numbers in the shell and in a microfrontend, apart from the attempt identity and the durations.
+- [x] The receiver accepts the eight names only as package-defined entries, rebuilds each from its field allowlist, checks each value, and drops an invalid entry on its own.
+- [x] Every flow record passes the consent gate like any other record.
+- [x] The reporter entry stays within 2048 bytes minified and gzipped, under a size-check limit of at most 2000.
+- [x] The package's checks pass and `cfs validate` reports no error.
