@@ -201,7 +201,8 @@ function onConsentAnswer(answer: 'granted' | 'denied') {
   throws. An async function is therefore always denied.
 - A `setConsent` call the source makes while it runs takes effect first, and the source's answer
   after it. A `destroy()` it makes leaves the answer unapplied. An event it records while it runs
-  at start reaches no connector.
+  at start reaches no connector, and an `identify`, `resetIdentity` or `setConsent` call it makes
+  then is handled as one made before start.
 - **Without a source** a client with connectors is locked: its effective consent state is denied
   whatever `setConsent` sets, so connectors get `onConsentChange('denied')` once at start and after
   that no record, no identity change and no consent change. It opens no tab channel, and a

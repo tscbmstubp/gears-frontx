@@ -426,6 +426,65 @@ describe('calls the source makes while it runs', () => {
     expect(c.onRecord.mock.calls.map(([record]) => record.name)).not.toContain('made_inside_source');
   });
 
+  it.each(['denied', 'unknown', 'granted'] as const)(
+    'an identify the source makes at start is handled as one made before start, source answers %s',
+    (answer) => {
+      const p = page();
+      const ref: { c?: ReturnType<typeof p.client> } = {};
+      ref.c = p.client('a', {
+        source: () => {
+          ref.c?.telemetry.identify('user-b');
+          return answer;
+        },
+      });
+      const c = ref.c;
+      c.telemetry.identify('user-a');
+      c.telemetry.setConsent('granted');
+      c.telemetry.start();
+      expect(c.onConsentChange.mock.calls).toEqual([[answer]]);
+      // Passed only under a grant, after the consent state, and only the latest identity.
+      expect(c.onIdentityChange.mock.calls).toEqual(answer === 'granted' ? [['user-b']] : []);
+      if (answer === 'granted') {
+        expect(c.onConsentChange.mock.invocationCallOrder[0]).toBeLessThan(c.onIdentityChange.mock.invocationCallOrder[0]);
+      }
+    },
+  );
+
+  it('a reset the source makes at start clears the identity kept before start and passes nothing before the consent state', () => {
+    const p = page();
+    const ref: { c?: ReturnType<typeof p.client> } = {};
+    ref.c = p.client('a', {
+      source: () => {
+        ref.c?.telemetry.resetIdentity();
+        return 'granted';
+      },
+    });
+    const c = ref.c;
+    c.telemetry.identify('user-a');
+    c.telemetry.setConsent('granted');
+    c.telemetry.start();
+    expect(c.onConsentChange.mock.calls).toEqual([['granted']]);
+    expect(c.onIdentityChange.mock.calls.flat()).not.toContain('user-a');
+    for (const order of c.onIdentityChange.mock.invocationCallOrder) {
+      expect(c.onConsentChange.mock.invocationCallOrder[0]).toBeLessThan(order);
+    }
+  });
+
+  it('a consent call the source makes at start reaches no connector: connectors learn the state once, from the start pass', () => {
+    const p = page();
+    const ref: { c?: ReturnType<typeof p.client> } = {};
+    ref.c = p.client('a', {
+      source: () => {
+        ref.c?.telemetry.setConsent('granted');
+        return 'denied';
+      },
+    });
+    const c = ref.c;
+    c.telemetry.start();
+    expect(c.onConsentChange.mock.calls).toEqual([['denied']]);
+    expect(c.onRecord).not.toHaveBeenCalled();
+  });
+
   it('a record the source makes on a consent message follows the state before the read', () => {
     const p = page();
     const a = p.client('a');

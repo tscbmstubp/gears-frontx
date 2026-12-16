@@ -139,9 +139,10 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
         })
       : undefined;
   // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-create
-  // Dispatch opens before the consent source is read, so a record the source makes while it runs
-  // at start would meet a state its own answer is about to replace. Until the consent start pass
-  // is reached, a record is kept from connectors, as a record made before start is.
+  // Dispatch opens before the consent source is read, so what the source does while it runs at
+  // start would meet a state its own answer is about to replace, and connectors that have not
+  // been told a state yet. Until the consent start pass is reached, a record is kept from
+  // connectors, and the gate handles a consent or identity call as one made before start.
   let startPassReached = false;
   const gate = createConsentGate({
     consent: configRaw.consent,
@@ -214,10 +215,12 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
   // What the gate's consent and identity operations need from the client. `userInfo` is the
   // shipped user-info manager, whose stamping runs at once and is never queued.
   const gateDeps: IdentityDeps = {
-    dispatchRecord: dispatch.dispatchRecord,
-    dispatchConsentChange: dispatch.dispatchConsentChange,
-    dispatchIdentityChange: dispatch.dispatchIdentityChange,
-    isDispatchOpen: () => dispatch.getState() === 'OPEN',
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-calls-before-start
+    dispatchRecord: fromStartPass(dispatch.dispatchRecord),
+    dispatchConsentChange: fromStartPass(dispatch.dispatchConsentChange),
+    dispatchIdentityChange: fromStartPass(dispatch.dispatchIdentityChange),
+    isDispatchOpen: () => startPassReached && dispatch.getState() === 'OPEN',
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-calls-before-start
     logger,
     isDestroyed,
     userInfo: userInfoManager,
@@ -229,14 +232,18 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
 
   // The gate reads the client's lifecycle, destroyed from the moment `destroy()` begins: the
   // lifecycle is set to DESTROYED right after destroy's shipped guards, before any teardown step.
+  // Calls `call` only once start has reached the consent start pass; before that it does nothing,
+  // as dispatch does while it waits.
+  function fromStartPass<Args extends unknown[]>(call: (...args: Args) => void): (...args: Args) => void {
+    return (...args) => {
+      if (startPassReached) {
+        call(...args);
+      }
+    };
+  }
   // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-keep-records
   function keptUntilStartPass(stage: TelemetryContext['gateStage']): TelemetryContext['gateStage'] {
-    return (record, marked) => {
-      if (!startPassReached) {
-        return;
-      }
-      stage(record, marked);
-    };
+    return fromStartPass(stage);
   }
   // @cpt-end:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-keep-records
 
