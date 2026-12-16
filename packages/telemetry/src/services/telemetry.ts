@@ -139,6 +139,10 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
         })
       : undefined;
   // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-create
+  // Dispatch opens before the consent source is read, so a record the source makes while it runs
+  // at start would meet a state its own answer is about to replace. Until the consent start pass
+  // is reached, a record is kept from connectors, as a record made before start is.
+  let startPassReached = false;
   const gate = createConsentGate({
     consent: configRaw.consent,
     identifierStore: identifierStore.followsConsent ? identifierStore : undefined,
@@ -159,7 +163,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     // @cpt-begin:cpt-frontx-telemetry-flow-connector-delivery-connect-backend:p1:inst-deliver-record
     // The gate reads the client's lifecycle, destroyed from the moment `destroy()` begins.
     // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-record-events
-    gateStage: createGateStage(config.connectors, dispatch.dispatchRecord, logger, gate, isDestroyed),
+    gateStage: keptUntilStartPass(createGateStage(config.connectors, dispatch.dispatchRecord, logger, gate, isDestroyed)),
     // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-record-events
     // @cpt-end:cpt-frontx-telemetry-flow-connector-delivery-connect-backend:p1:inst-deliver-record
     inspector,
@@ -225,6 +229,17 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
 
   // The gate reads the client's lifecycle, destroyed from the moment `destroy()` begins: the
   // lifecycle is set to DESTROYED right after destroy's shipped guards, before any teardown step.
+  // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-keep-records
+  function keptUntilStartPass(stage: TelemetryContext['gateStage']): TelemetryContext['gateStage'] {
+    return (record, marked) => {
+      if (!startPassReached) {
+        return;
+      }
+      stage(record, marked);
+    };
+  }
+  // @cpt-end:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-keep-records
+
   function isDestroyed() {
     return lifecycle === 'destroyed';
   }
@@ -575,6 +590,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
       // @cpt-end:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-read
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-start-client
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-start-pass
+      startPassReached = true;
       gate.startPass(gateDeps);
       // @cpt-end:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-start-pass
       // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-start-client

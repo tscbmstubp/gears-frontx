@@ -384,6 +384,71 @@ describe.each([false, true])('a failing source counts as denied, unsetCountsAsGr
 });
 
 describe('calls the source makes while it runs', () => {
+  it.each(['denied', 'unknown', 'granted'] as const)(
+    'a record the source makes at start is kept from connectors, after a grant set before start, source answers %s',
+    (answer) => {
+      const p = page();
+      const ref: { c?: ReturnType<typeof p.client> } = {};
+      ref.c = p.client('a', {
+        source: () => {
+          ref.c?.telemetry.logEvent('made_inside_source');
+          return answer;
+        },
+      });
+      const c = ref.c;
+      c.telemetry.identify('user-a');
+      c.telemetry.setConsent('granted');
+      c.telemetry.start();
+      expect(c.onConsentChange.mock.calls).toEqual([[answer]]);
+      expect(c.onRecord.mock.calls.map(([record]) => record.name)).not.toContain('made_inside_source');
+      // The first connector call is the consent state from the start pass, not a record.
+      expect(c.onConsentChange.mock.invocationCallOrder[0]).toBeLessThan(
+        Math.min(...c.onRecord.mock.invocationCallOrder, Number.POSITIVE_INFINITY),
+      );
+      c.consentTo('granted');
+      c.record();
+      expect(c.onRecord.mock.calls.map(([record]) => record.name)).not.toContain('made_inside_source');
+    },
+  );
+
+  it('a record the source makes at start with no state set before start is not held for a later grant', () => {
+    const p = page();
+    const ref: { c?: ReturnType<typeof p.client> } = {};
+    ref.c = p.client('a', {
+      source: () => {
+        ref.c?.telemetry.logEvent('made_inside_source');
+        return 'unknown';
+      },
+    });
+    const c = ref.c;
+    c.telemetry.start();
+    c.consentTo('granted');
+    expect(c.onRecord.mock.calls.map(([record]) => record.name)).not.toContain('made_inside_source');
+  });
+
+  it('a record the source makes on a consent message follows the state before the read', () => {
+    const p = page();
+    const a = p.client('a');
+    let armed = false;
+    const ref: { b?: ReturnType<typeof p.client> } = {};
+    ref.b = p.client('b', {
+      source: () => {
+        if (armed) {
+          ref.b?.telemetry.logEvent('made_inside_source');
+        }
+        return p.answer.read();
+      },
+    });
+    const b = ref.b;
+    a.telemetry.start();
+    b.telemetry.start();
+    armed = true;
+    a.consentTo('granted');
+    p.channel.deliverAll();
+    expect(b.onRecord.mock.calls.map(([record]) => record.name)).toContain('made_inside_source');
+    expect(b.onConsentChange.mock.calls.at(-1)).toEqual(['granted']);
+  });
+
   it('a consent call is applied first and the source answer after it, at start', () => {
     const p = page();
     const ref: { c?: ReturnType<typeof p.client> } = {};

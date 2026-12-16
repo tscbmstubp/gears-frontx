@@ -78,6 +78,7 @@ What can throw. A read never throws into its caller: a throw from the source is 
 What the source does while it runs. The client calls the source synchronously, so the source can call the client:
 - A consent call the source makes while it runs is applied when it is made, as any `setConsent` call is. The source's own result is applied after it, as the later answer. On a consent message tab sync is applying, so such a call is not announced.
 - A destroy the source makes while it runs ends the read without effect: its result is not applied.
+- A record the source makes while it runs at start is kept from connectors, as a record made before start is, whatever state was set before start. Dispatch is open by then, but the consent start pass has not begun, so connectors have not been told a state and the state set before start is about to be replaced. The record is not held either, so a later grant does not pass it. A record the source makes while it runs on a consent message follows the consent gate's rules under the state before the read.
 
 Limits, each with its consequence. They are stated here and not removed by this feature:
 - Two changes made close together can reach another tab as one. A tab reads the answer as it is at the moment it reads. After a denial and an immediate grant in one tab, another tab can read granted on both messages and never apply the denial.
@@ -154,6 +155,7 @@ The read at start sits in the client's start after `inst-lc-open` and before `cp
 - The source returns a promise: it counts as denied and is logged, and a later rejection of that promise is handled, so it is not an unhandled rejection.
 - The source calls `setConsent` while it runs: that call is applied when made, and the source's result is applied after it.
 - The source destroys the client while it runs: its result is not applied, and start returns.
+- The source records an event while it runs: the record reaches no connector and is not held, also when the application called `setConsent('granted')` before start.
 - The consent gate throws while it takes the result: the throw reaches the caller of `start()` as a throw from the start pass does.
 - The start guards return early, for a missing `window`, a second start or a start after destroy: the source is not read.
 
@@ -247,10 +249,11 @@ The client's start calls this in a client with application connectors whose gate
 **Output**: The gate's set state, which replaces any state set before start, or nothing when the source destroyed the client
 
 **Steps**:
-1. [x] - `p1` - Read the source, using `cpt-frontx-telemetry-algo-consent-source-read` - `inst-sr-read`
-2. [x] - `p1` - **IF** the read gave no result, because the source destroyed the client, **RETURN** nothing; start returns as for a destroy during start - `inst-sr-destroyed`
-3. [x] - `p1` - Give the result to the gate as its set state, replacing any state set before start. Nothing reaches a connector, the identifier store or tab sync at this step, and nothing is announced: the start pass that follows tells the store and every connector the effective state once. A throw from the gate here is not caught by this feature and reaches the caller of `start()` as a throw from the start pass does - `inst-sr-give-gate`
-4. [x] - `p1` - **RETURN** nothing; start goes on to `cpt-frontx-telemetry-algo-consent-gate-start-pass` - `inst-sr-return`
+1. [x] - `p1` - Until start reaches the consent start pass, keep every record from connectors and out of the hold, as a record made before start is. Only the source can make one here, while it runs at the next step - `inst-sr-keep-records`
+2. [x] - `p1` - Read the source, using `cpt-frontx-telemetry-algo-consent-source-read` - `inst-sr-read`
+3. [x] - `p1` - **IF** the read gave no result, because the source destroyed the client, **RETURN** nothing; start returns as for a destroy during start - `inst-sr-destroyed`
+4. [x] - `p1` - Give the result to the gate as its set state, replacing any state set before start. Nothing reaches a connector, the identifier store or tab sync at this step, and nothing is announced: the start pass that follows tells the store and every connector the effective state once. A throw from the gate here is not caught by this feature and reaches the caller of `start()` as a throw from the start pass does - `inst-sr-give-gate`
+5. [x] - `p1` - **RETURN** nothing; start goes on to `cpt-frontx-telemetry-algo-consent-gate-start-pass` - `inst-sr-return`
 
 ### The Read On A Consent Message
 
@@ -361,9 +364,9 @@ A source that throws, or returns anything but a consent state, **MUST** count as
 
 - [x] `p2` - **ID**: `cpt-frontx-telemetry-dod-consent-source-reentry`
 
-A consent call the source makes while it runs **MUST** be applied when it is made, and the source's own result **MUST** be applied after it, as the later answer. A destroy the source makes while it runs **MUST** leave its result unapplied.
+A consent call the source makes while it runs **MUST** be applied when it is made, and the source's own result **MUST** be applied after it, as the later answer. A destroy the source makes while it runs **MUST** leave its result unapplied. A record the source makes while it runs at start **MUST NOT** reach a connector and **MUST NOT** be held, whatever state was set before start.
 
-**Verification**: A unit test gives a client a source that calls `setConsent('denied')` and returns granted, starts it, and asserts the client ends granted. The same source on a consent message ends granted, and the receiving client posts nothing. A test gives a client a source that calls `destroy()` and returns granted, starts it, and asserts no connector consent handler call after the destroy, no page-lifecycle listener installed and no throw from `start()`. The same source on a consent message leads to no connector call and no browser-storage call after the destroy. Two more tests use a source that calls `destroy()` and then throws, and one that calls `destroy()` and returns a promise that rejects; they assert that nothing is applied after the destroy and that no unhandled rejection is reported.
+**Verification**: A unit test gives a client a source that calls `setConsent('denied')` and returns granted, starts it, and asserts the client ends granted. The same source on a consent message ends granted, and the receiving client posts nothing. A test gives a client a source that calls `destroy()` and returns granted, starts it, and asserts no connector consent handler call after the destroy, no page-lifecycle listener installed and no throw from `start()`. The same source on a consent message leads to no connector call and no browser-storage call after the destroy. Two more tests use a source that calls `destroy()` and then throws, and one that calls `destroy()` and returns a promise that rejects; they assert that nothing is applied after the destroy and that no unhandled rejection is reported. A test identifies a user and calls `setConsent('granted')` before start, with a source that records an event and returns denied, unknown or granted in turn. It asserts that the connector's first call is the consent state from the start pass, that the record never reaches the connector, and that a later grant does not pass it. A test with no state set before start and a source that records and returns unknown asserts the same after a grant. A test has the source record on a consent message that brings a grant and asserts the connector receives the record.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-consent-source-read`
@@ -456,7 +459,7 @@ The package's checks **MUST** keep passing, and `cfs validate` **MUST** report n
 - [x] A source that returns unknown with `unsetCountsAsGranted` on gives granted, at start and on a message: the identifiers are kept and connectors learn granted.
 - [x] A source that throws or returns anything but a consent state counts as denied and is logged, at start and on every read on a message, also with `unsetCountsAsGranted` on; a returned promise that rejects causes no unhandled rejection.
 - [x] A read never throws into its caller; a throw from the gate while it takes the result at start reaches the caller of `start()`.
-- [x] A consent call the source makes while it runs is applied first and the source's result after it; a destroy the source makes leaves its result unapplied.
+- [x] A consent call the source makes while it runs is applied first and the source's result after it; a destroy the source makes leaves its result unapplied; a record the source makes at start reaches no connector and is not held.
 - [x] A client with application connectors and no source has an effective state of denied whatever the application sets. Its connectors receive the denied state once from the start pass, and after that no record, no identity change and no consent change. The development build shows the lock notice as its only consent notice, and tab sync opens no channel and drops every announcement.
 - [x] On each consent message from another tab the client reads its source once, applies the result without announcing it, and its identifier store follows.
 - [x] The tab-sync ordering test runs every client with a source on one shared answer, and a consent change in one tab takes effect in the others.
