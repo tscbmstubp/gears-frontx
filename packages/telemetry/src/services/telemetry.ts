@@ -251,6 +251,9 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
   // @cpt-end:cpt-frontx-telemetry-flow-event-collection-instrument:p1:inst-construct-managers
   // Starts CREATED: no listener installed and no plugin set up until `start()` runs.
   let lifecycle: 'created' | 'started' | 'destroyed' = 'created';
+  // Counts the identity resets this client applies, its own and those another tab reports. A flow
+  // attempt opened under an earlier count has ended, so one attempt never spans two users.
+  let identityResets = 0;
   // A connector handler may call `destroy()` while `start()` is running: dispatch is open before
   // the shipped start steps, which already make records. Read through a function so the check is
   // not narrowed away by the `lifecycle = 'started'` assignment in `start()`.
@@ -306,6 +309,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
       record: (name, data) => eventsManager.record([name, data as TelemetryData], 'new'),
       // @cpt-end:cpt-frontx-telemetry-flow-flow-events-shell:p1:inst-fs-deliver
       // @cpt-end:cpt-frontx-telemetry-algo-flow-events-shell-tracker:p1:inst-ss-build
+      resets: () => identityResets,
     });
   }
 
@@ -397,6 +401,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
   // Clears the identity: the stamp at once, the gate's reset rule through the queue. Returns
   // nothing and never throws.
   function resetIdentity(): void {
+    identityResets += 1;
     try {
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-identify-reset:p1:inst-idr-reset
       // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-call
@@ -418,6 +423,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
   // stamp is cleared, this tab's store makes its own new pair, and a cleared identity change is
   // passed, held or dropped by this tab's effective state. Tab sync catches and logs a throw.
   function applyReceivedReset(): void {
+    identityResets += 1;
     // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-new-pair
     // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-record
     gate.resetIdentity(gateDeps, 'received');

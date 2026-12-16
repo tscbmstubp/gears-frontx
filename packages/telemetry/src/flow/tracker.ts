@@ -4,6 +4,7 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-flow-events-timing:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-flow-events-validation:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-flow-events-guards:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-flow-events-reset-ends-attempt:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-flow-events-no-abandonment:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-flow-events-reporter-tracker:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-flow-events-reporter-size:p1
@@ -58,6 +59,8 @@ export type FlowCheck = {
   r: (call: number, reason: number) => void;
   /** Logs a failure inside the package. */
   f: (error: unknown) => void;
+  /** The number of identity resets the client has applied; an attempt opened under another number has ended. */
+  e: () => number;
 };
 
 /**
@@ -95,6 +98,8 @@ export function createFlowTracker(
   let sequence = 0;
   let attemptStart = 0;
   let stepStart = 0;
+  /** The client's reset count when the attempt opened; undefined in a microfrontend. */
+  let resets: number | undefined;
 
   // `op` is the call's index into FLOW_EVENT_NAMES. Arguments past a call's parameters are ignored.
   // @cpt-algo:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1
@@ -109,6 +114,13 @@ export function createFlowTracker(
           return undefined;
         }
         // @cpt-end:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-inert
+        // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-reset-ended
+        // @cpt-begin:cpt-frontx-telemetry-state-flow-events-tracker:p1:inst-fst-reset
+        if (check?.e() !== resets) {
+          attemptId = undefined;
+        }
+        // @cpt-end:cpt-frontx-telemetry-state-flow-events-tracker:p1:inst-fst-reset
+        // @cpt-end:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-reset-ended
         // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-start
         if (op === 0) {
           // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-make-attempt
@@ -120,6 +132,7 @@ export function createFlowTracker(
           // @cpt-begin:cpt-frontx-telemetry-state-flow-events-tracker:p1:inst-fst-restart
           // @cpt-begin:cpt-frontx-telemetry-state-flow-events-tracker:p1:inst-fst-reopen
           attemptId = id;
+          resets = check?.e();
           current = 0;
           attemptStart = stepStart = now;
           sequence = 0;

@@ -2,6 +2,7 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-flow-events-declaration:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-flow-events-validation:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-flow-events-guards:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-flow-events-reset-ends-attempt:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-flow-events-record-path:p1
 
 // The client's side of the flow tracker: the declaration check, the value checks of
@@ -16,6 +17,8 @@ export type ShellFlowDeps = {
   logger: Pick<TelemetryLoggerService, 'logError'>;
   /** The events manager's record path, as a call from a surface this design adds. */
   record: FlowSink;
+  /** The number of identity resets the client has applied, its own and those from another tab. */
+  resets: () => number;
 };
 
 // Indexed as the tracker indexes its calls.
@@ -83,7 +86,7 @@ export function checkFlowDeclaration(value: unknown): CheckedFlowDeclaration | s
 
 // @cpt-algo:cpt-frontx-telemetry-algo-flow-events-shell-tracker:p1
 export function createShellFlowTracker(declaration: unknown, deps: ShellFlowDeps): TelemetryFlowTracker {
-  const { logger, record } = deps;
+  const { logger, record, resets } = deps;
   // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-shell-tracker:p1:inst-ss-try
   try {
     // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-shell-tracker:p1:inst-ss-check
@@ -116,6 +119,7 @@ export function createShellFlowTracker(declaration: unknown, deps: ShellFlowDeps
       f: (error) => {
         logger.logError('Telemetry: a flow tracker call failed inside the package.', error);
       },
+      e: resets,
     };
     // @cpt-end:cpt-frontx-telemetry-algo-flow-events-shell-tracker:p1:inst-ss-inject
     // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-shell-tracker:p1:inst-ss-build

@@ -34,6 +34,7 @@ description: Feature specification of the telemetry flow events: the flow tracke
   - [Time Spent](#time-spent)
   - [Validation Failures Carry No Value](#validation-failures-carry-no-value)
   - [Calls Out Of Order](#calls-out-of-order)
+  - [An Identity Reset Ends The Open Attempt In The Shell](#an-identity-reset-ends-the-open-attempt-in-the-shell)
   - [No Abandonment Event](#no-abandonment-event)
   - [Flow Records Pass The Record Path And The Consent Gate](#flow-records-pass-the-record-path-and-the-consent-gate)
   - [The Reporter's Tracker](#the-reporters-tracker)
@@ -59,7 +60,7 @@ A few terms used throughout:
 - A valid name is the rule of the interaction-error-events feature, checked by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`: a string of 1 to 64 characters, whose first character is a lower-case ASCII letter, `a` to `z`, and each other character a lower-case ASCII letter, a digit `0` to `9`, `_`, `.` or `-`. A flow identity, a step identity, a field identity and a failure kind are each a valid name.
 - A flow declaration is an object with `flowId`, the flow identity, and `steps`, the ordered list of step identities. A valid declaration has a valid flow identity and 1 to 50 step identities, each a valid name, with no identity twice. 50 is the step maximum.
 - The step position is the step's place in the declaration, counted from 1. The step count is the number of steps in the declaration.
-- An attempt is one run through a declared flow, as the DESIGN's Attempt entity defines. It holds the attempt identity, the current step, the sequence number of the last call that took a number, and the monotonic start times of the current step and of the attempt. It lives in memory inside its tracker only. An attempt is open from the start that opens it until `complete()`, `cancel()` or the next `start()`.
+- An attempt is one run through a declared flow, as the DESIGN's Attempt entity defines. It holds the attempt identity, the current step, the sequence number of the last call that took a number, and the monotonic start times of the current step and of the attempt. It lives in memory inside its tracker only. An attempt is open from the start that opens it until `complete()`, `cancel()`, the next `start()` or, in the shell, the client's next identity reset.
 - The current step is the step the step events of the open attempt are about. `start()` sets it to the first declared step. An accepted `stepViewed(stepId)` sets it to that step. No other call changes it.
 - The attempt identity is a string from `crypto.randomUUID()`, the generator the package uses for record, session and device identifiers: 36 characters, lower-case hexadecimal digits in groups of 8, 4, 4, 4 and 12 separated by `-`.
 - The sequence number is the tracker's own count for the open attempt. Flow started is 1, and each later call that passes the state and step guards takes the next number, also when the client then refuses it for its values. A call refused for its state or for an undeclared step takes no number.
@@ -107,6 +108,8 @@ Why `stepWentBack()` does not move the current step. The tracker does not naviga
 
 Why the client checks values and the reporter checks fewer. The receiver must check every entry, because a payload can be built by hand. A name check in the reporter would add size to every microfrontend bundle and could not tell anyone: the reporter prints nothing. So the reporter's tracker passes names as given, and the receiver refuses what is not valid and logs it. The guards that keep the data's meaning, which call may record in which state and which step a position belongs to, hold on both sides, because the receiver cannot rebuild them: it sees single entries, not attempts. A call the client refuses for its values still takes its sequence number, as the reporter's call does, so for a declaration the client accepts the two sides number the same calls the same way.
 
+Why an identity reset ends the open attempt in the shell. A reset means the next records belong to another user, and the client replaces the session and device identity so the two users share neither. The attempt identity is a third identifier the package assigns, and an attempt is one user's run through a flow. So in the shell the client counts the identity resets it applies, its own and those another tab reports, and a tracker treats an attempt opened under an earlier count as ended: it gets no closing record, and every call but `start()` is refused until the next `start()`, as after `cancel()`. The reporter's tracker gets no count, because a microfrontend is not told of a reset.
+
 Why `duration_ms` has no upper bound. The shell's tracker records whatever time passed, and a tab left open overnight can give a step of many hours. A bound in the receiver alone would drop a microfrontend's record that the shell would have kept for the same calls. The receiver checks that the value is a non-negative safe integer.
 
 What can throw. Nothing reaches the caller. A refused call in the shell is logged through the shipped logger, which prints only when verbose logging is on. A failure inside the package while a call records is caught: the client logs it the same way, and the reporter discards it.
@@ -116,6 +119,8 @@ Limits, each with its consequence. They are stated here and not removed by this 
 - A page reload starts over. The attempt lives in memory, so a flow that spans a reload has the attempt before it, left open, and a separate attempt after it, when the application calls `start()` again.
 - No journey across microfrontends. An attempt belongs to the tracker that opened it. A flow that continues in another microfrontend, or moves between the shell and a microfrontend, is two attempts with two attempt identities.
 - A start during an open attempt ends that attempt silently. The old attempt gets no closing record and reads as incomplete.
+- An identity reset in the shell ends every open attempt of the shell's trackers silently, in the tab that makes it and in each tab that receives it. Each reads as incomplete, and the application calls `start()` again for the next user.
+- An identity reset does not end an attempt in a microfrontend. The microfrontend is not told of the reset, so its tracker's attempt goes on, and its later records carry the same attempt identity with the next user's identity.
 - Gaps in the sequence. A call the client refuses for its values takes a number and records nothing. A record the record path, the consent gate, the reporter or the receiver drops after the sink keeps its number, so the records that reach a backend can skip numbers. The backend can still order what arrives.
 - Records before the client starts. A record made before `start()` of the client follows the record path's behaviour before start. In a client with application connectors the collector is off and dispatch is not open yet, so the record is built and enriched, is not queued and is kept from connectors; the development build's inspector shows it, and nothing delivers it later. In a collector-only client it is queued for the collector, as any record before start is. A flow started before the client starts can therefore reach connectors without its flow started record.
 - A shell that does not list these names. A reporter that offers the flow tracker can send to a shell whose receiver's fixed list does not hold the flow names. That shell drops each flow entry on its own and logs it, so those events are lost. The other entries in the payload are unaffected.
@@ -330,22 +335,25 @@ The shared module runs this for each call on a tracker, in the shell and in a mi
 **Steps**:
 1. [x] - `p1` - **TRY** the steps below - `inst-tc-try`
    1. [x] - `p1` - **IF** the tracker is inert, **RETURN** `undefined`, with nothing logged - `inst-tc-inert`
-   2. [x] - `p1` - **IF** the call is `start()` - `inst-tc-start`
+   2. [x] - `p1` - **IF** the tracker has a check-and-log part and the client has applied an identity reset since the attempt opened, end the attempt with no record, so the steps below see no open attempt. This reads no clock - `inst-tc-reset-ended`
+   3. [x] - `p1` - **IF** the call is `start()` - `inst-tc-start`
       1. [x] - `p1` - Make the attempt identity with `crypto.randomUUID()` and read the monotonic clock, before any state changes, so a failure here leaves the tracker as it was - `inst-tc-make-attempt`
-      2. [x] - `p1` - Open the attempt: set its identity, set the current step to the first declared step, set the attempt's and the step's start time to the clock reading, and set the last sequence number to 0. An attempt that was open ends here with no record - `inst-tc-open`
-   3. [x] - `p1` - **ELSE IF** no attempt is open, because `start()` was never called or the last attempt completed or was discarded, refuse the call: log it through the check-and-log part, and **RETURN** `undefined` - `inst-tc-refuse-closed`
-   4. [x] - `p1` - **ELSE IF** the call is `stepViewed(stepId)` - `inst-tc-step-viewed`
+      2. [x] - `p1` - Open the attempt: set its identity, note the client's count of identity resets where the tracker has a check-and-log part, set the current step to the first declared step, set the attempt's and the step's start time to the clock reading, and set the last sequence number to 0. An attempt that was open ends here with no record - `inst-tc-open`
+   4. [x] - `p1` - **ELSE IF** no attempt is open, because `start()` was never called, the last attempt completed or was discarded, or an identity reset ended it at step `inst-tc-reset-ended`, refuse the call: log it through the check-and-log part, and **RETURN** `undefined` - `inst-tc-refuse-closed`
+   5. [x] - `p1` - **ELSE IF** the call is `stepViewed(stepId)` - `inst-tc-step-viewed`
       1. [x] - `p1` - **IF** the declaration does not hold `stepId`, compared exactly, refuse the call: log it through the check-and-log part, and **RETURN** `undefined`; the current step does not change - `inst-tc-refuse-unknown-step`
       2. [x] - `p1` - Read the monotonic clock as the step's start time, then set the current step to `stepId`, at its first position in the declaration - `inst-tc-set-step`
-   5. [x] - `p1` - Raise the attempt's last sequence number by one. Every call that reaches this step takes a number on both sides, so for a declaration the client accepts the shell and the reporter number the same calls the same way - `inst-tc-number`
-   6. [x] - `p1` - **IF** the call is `validationFailed(fieldId, failureKind)` and the tracker has a check-and-log part, and either value is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, refuse the call: log which parameter is not valid, naming no part of the value, and **RETURN** `undefined`. The call keeps the number it took, which no record carries - `inst-tc-check-validation`
-   7. [x] - `p1` - Build the name and the data, using `cpt-frontx-telemetry-algo-flow-events-event-data` - `inst-tc-build`
-   8. [x] - `p1` - **IF** the call is `complete()` or `cancel()`, close the attempt, so every later call except `start()` is refused - `inst-tc-close`
-   9. [x] - `p1` - Write the name and the data to the sink - `inst-tc-write`
+   6. [x] - `p1` - Raise the attempt's last sequence number by one. Every call that reaches this step takes a number on both sides, so for a declaration the client accepts the shell and the reporter number the same calls the same way - `inst-tc-number`
+   7. [x] - `p1` - **IF** the call is `validationFailed(fieldId, failureKind)` and the tracker has a check-and-log part, and either value is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, refuse the call: log which parameter is not valid, naming no part of the value, and **RETURN** `undefined`. The call keeps the number it took, which no record carries - `inst-tc-check-validation`
+   8. [x] - `p1` - Build the name and the data, using `cpt-frontx-telemetry-algo-flow-events-event-data` - `inst-tc-build`
+   9. [x] - `p1` - **IF** the call is `complete()` or `cancel()`, close the attempt, so every later call except `start()` is refused - `inst-tc-close`
+   10. [x] - `p1` - Write the name and the data to the sink - `inst-tc-write`
 2. [x] - `p1` - **CATCH** a failure inside the package: log it through the check-and-log part if the tracker has one, or discard it; nothing reaches the caller - `inst-tc-catch`
 3. [x] - `p1` - **RETURN** `undefined` - `inst-tc-return`
 
 The calls in each state, as the steps above give them. A refused call records nothing and, in the client, is logged once. A call refused for its state or for an undeclared step takes no sequence number; a `validationFailed` the client refuses for its values takes one.
+
+In the shell, an attempt that an identity reset ended counts as closed in this table.
 
 | Call | No attempt yet | Attempt open | Attempt closed | Inert |
 |------|----------------|--------------|----------------|-------|
@@ -415,9 +423,10 @@ One machine per tracker that creation does not make inert, in the shell and in a
 2. [x] - `p1` - **FROM** attempt open **TO** attempt open **WHEN** an accepted step call is made; an accepted `stepViewed` sets the current step and its start time, and the call records with the next sequence number - `inst-fst-step`
 3. [x] - `p1` - **FROM** attempt open **TO** attempt open **WHEN** `start()` is called; the open attempt ends with no record, and another opens with flow started, sequence number 1 - `inst-fst-restart`
 4. [x] - `p1` - **FROM** attempt open **TO** attempt closed **WHEN** `complete()` or `cancel()` is called; flow completed or flow discarded is recorded - `inst-fst-close`
-5. [x] - `p1` - **FROM** attempt closed **TO** attempt open **WHEN** `start()` is called; flow started is recorded with sequence number 1 - `inst-fst-reopen`
-6. [x] - `p1` - **FROM** no attempt yet **TO** no attempt yet **WHEN** any call other than `start()` is made; the call is refused - `inst-fst-refuse-unstarted`
-7. [x] - `p1` - **FROM** attempt closed **TO** attempt closed **WHEN** any call other than `start()` is made; the call is refused - `inst-fst-refuse-closed`
+5. [x] - `p1` - **FROM** attempt open **TO** attempt closed **WHEN** the shell's client applies an identity reset, its own or one another tab reports; nothing is recorded, and the tracker sees it at its next call - `inst-fst-reset`
+6. [x] - `p1` - **FROM** attempt closed **TO** attempt open **WHEN** `start()` is called; flow started is recorded with sequence number 1 - `inst-fst-reopen`
+7. [x] - `p1` - **FROM** no attempt yet **TO** no attempt yet **WHEN** any call other than `start()` is made; the call is refused - `inst-fst-refuse-unstarted`
+8. [x] - `p1` - **FROM** attempt closed **TO** attempt closed **WHEN** any call other than `start()` is made; the call is refused - `inst-fst-refuse-closed`
 
 ## 5. Definitions of Done
 
@@ -526,6 +535,21 @@ Step completed **MUST** carry `duration_ms`, the milliseconds on the monotonic c
 The tracker **MUST** refuse every call the table under `cpt-frontx-telemetry-algo-flow-events-tracker-call` marks refused, on both sides. A refused call **MUST** record nothing and leave the tracker's state and current step as they were. A call refused for its state or for an undeclared step **MUST NOT** take a sequence number. In the client each refused call **MUST** be logged once through the shipped logger, naming no part of any value.
 
 **Verification**: Unit tests drive the client's tracker into each state and make each refused call of the table: every call except `start()` before the first `start()` and after `complete()` and after `cancel()`, and `stepViewed` with an undeclared identity during an open attempt. For each they assert no record at the test connector and exactly one logger call. After the undeclared `stepViewed` they call `stepFailed()` and assert it names the step that was current before.
+
+**Implements**:
+- `cpt-frontx-telemetry-algo-flow-events-tracker-call`
+- `cpt-frontx-telemetry-state-flow-events-tracker`
+
+**Touches**:
+- Entities: `Attempt`
+
+### An Identity Reset Ends The Open Attempt In The Shell
+
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-flow-events-reset-ends-attempt`
+
+In the shell, an identity reset the client applies, its own or one another tab reports, **MUST** end the open attempt of every tracker of that client with no record. Every call except `start()` **MUST** then be refused and logged, as after `cancel()`, and the next `start()` **MUST** open an attempt with another attempt identity, numbered from 1. No record made after the reset **MUST** carry the attempt identity of an attempt opened before it. A reset with no open attempt **MUST** change nothing. The reporter's tracker **MUST** be unaffected.
+
+**Verification**: A unit test starts an attempt in the client's tracker, records a step, calls `resetIdentity()`, makes each other call and asserts no further record, then calls `start()` and `complete()` and asserts two records numbered 1 and 2 with one attempt identity that differs from the first. A test with two trackers of one client asserts that a reset ends both attempts and that the next call on each is logged once. A test resets with no open attempt and asserts that an attempt opened afterwards records as usual. A test links three started clients through the channel stand-in, two on one storage prefix and one on another, starts an attempt in the second and the third, resets in the first, delivers, and asserts that the second's next call records nothing and the third's records. The reporter's tests of `cpt-frontx-telemetry-dod-flow-events-reporter-tracker` pass unchanged.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-flow-events-tracker-call`
@@ -671,6 +695,7 @@ The package's checks **MUST** keep passing, and `cfs validate` **MUST** report n
 - [x] Each accepted call records one of the eight `frontx.flow_*` events with `flow_id`, `step_id`, `step_position`, `step_count`, `attempt_id` and `sequence_number`; step completed and flow completed add `duration_ms` on the monotonic clock, and step validation failed adds `field_id` and `failure_kind` only.
 - [x] Each `start()` opens an attempt with its own identity, and the records of an attempt are numbered from 1; a call refused for its state or for an undeclared step takes no number.
 - [x] Calls out of order are refused on both sides, and logged in the client.
+- [x] In the shell an identity reset ends every open attempt with no record, so no attempt identity spans two users; a microfrontend's attempt goes on, as the limits state.
 - [x] No flow record is made when the page hides, unloads or reloads; flow discarded comes only from `cancel()`.
 - [x] For a declaration the client accepts, the same calls give the same names, data fields and sequence numbers in the shell and in a microfrontend, apart from the attempt identity and the durations.
 - [x] The receiver accepts the eight names only as package-defined entries, rebuilds each from its field allowlist, checks each value, and drops an invalid entry on its own.

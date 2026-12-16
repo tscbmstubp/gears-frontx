@@ -278,6 +278,34 @@ describe('the channel name', () => {
   });
 });
 
+describe('a reset from another tab ends the open flow attempt', () => {
+  it('ends it in the tab that receives the reset, and leaves a tab on another prefix alone', () => {
+    const p = page();
+    const make = (tag: string, storagePrefix: string) => {
+      const c = p.client(tag, { config: { storagePrefix } });
+      c.telemetry.setConsent('granted');
+      c.telemetry.start();
+      return c;
+    };
+    const a1 = make('a1', 'a');
+    const a2 = make('a2', 'a');
+    const b = make('b', 'b');
+    p.channel.deliverAll();
+    const flowNames = (c: typeof a1) =>
+      c.onRecord.mock.calls.map(([record]) => (record as { name: string }).name).filter((name) => name.startsWith('frontx.flow_'));
+    const inA2 = a2.telemetry.createFlowTracker({ flowId: 'checkout', steps: ['address'] });
+    const inB = b.telemetry.createFlowTracker({ flowId: 'checkout', steps: ['address'] });
+    inA2.start();
+    inB.start();
+    a1.telemetry.resetIdentity();
+    p.channel.deliverAll();
+    inA2.stepCompleted();
+    inB.stepCompleted();
+    expect(flowNames(a2)).toEqual(['frontx.flow_started']);
+    expect(flowNames(b)).toEqual(['frontx.flow_started', 'frontx.flow_step_completed']);
+  });
+});
+
 describe('the channel opens before the store reads', () => {
   it('opens after dispatch and before the first storage call', () => {
     const p = page({ [DEVICE_KEY]: 'stored-device', [SESSION_KEY]: storedSession('stored-session', T0 - SECOND) });

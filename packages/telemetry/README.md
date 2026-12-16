@@ -378,6 +378,10 @@ There is no abandonment event: the tracker installs no listener, so a user who c
 page leaves an attempt with no closing record, which a backend reads as incomplete. The attempt
 lives in memory, so a reload starts over with a new attempt.
 
+`resetIdentity()`, in this tab or another, ends every open attempt of the shell's trackers with no
+record, so one attempt never spans two users: call `start()` again for the next user. A tracker in
+a microfrontend is not told of a reset, and its attempt goes on.
+
 ## Two builds
 
 The main entry is built twice. `dist/` is the production build. `dist/development/` is the

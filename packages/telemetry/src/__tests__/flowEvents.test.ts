@@ -417,6 +417,56 @@ describe('attempts and sequence numbers', () => {
     expect(data(got[0]).attempt_id).not.toBe(data(got[1]).attempt_id);
   });
 
+  it('an identity reset ends the open attempt with no record: later calls are refused until the next start', () => {
+    quietConsole();
+    const { telemetry, records } = client();
+    const tracker = telemetry.createFlowTracker({ flowId: 'checkout', steps: ['address', 'payment'] });
+    tracker.start();
+    tracker.stepCompleted();
+    telemetry.resetIdentity();
+    tracker.stepViewed('payment');
+    tracker.validationFailed('email', 'format');
+    tracker.stepCompleted();
+    tracker.complete();
+    tracker.cancel();
+    expect(flows(records).map((r) => r.name)).toEqual(['frontx.flow_started', 'frontx.flow_step_completed']);
+    tracker.start();
+    tracker.complete();
+    const got = flows(records);
+    expect(got.slice(2).map((r) => [r.name, data(r).sequence_number])).toEqual([
+      ['frontx.flow_started', 1],
+      ['frontx.flow_completed', 2],
+    ]);
+    expect(data(got[2]).attempt_id).not.toBe(data(got[0]).attempt_id);
+    expect(data(got[3]).attempt_id).toBe(data(got[2]).attempt_id);
+  });
+
+  it('an identity reset ends the open attempt of every tracker of the client, and a refused call is logged once', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { telemetry, records } = client({ verbose: true });
+    const first = telemetry.createFlowTracker({ flowId: 'checkout', steps: ['address'] });
+    const second = telemetry.createFlowTracker({ flowId: 'signup', steps: ['email'] });
+    first.start();
+    second.start();
+    telemetry.resetIdentity();
+    const before = error.mock.calls.length;
+    first.stepCompleted();
+    second.stepCompleted();
+    expect(error.mock.calls.length - before).toBe(2);
+    expect(flows(records).map((r) => r.name)).toEqual(['frontx.flow_started', 'frontx.flow_started']);
+  });
+
+  it('an identity reset with no open attempt changes nothing, and an attempt opened after it runs as usual', () => {
+    quietConsole();
+    const { telemetry, records } = client();
+    const tracker = telemetry.createFlowTracker({ flowId: 'checkout', steps: ['address'] });
+    telemetry.resetIdentity();
+    tracker.start();
+    tracker.stepCompleted();
+    tracker.complete();
+    expect(flows(records).map((r) => data(r).sequence_number)).toEqual([1, 2, 3]);
+  });
+
   it('calls refused for their state or an undeclared step take no number', () => {
     quietConsole();
     const { telemetry, records } = client();
