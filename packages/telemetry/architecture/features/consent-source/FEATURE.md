@@ -86,6 +86,7 @@ Limits, each with its consequence. They are stated here and not removed by this 
 - No `BroadcastChannel`. A tab in an environment without it reads the source at start only. A change made in another tab does not reach it, and a change made in it stays in its own tab, as the tab-sync feature's limit says.
 - A locked client's identity reset reaches no other tab, and it hears none.
 - A source that returns an answer the application did not store. The client trusts the source. It cannot tell a stale or wrong answer from a right one.
+- A `setConsent` call with a state the source does not return. The tab applies the state and announces it. The other tabs read their source and keep the stored answer, so the tabs disagree. The tab goes back to the stored answer at its next read, which is the next consent message from any tab or the next start. While such a tab is granted and another tab is not, the other tab removes both keys each time it reads its source or is set a state. The granted tab's next record then starts a new session, and its device identifier is no longer in browser storage.
 
 Out of scope, each owned by its own feature:
 - The consent gate's hold and release rules, the start pass and the consent change. The consent-gate feature defines them; this feature gives the gate a state and the lock.
