@@ -32,6 +32,7 @@ import type { TelemetryRecord } from '../utils/eventTypes';
 import type { TelemetryLoggerService } from '../utils/logger';
 import type { TelemetryUserId } from '../utils/eventTypes';
 import type { TelemetryConsentOptions } from '../utils/types';
+import { pageTime } from '../utils/pageTime';
 import type { Inspector } from '../inspector/inspector';
 import type { TabMessageKind } from '../sync/tabSync';
 import type { TelemetryConnector, TelemetryConsentState } from './types';
@@ -53,8 +54,8 @@ export type ConsentGateState = {
   /** Raised on a deny, stays raised across denied to granted. */
   regrantMarker: boolean;
   /**
-   * The page-clock time, `Date.now()`, at which the effective state last changed from denied to
-   * granted or unknown; undefined while it never has. The receiver drops a reported entry produced
+   * The time on the page's monotonic clock, `pageTime()`, at which the effective state last changed
+   * from denied to granted or unknown; undefined while it never has. The receiver drops a reported entry produced
    * at or before it.
    */
   deniedEnd: number | undefined;
@@ -270,7 +271,7 @@ export function createConsentGate(params: {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1:inst-de-check
     if (before === 'denied' && effectiveState() !== 'denied') {
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1:inst-de-keep
-      state.deniedEnd = Date.now();
+      state.deniedEnd = pageTime();
       // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1:inst-de-keep
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1:inst-de-check

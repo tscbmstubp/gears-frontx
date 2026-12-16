@@ -6,8 +6,8 @@ import type { TelemetryReportPayload } from '../reporting/payload';
 const consoleMethods = ['log', 'info', 'warn', 'error', 'debug', 'trace', 'groupCollapsed', 'groupEnd'] as const;
 
 beforeEach(() => {
-  vi.useFakeTimers();
-  vi.setSystemTime(1_000_000);
+  // The page clock the reporter stamps entries with starts at the fake timers' `now`.
+  vi.useFakeTimers({ now: 1_000_000 });
 });
 
 afterEach(() => {
@@ -44,21 +44,21 @@ describe('the reporter four calls', () => {
     expect(results).toEqual([undefined, undefined, undefined, undefined, undefined]);
     expect(sent).toHaveLength(1);
     expect(sent[0].entries).toEqual([
-      { kind: 'package', name: 'frontx.dialog.opened', data: { dialog_id: 'invoice_edit' }, time_produced: 1_000_000 },
-      { kind: 'package', name: 'frontx.dialog.closed', data: { dialog_id: 'invoice_edit' }, time_produced: 1_000_000 },
+      { kind: 'package', name: 'frontx.dialog_opened', data: { dialog_id: 'invoice_edit' }, time_produced: 1_000_000 },
+      { kind: 'package', name: 'frontx.dialog_closed', data: { dialog_id: 'invoice_edit' }, time_produced: 1_000_000 },
       {
         kind: 'package',
-        name: 'frontx.action.performed',
+        name: 'frontx.action_performed',
         data: { action_id: 'invoice.pay', action_kind: 'primary' },
         time_produced: 1_000_000,
       },
       {
         kind: 'package',
-        name: 'frontx.action.performed',
+        name: 'frontx.action_performed',
         data: { action_id: 'invoice.delete', action_kind: 'destructive' },
         time_produced: 1_000_000,
       },
-      { kind: 'package', name: 'frontx.error.occurred', data: { error_kind: 'invoice_load_failed' }, time_produced: 1_000_010 },
+      { kind: 'package', name: 'frontx.error_occurred', data: { error_kind: 'invoice_load_failed' }, time_produced: 1_000_010 },
     ]);
   });
 

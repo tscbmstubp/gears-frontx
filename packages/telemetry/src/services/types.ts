@@ -29,26 +29,26 @@ export type TelemetryService<C extends object = TelemetryNoCatalog> = {
    */
   receiveReport: (payload: unknown) => void;
   /**
-   * Records `frontx.dialog.opened` under a dialog identity the developer assigns: a lower-case
+   * Records `frontx.dialog_opened` under a dialog identity the developer assigns: a lower-case
    * name of 1 to 64 characters (`a-z`, then `a-z`, `0-9`, `_`, `.`, `-`). Returns nothing and
    * never throws; an identity that is not such a name is refused and logged.
    */
   recordDialogOpened: (dialogId: string) => undefined;
-  /** Records `frontx.dialog.closed`; the same identity rule as `recordDialogOpened`. */
+  /** Records `frontx.dialog_closed`; the same identity rule as `recordDialogOpened`. */
   recordDialogClosed: (dialogId: string) => undefined;
   /**
-   * Records `frontx.action.performed` for a primary or destructive action, under an action
+   * Records `frontx.action_performed` for a primary or destructive action, under an action
    * identity the developer assigns. There is no label parameter. Returns nothing and never throws.
    */
   recordAction: (actionId: string, actionKind: TelemetryActionKind) => undefined;
   /**
-   * Records `frontx.error.occurred` with the kind only, never an error's message or stack. At most
+   * Records `frontx.error_occurred` with the kind only, never an error's message or stack. At most
    * 10 error events of one kind and 30 of all kinds in any 60 seconds. Returns nothing and never
    * throws.
    */
   reportError: (kind: string) => undefined;
   /**
-   * Creates a tracker for one declared flow, which records the eight `frontx.flow.*` events. Never
+   * Creates a tracker for one declared flow, which records the eight `frontx.flow_*` events. Never
    * throws; a declaration that is not valid is logged and gives a tracker that records nothing.
    */
   createFlowTracker: (declaration: TelemetryFlowDeclaration) => TelemetryFlowTracker;

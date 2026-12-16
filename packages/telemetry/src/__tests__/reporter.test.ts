@@ -49,8 +49,8 @@ function consoleCalls() {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers();
-  vi.setSystemTime(1_000_000);
+  // The page clock the reporter stamps entries with starts at the fake timers' `now`.
+  vi.useFakeTimers({ now: 1_000_000 });
   hidden = false;
   Object.defineProperty(document, 'visibilityState', {
     configurable: true,

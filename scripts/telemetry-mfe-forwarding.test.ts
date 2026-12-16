@@ -265,12 +265,12 @@ describe('microfrontend reporting through the real runtime', () => {
     const got = records.filter((r) => String(r.name).startsWith('frontx.'));
     expect(got).toHaveLength(2);
     expect(got[0]).toMatchObject({
-      name: 'frontx.dialog.opened',
+      name: 'frontx.dialog_opened',
       data: { dialog_id: 'invoice_edit' },
       context_mfe_namespace: NAMESPACE,
     });
     expect(got[1]).toMatchObject({
-      name: 'frontx.error.occurred',
+      name: 'frontx.error_occurred',
       data: { error_kind: 'invoice_load_failed' },
       context_mfe_namespace: NAMESPACE,
     });
@@ -286,8 +286,8 @@ describe('microfrontend reporting through the real runtime', () => {
     reporter().flush();
     await settle();
 
-    const got = records.filter((r) => String(r.name).startsWith('frontx.flow.'));
-    expect(got.map((r) => r.name)).toEqual(['frontx.flow.started', 'frontx.flow.step_viewed', 'frontx.flow.completed']);
+    const got = records.filter((r) => String(r.name).startsWith('frontx.flow_'));
+    expect(got.map((r) => r.name)).toEqual(['frontx.flow_started', 'frontx.flow_step_viewed', 'frontx.flow_completed']);
     const data = got.map((r) => r.data as Record<string, unknown>);
     expect(data.map((d) => [d.flow_id, d.step_id, d.step_position, d.step_count, d.sequence_number])).toEqual([
       ['invoice_create', 'details', 1, 2, 1],

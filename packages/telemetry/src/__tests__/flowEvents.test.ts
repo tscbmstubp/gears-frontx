@@ -75,7 +75,7 @@ function client(options: Options = {}) {
   return { telemetry, records };
 }
 
-const flows = (records: TelemetryRecord[]) => records.filter((r) => r.name.startsWith('frontx.flow.'));
+const flows = (records: TelemetryRecord[]) => records.filter((r) => r.name.startsWith('frontx.flow_'));
 const data = (record: TelemetryRecord) => record.data as Record<string, unknown>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -159,7 +159,7 @@ describe('a failing attempt identity', () => {
     expect(tracker.start()).toBeUndefined();
     expect(tracker.stepFailed()).toBeUndefined();
     const got = flows(records);
-    expect(got.map((r) => r.name)).toEqual(['frontx.flow.started', 'frontx.flow.step_viewed', 'frontx.flow.step_failed']);
+    expect(got.map((r) => r.name)).toEqual(['frontx.flow_started', 'frontx.flow_step_viewed', 'frontx.flow_step_failed']);
     expect(data(got[2]).attempt_id).toBe(data(got[0]).attempt_id);
     expect(data(got[2]).sequence_number).toBe(3);
     expect(data(got[2]).step_id).toBe('payment');
@@ -315,21 +315,21 @@ describe('the eight events and their fields', () => {
       sequence_number: sequence,
     });
     expect(got.map((r) => [r.name, r.data])).toEqual([
-      ['frontx.flow.started', common('a', 1, 1)],
-      ['frontx.flow.step_viewed', common('b', 2, 2)],
-      ['frontx.flow.step_validation_failed', { ...common('b', 2, 3), field_id: 'email', failure_kind: 'format' }],
-      ['frontx.flow.step_failed', common('b', 2, 4)],
-      ['frontx.flow.step_completed', { ...common('b', 2, 5), duration_ms: expect.any(Number) }],
-      ['frontx.flow.step_went_back', common('b', 2, 6)],
-      ['frontx.flow.completed', { ...common('b', 2, 7), duration_ms: expect.any(Number) }],
-      ['frontx.flow.started', common('a', 1, 1, second)],
-      ['frontx.flow.discarded', common('a', 1, 2, second)],
+      ['frontx.flow_started', common('a', 1, 1)],
+      ['frontx.flow_step_viewed', common('b', 2, 2)],
+      ['frontx.flow_step_validation_failed', { ...common('b', 2, 3), field_id: 'email', failure_kind: 'format' }],
+      ['frontx.flow_step_failed', common('b', 2, 4)],
+      ['frontx.flow_step_completed', { ...common('b', 2, 5), duration_ms: expect.any(Number) }],
+      ['frontx.flow_step_went_back', common('b', 2, 6)],
+      ['frontx.flow_completed', { ...common('b', 2, 7), duration_ms: expect.any(Number) }],
+      ['frontx.flow_started', common('a', 1, 1, second)],
+      ['frontx.flow_discarded', common('a', 1, 2, second)],
     ]);
     for (const record of got) {
       const extra =
-        record.name === 'frontx.flow.step_completed' || record.name === 'frontx.flow.completed'
+        record.name === 'frontx.flow_step_completed' || record.name === 'frontx.flow_completed'
           ? ['duration_ms']
-          : record.name === 'frontx.flow.step_validation_failed'
+          : record.name === 'frontx.flow_step_validation_failed'
             ? ['field_id', 'failure_kind']
             : [];
       expect(Object.keys(data(record)).sort()).toEqual(
@@ -382,13 +382,13 @@ describe('attempts and sequence numbers', () => {
   it('the finishing branch: seven records numbered 1 to 7 with one attempt identity', () => {
     const got = run('complete');
     expect(got.map((r) => r.name)).toEqual([
-      'frontx.flow.started',
-      'frontx.flow.step_viewed',
-      'frontx.flow.step_validation_failed',
-      'frontx.flow.step_failed',
-      'frontx.flow.step_completed',
-      'frontx.flow.step_went_back',
-      'frontx.flow.completed',
+      'frontx.flow_started',
+      'frontx.flow_step_viewed',
+      'frontx.flow_step_validation_failed',
+      'frontx.flow_step_failed',
+      'frontx.flow_step_completed',
+      'frontx.flow_step_went_back',
+      'frontx.flow_completed',
     ]);
     expect(got.map((r) => data(r).sequence_number)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     const ids = new Set(got.map((r) => data(r).attempt_id));
@@ -399,7 +399,7 @@ describe('attempts and sequence numbers', () => {
   it('the cancel branch ends with flow discarded', () => {
     const got = run('cancel');
     expect(got).toHaveLength(7);
-    expect(got[6].name).toBe('frontx.flow.discarded');
+    expect(got[6].name).toBe('frontx.flow_discarded');
     expect(data(got[6]).sequence_number).toBe(7);
   });
 
@@ -411,8 +411,8 @@ describe('attempts and sequence numbers', () => {
     tracker.start();
     const got = flows(records);
     expect(got.map((r) => [r.name, data(r).sequence_number])).toEqual([
-      ['frontx.flow.started', 1],
-      ['frontx.flow.started', 1],
+      ['frontx.flow_started', 1],
+      ['frontx.flow_started', 1],
     ]);
     expect(data(got[0]).attempt_id).not.toBe(data(got[1]).attempt_id);
   });
@@ -460,8 +460,8 @@ describe('attempts and sequence numbers', () => {
     telemetry.logEvent('trigger');
     tracker.stepCompleted();
     expect(flows(records).map((r) => [r.name, data(r).sequence_number])).toEqual([
-      ['frontx.flow.started', 1],
-      ['frontx.flow.step_completed', 3],
+      ['frontx.flow_started', 1],
+      ['frontx.flow_step_completed', 3],
     ]);
   });
 
@@ -553,7 +553,7 @@ describe('validation failures', () => {
     tracker.validationFailed(fieldId, failureKind);
     expect(spies.error).toHaveBeenCalledTimes(1);
     expect(spies.error.mock.calls[0].map((arg) => String(arg)).join(' ')).not.toContain(value);
-    expect(flows(records).map((r) => r.name)).toEqual(['frontx.flow.started']);
+    expect(flows(records).map((r) => r.name)).toEqual(['frontx.flow_started']);
   });
 });
 
@@ -612,9 +612,9 @@ describe('the record path and the consent gate', () => {
     expect(flows(records)).toEqual([]);
     telemetry.setConsent('granted');
     expect(flows(records).map((r) => r.name)).toEqual([
-      'frontx.flow.started',
-      'frontx.flow.step_viewed',
-      'frontx.flow.completed',
+      'frontx.flow_started',
+      'frontx.flow_step_viewed',
+      'frontx.flow_completed',
     ]);
   });
 
@@ -632,10 +632,10 @@ describe('the record path and the consent gate', () => {
     const { telemetry } = client({ collectorOnly: true });
     calls(telemetry.createFlowTracker({ flowId: 'checkout', steps: ['address'] }));
     telemetry.destroy();
-    expect(postedNames().filter((n) => n.startsWith('frontx.flow.'))).toEqual([
-      'frontx.flow.started',
-      'frontx.flow.step_viewed',
-      'frontx.flow.completed',
+    expect(postedNames().filter((n) => n.startsWith('frontx.flow_'))).toEqual([
+      'frontx.flow_started',
+      'frontx.flow_step_viewed',
+      'frontx.flow_completed',
     ]);
   });
 
@@ -646,7 +646,7 @@ describe('the record path and the consent gate', () => {
     tracker.start();
     telemetry.start();
     tracker.stepViewed('address');
-    expect(flows(records).map((r) => [r.name, data(r).sequence_number])).toEqual([['frontx.flow.step_viewed', 2]]);
+    expect(flows(records).map((r) => [r.name, data(r).sequence_number])).toEqual([['frontx.flow_step_viewed', 2]]);
   });
 
   it('a throwing event hook does not stop the record', () => {
@@ -661,6 +661,6 @@ describe('the record path and the consent gate', () => {
     });
     telemetry.start();
     telemetry.createFlowTracker({ flowId: 'checkout', steps: ['address'] }).start();
-    expect(flows(records).map((r) => r.name)).toEqual(['frontx.flow.started']);
+    expect(flows(records).map((r) => r.name)).toEqual(['frontx.flow_started']);
   });
 });

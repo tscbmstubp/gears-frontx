@@ -23,7 +23,7 @@ export type TelemetryFlowDeclaration = {
 // @cpt-end:cpt-frontx-telemetry-flow-flow-events-shell:p1:inst-fs-declare
 
 /**
- * Observes one declared flow and records its eight `frontx.flow.*` events. Every call returns
+ * Observes one declared flow and records its eight `frontx.flow_*` events. Every call returns
  * `undefined` and never throws; a call out of order records nothing.
  */
 export type TelemetryFlowTracker = {

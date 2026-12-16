@@ -61,7 +61,7 @@ A few terms used throughout:
 - The package-set kinds are `uncaught_error`, for the window `error` event, and `unhandled_rejection`, for the window `unhandledrejection` event. Both are valid names.
 - An application connector is a connector the application supplies. The shipped collector is not one.
 - A collector-only client is a client created with no application connector. Its collector is on by default, as the connector-delivery feature defines.
-- An error event is a record named `frontx.error.occurred`, whether the application reported it, a window listener made it, or it arrived from a microfrontend.
+- An error event is a record named `frontx.error_occurred`, whether the application reported it, a window listener made it, or it arrived from a microfrontend.
 - An error allowance is a count of the error events let through in the last 60 seconds, at most 10 of one kind and 30 of all kinds. `cpt-frontx-telemetry-algo-interaction-error-events-error-allowance` defines it. Each client has two, made at construction and kept in memory for the client's life:
   - the shell allowance, for the shell's own error events, from its calls and its listeners;
   - the microfrontend allowance, for error entries that arrive through the receiver, shared by all microfrontends.
@@ -74,10 +74,10 @@ The public names are:
 - The reporter from `@gears-frontx/telemetry/reporter` offers the same four calls with the same parameters. Each returns `undefined` and never throws. That entry also exports the type `TelemetryActionKind`, so a microfrontend that imports only the reporter entry can name the action kind.
 - No call takes a label parameter, so a visible label cannot become an identity.
 
-The event names and their data fields are this feature's rule. Each record carries these data fields and no other:
-- `frontx.dialog.opened` and `frontx.dialog.closed` carry `dialog_id`.
-- `frontx.action.performed` carries `action_id` and `action_kind`.
-- `frontx.error.occurred` carries `error_kind`.
+The event names and their data fields are this feature's rule. The package-defined names follow the package's naming convention: the object and the past-tense action in one segment after `frontx`. Each record carries these data fields and no other:
+- `frontx.dialog_opened` and `frontx.dialog_closed` carry `dialog_id`.
+- `frontx.action_performed` carries `action_id` and `action_kind`.
+- `frontx.error_occurred` carries `error_kind`.
 
 How the parts connect:
 - In the shell, each call runs `cpt-frontx-telemetry-algo-interaction-error-events-shell-call`. It checks the values, builds the name and the data, passes an error event through the shell allowance, and hands the record to the events manager as a call from a surface this design adds. Enrichment is contained, and the collector, the consent gate and dispatch handle the record as any record, as the event-collection, declared-events, connector-delivery and consent-gate features define.
@@ -168,8 +168,8 @@ This feature adds four calls to the client and to the reporter. It attaches erro
 **Realizes**: `cpt-frontx-telemetry-seq-record-delivery`
 
 **Success Scenarios**:
-- The application opens a dialog and calls `recordDialogOpened('delete_user')`, then `recordDialogClosed('delete_user')` when it closes. Each connector receives `frontx.dialog.opened` and then `frontx.dialog.closed`, each with `dialog_id` set to `delete_user` and the context fields the plugins add.
-- The user confirms the deletion and the application calls `recordAction('delete_user.confirm', 'destructive')`. Connectors receive `frontx.action.performed` with `action_id` and `action_kind`.
+- The application opens a dialog and calls `recordDialogOpened('delete_user')`, then `recordDialogClosed('delete_user')` when it closes. Each connector receives `frontx.dialog_opened` and then `frontx.dialog_closed`, each with `dialog_id` set to `delete_user` and the context fields the plugins add.
+- The user confirms the deletion and the application calls `recordAction('delete_user.confirm', 'destructive')`. Connectors receive `frontx.action_performed` with `action_id` and `action_kind`.
 - A collector-only client: the records are queued for the collector, as any record is.
 - Consent is unknown with holding on: the records wait in the consent hold and are released on a grant.
 
@@ -196,7 +196,7 @@ This feature adds four calls to the client and to the reporter. It attaches erro
 **Realizes**: `cpt-frontx-telemetry-seq-record-delivery`
 
 **Success Scenarios**:
-- The application catches a failed save and calls `reportError('save_failed')`. Connectors receive `frontx.error.occurred` with `error_kind` set to `save_failed`, and nothing about the error itself.
+- The application catches a failed save and calls `reportError('save_failed')`. Connectors receive `frontx.error_occurred` with `error_kind` set to `save_failed`, and nothing about the error itself.
 - A collector-only client: the error event is queued for the collector. No listener is installed, and the explicit call records as any call does.
 - A framework error boundary from the templates repository catches a render error and calls `reportError` with a kind it sets.
 - The application reports `uncaught_error` itself: the call is accepted and shares that kind's allowance.
@@ -221,8 +221,8 @@ This feature adds four calls to the client and to the reporter. It attaches erro
 **Realizes**: `cpt-frontx-telemetry-seq-record-delivery`
 
 **Success Scenarios**:
-- A client with an application connector is started. A script throws and nothing catches it. The browser dispatches a window `error` event, and connectors receive `frontx.error.occurred` with `error_kind` set to `uncaught_error`.
-- A promise rejects and no handler is attached. Connectors receive `frontx.error.occurred` with `error_kind` set to `unhandled_rejection`.
+- A client with an application connector is started. A script throws and nothing catches it. The browser dispatches a window `error` event, and connectors receive `frontx.error_occurred` with `error_kind` set to `uncaught_error`.
+- A promise rejects and no handler is attached. Connectors receive `frontx.error_occurred` with `error_kind` set to `unhandled_rejection`.
 - The browser still reports each error in the console as usual, because the listeners do not cancel the event.
 
 **Error Scenarios**:
@@ -246,7 +246,7 @@ This feature adds four calls to the client and to the reporter. It attaches erro
 **Realizes**: `cpt-frontx-telemetry-seq-mfe-report-forwarding`
 
 **Success Scenarios**:
-- A microfrontend calls `reporter.recordDialogOpened('invoice_edit')`. The reporter buffers an entry of kind `'package'` and hands it over with the next batch. The shell's receiver accepts it, and connectors receive `frontx.dialog.opened` with `dialog_id`, the payload's namespace, its reported time and declared attribution.
+- A microfrontend calls `reporter.recordDialogOpened('invoice_edit')`. The reporter buffers an entry of kind `'package'` and hands it over with the next batch. The shell's receiver accepts it, and connectors receive `frontx.dialog_opened` with `dialog_id`, the payload's namespace, its reported time and declared attribution.
 - A microfrontend calls `reporter.reportError('invoice_load_failed')`. The shell records the error event if the microfrontend allowance lets it through.
 
 **Error Scenarios**:
@@ -297,7 +297,7 @@ The client runs this for each of its four calls, and for each event a window lis
    1. [x] - `p1` - **IF** the call is a dialog call and its identity is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, log through the shipped logger that the dialog identity is not a valid name, and **RETURN** `undefined` - `inst-sc-check-dialog`
    2. [x] - `p1` - **IF** the call is an action call and its identity is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, or its kind is not exactly `'primary'` or `'destructive'`, log through the shipped logger which value is not valid, and **RETURN** `undefined` - `inst-sc-check-action`
    3. [x] - `p1` - **IF** the call is an error call and its kind is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, log through the shipped logger that the error kind is not a valid name, and **RETURN** `undefined`. The log names no part of the value, which could be an error's message - `inst-sc-check-error`
-   4. [x] - `p1` - Build the name and the data from the checked values only: `frontx.dialog.opened` or `frontx.dialog.closed` with `dialog_id`; `frontx.action.performed` with `action_id` and `action_kind`; `frontx.error.occurred` with `error_kind`. Nothing else from the call reaches the record - `inst-sc-build`
+   4. [x] - `p1` - Build the name and the data from the checked values only: `frontx.dialog_opened` or `frontx.dialog_closed` with `dialog_id`; `frontx.action_performed` with `action_id` and `action_kind`; `frontx.error_occurred` with `error_kind`. Nothing else from the call reaches the record - `inst-sc-build`
    5. [x] - `p1` - **IF** the call is an error call and the record path will drop the record, skip the next step without using the shell allowance. The record path drops it in exactly two cases: the events manager's teardown has closed the record path, or the call is made synchronously inside a connector handler. The record path treats the record at step `inst-sc-record` as it treats any record made in that state, with the log or the development notice it gives, and no connector receives it. A call from a destroy hook is made after `destroy()` began but before the events manager's teardown, so the record path still delivers its record and it passes through the shell allowance - `inst-sc-skip-allowance`
    6. [x] - `p1` - **IF** the call is an error call, pass its kind to the shell allowance, using `cpt-frontx-telemetry-algo-interaction-error-events-error-allowance`; **IF** it is dropped, **RETURN** `undefined`, with nothing printed - `inst-sc-allowance`
    7. [x] - `p1` - Pass the name and the data to the events manager as a call from a surface this design adds, which runs `cpt-frontx-telemetry-algo-connector-delivery-record-handoff`. Enrichment is contained, using `cpt-frontx-telemetry-algo-declared-events-contained-enrichment`, and the record passes the consent gate's rules as any record does - `inst-sc-record`
@@ -361,7 +361,7 @@ The reporter runs this for each of its four calls. It checks no value and prints
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry`
 
-The receiver's fixed list of package-defined names includes `frontx.dialog.opened`, `frontx.dialog.closed`, `frontx.action.performed` and `frontx.error.occurred`. An entry of kind `'declared'` with one of these names is still dropped at `inst-ec-drop-frontx` of `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`.
+The receiver's fixed list of package-defined names includes `frontx.dialog_opened`, `frontx.dialog_closed`, `frontx.action_performed` and `frontx.error_occurred`. An entry of kind `'declared'` with one of these names is still dropped at `inst-ec-drop-frontx` of `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`.
 
 **Attach point**: an entry of kind `'package'` with one of the four names passes step `inst-ec-drop-unknown-package` of `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`, and this runs right after it. When it returns rebuilt data, the entry check goes on at `inst-ec-measure` and `inst-ec-drop-oversize` with that data. When it drops the entry, the entry check returns the entry dropped.
 
@@ -371,9 +371,9 @@ The receiver's fixed list of package-defined names includes `frontx.dialog.opene
 
 **Steps**:
 1. [x] - `p1` - **IF** the entry has no data, drop the entry - `inst-pe-check-data`
-2. [x] - `p1` - **IF** the name is `frontx.dialog.opened` or `frontx.dialog.closed`, read `dialog_id` once; **IF** it is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, drop the entry; otherwise the rebuilt data is that field alone - `inst-pe-dialog`
-3. [x] - `p1` - **IF** the name is `frontx.action.performed`, read `action_id` and `action_kind` once each; **IF** the identity is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, or the kind is not exactly `'primary'` or `'destructive'`, drop the entry; otherwise the rebuilt data is those two fields alone - `inst-pe-action`
-4. [x] - `p1` - **IF** the name is `frontx.error.occurred`, read `error_kind` once; **IF** it is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, drop the entry; otherwise the rebuilt data is that field alone. The package-set kinds are valid here too - `inst-pe-error`
+2. [x] - `p1` - **IF** the name is `frontx.dialog_opened` or `frontx.dialog_closed`, read `dialog_id` once; **IF** it is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, drop the entry; otherwise the rebuilt data is that field alone - `inst-pe-dialog`
+3. [x] - `p1` - **IF** the name is `frontx.action_performed`, read `action_id` and `action_kind` once each; **IF** the identity is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, or the kind is not exactly `'primary'` or `'destructive'`, drop the entry; otherwise the rebuilt data is those two fields alone - `inst-pe-action`
+4. [x] - `p1` - **IF** the name is `frontx.error_occurred`, read `error_kind` once; **IF** it is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, drop the entry; otherwise the rebuilt data is that field alone. The package-set kinds are valid here too - `inst-pe-error`
 5. [x] - `p1` - Leave out every other field of the data without dropping the entry, so nothing beyond the allowlist reaches a record - `inst-pe-allowlist`
 6. [x] - `p1` - **IF** the entry was dropped, report it through the shipped logger, as the entry check reports its other drops. The log says which field is not valid and names no part of its value, which could be an error's message or entered text - `inst-pe-log-drop`
 7. [x] - `p1` - **RETURN** the rebuilt data to the entry check, or the entry dropped - `inst-pe-return`
@@ -389,7 +389,7 @@ The receiver's fixed list of package-defined names includes `frontx.dialog.opene
 **Output**: One marked record handed on through the marked record path, or the entry dropped by the microfrontend allowance
 
 **Steps**:
-1. [x] - `p1` - **IF** the name is `frontx.error.occurred` and the record path will not drop the record, pass its `error_kind` to the microfrontend allowance, using `cpt-frontx-telemetry-algo-interaction-error-events-error-allowance`; **IF** it is dropped, **RETURN** the entry dropped, with nothing printed. The record path drops the record in the same two cases as at step `inst-sc-skip-allowance` of `cpt-frontx-telemetry-algo-interaction-error-events-shell-call`: the events manager's teardown has closed the record path, or the receipt runs synchronously inside a connector handler. Such an entry uses no allowance and goes on to step `inst-pr-record`, where the record path drops it. The shell allowance is not read or changed - `inst-pr-allowance`
+1. [x] - `p1` - **IF** the name is `frontx.error_occurred` and the record path will not drop the record, pass its `error_kind` to the microfrontend allowance, using `cpt-frontx-telemetry-algo-interaction-error-events-error-allowance`; **IF** it is dropped, **RETURN** the entry dropped, with nothing printed. The record path drops the record in the same two cases as at step `inst-sc-skip-allowance` of `cpt-frontx-telemetry-algo-interaction-error-events-shell-call`: the events manager's teardown has closed the record path, or the receipt runs synchronously inside a connector handler. Such an entry uses no allowance and goes on to step `inst-pr-record`, where the record path drops it. The shell allowance is not read or changed - `inst-pr-allowance`
 2. [x] - `p1` - Build the record call as step `inst-mr-build-call` of `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record` does, and give it `context_mfe_attribution` set to `'declared'`, beside `context_mfe_namespace` and `context_mfe_produced_time`, as for a declared entry - `inst-pr-build`
 3. [x] - `p1` - Run the rest of `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record` from its step `inst-mr-pass`, so the record reaches the consent gate with the microfrontend mark - `inst-pr-record`
 4. [x] - `p1` - **RETURN** the record handed on - `inst-pr-return`
@@ -437,7 +437,7 @@ The client **MUST** offer `recordDialogOpened(dialogId)`, `recordDialogClosed(di
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-dialog-action`
 
-A dialog call **MUST** record `frontx.dialog.opened` or `frontx.dialog.closed` with `dialog_id` and no other data field. An action call **MUST** record `frontx.action.performed` with `action_id` and `action_kind` and no other data field. Each record **MUST** pass the record path and the consent gate as any record does, and in a collector-only client **MUST** reach the collector queue.
+A dialog call **MUST** record `frontx.dialog_opened` or `frontx.dialog_closed` with `dialog_id` and no other data field. An action call **MUST** record `frontx.action_performed` with `action_id` and `action_kind` and no other data field. Each record **MUST** pass the record path and the consent gate as any record does, and in a collector-only client **MUST** reach the collector queue.
 
 **Verification**: A unit test with the test connector calls each dialog call and the action call with each action kind, and asserts each record's name and that its data has exactly the expected keys and values. A unit test in a collector-only client asserts the records are in the collector queue. A unit test with consent unknown and holding on asserts the records are held and reach the test connector on a grant.
 
@@ -469,7 +469,7 @@ The client **MUST** refuse a dialog identity, an action identity or an error kin
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-caught-error`
 
-`reportError(kind)` **MUST** record `frontx.error.occurred` with `error_kind` and no other data field, whether or not the listeners are installed. It **MUST** accept the package-set kinds, which share their allowance with the listeners.
+`reportError(kind)` **MUST** record `frontx.error_occurred` with `error_kind` and no other data field, whether or not the listeners are installed. It **MUST** accept the package-set kinds, which share their allowance with the listeners.
 
 **Verification**: A unit test with the test connector reports a kind and asserts the record. A unit test in a collector-only client reports a kind and asserts it is in the collector queue. A unit test reports `unhandled_rejection` 10 times, then lets the listener receive one more `unhandledrejection` event within the window, and asserts 10 error events of that kind.
 
@@ -486,7 +486,7 @@ The client **MUST** refuse a dialog identity, an action identity or an error kin
 
 A client with at least one application connector **MUST** install the window `error` and `unhandledrejection` listeners at start, right after the page-lifecycle listeners, and **MUST** remove them at the end of teardown. A collector-only client **MUST** install neither, and its collector **MUST** receive no automatic error record. A start that returns before the install step **MUST** install neither. The listeners **MUST NOT** cancel the event.
 
-**Verification**: A unit test spies on `window.addEventListener` and `removeEventListener`, starts a client with a test connector, and asserts both listeners are added after the page-lifecycle listeners and removed after them at destroy, also when a destroy hook throws. It dispatches an `error` event and an `unhandledrejection` event, each created with `cancelable: true`, and asserts two records with the two package-set kinds, and that neither event's `defaultPrevented` is set. A unit test starts a collector-only client, asserts that neither listener is added, dispatches both events, and asserts that the collector queue holds no `frontx.error.occurred` record and equals the queue of the same run without the events. A unit test spies on `window.addEventListener` and `removeEventListener`, and asserts that neither listener is added before start and that both are removed at destroy. A unit test calls the listeners' handlers with a `reportError` that throws, and asserts that nothing escapes and that the failure is logged with its message. A unit test asserts that a failed image load dispatched as a non-bubbling `error` event is not recorded.
+**Verification**: A unit test spies on `window.addEventListener` and `removeEventListener`, starts a client with a test connector, and asserts both listeners are added after the page-lifecycle listeners and removed after them at destroy, also when a destroy hook throws. It dispatches an `error` event and an `unhandledrejection` event, each created with `cancelable: true`, and asserts two records with the two package-set kinds, and that neither event's `defaultPrevented` is set. A unit test starts a collector-only client, asserts that neither listener is added, dispatches both events, and asserts that the collector queue holds no `frontx.error_occurred` record and equals the queue of the same run without the events. A unit test spies on `window.addEventListener` and `removeEventListener`, and asserts that neither listener is added before start and that both are removed at destroy. A unit test calls the listeners' handlers with a `reportError` that throws, and asserts that nothing escapes and that the failure is logged with its message. A unit test asserts that a failed image load dispatched as a non-bubbling `error` event is not recorded.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-interaction-error-events-listeners`
@@ -564,9 +564,9 @@ The reporter entry with the four calls **MUST** stay within the size limit the p
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-interaction-error-events-receiver-names`
 
-The receiver's fixed list of package-defined names **MUST** include `frontx.dialog.opened`, `frontx.dialog.closed`, `frontx.action.performed` and `frontx.error.occurred`. It **MUST** accept those names only on an entry of kind `'package'`, and **MUST** drop, each on its own, a package-defined entry with any other name and a declared entry in `frontx`.
+The receiver's fixed list of package-defined names **MUST** include `frontx.dialog_opened`, `frontx.dialog_closed`, `frontx.action_performed` and `frontx.error_occurred`. It **MUST** accept those names only on an entry of kind `'package'`, and **MUST** drop, each on its own, a package-defined entry with any other name and a declared entry in `frontx`.
 
-**Verification**: Receiver tests send one payload mixing a valid entry of each of the four names with an entry of kind `'package'` named `frontx.unknown`, and an entry of kind `'declared'` named `frontx.dialog.opened`, and assert that only the four valid entries reach the test connector, in payload order.
+**Verification**: Receiver tests send one payload mixing a valid entry of each of the four names with an entry of kind `'package'` named `frontx.unknown`, and an entry of kind `'declared'` named `frontx.dialog_opened`, and assert that only the four valid entries reach the test connector, in payload order.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-interaction-error-events-receiver-entry`
@@ -611,7 +611,7 @@ A record from an accepted entry with one of the four names **MUST** carry `conte
 
 The reporter's calls **MUST** reach a shell connector through the real microfrontend runtime and type system.
 
-**Verification**: The integration test of `cpt-frontx-telemetry-dod-microfrontend-reporting-runtime-forwarding` includes a case: the microfrontend calls `recordDialogOpened` and `reportError`, and the test asserts that the shell's test connector receives `frontx.dialog.opened` and `frontx.error.occurred` with their fields and the declared namespace.
+**Verification**: The integration test of `cpt-frontx-telemetry-dod-microfrontend-reporting-runtime-forwarding` includes a case: the microfrontend calls `recordDialogOpened` and `reportError`, and the test asserts that the shell's test connector receives `frontx.dialog_opened` and `frontx.error_occurred` with their fields and the declared namespace.
 
 **Implements**:
 - `cpt-frontx-telemetry-flow-interaction-error-events-microfrontend`

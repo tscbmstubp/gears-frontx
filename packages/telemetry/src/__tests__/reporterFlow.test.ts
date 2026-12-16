@@ -67,7 +67,7 @@ function clientSetup() {
   onTestFinished(() => telemetry.destroy());
   const flows = (): Flow[] =>
     records
-      .filter((r) => r.name.startsWith('frontx.flow.'))
+      .filter((r) => r.name.startsWith('frontx.flow_'))
       .map((r) => ({ name: r.name, data: r.data as Record<string, unknown> }));
   return { telemetry, flows };
 }
@@ -148,7 +148,7 @@ describe.each(sides)('calls out of order, %s', (_side, logsPerRefusal, setup) =>
       expect(side.logs() - logs).toBe(logsPerRefusal);
       // The state is as it was: start still opens an attempt numbered from 1.
       tracker.start();
-      expect(side.flows().at(-1)).toMatchObject({ name: 'frontx.flow.started', data: { sequence_number: 1 } });
+      expect(side.flows().at(-1)).toMatchObject({ name: 'frontx.flow_started', data: { sequence_number: 1 } });
     });
   });
 
@@ -163,7 +163,7 @@ describe.each(sides)('calls out of order, %s', (_side, logsPerRefusal, setup) =>
     expect(side.logs() - logs).toBe(logsPerRefusal);
     tracker.stepFailed();
     expect(side.flows().at(-1)).toMatchObject({
-      name: 'frontx.flow.step_failed',
+      name: 'frontx.flow_step_failed',
       data: { step_id: 'payment', step_position: 2, sequence_number: 3 },
     });
   });
@@ -218,8 +218,7 @@ describe('the same calls on both sides', () => {
 
 describe('the reporter flow tracker', () => {
   it('buffers package entries and returns undefined', () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(1_000_000);
+    vi.useFakeTimers({ now: 1_000_000 });
     const { reporter, flows, answer, sent } = reporterSetup();
     answer(true);
     const tracker = reporter.createFlowTracker({ flowId: 'invoice_create', steps: ['details', 'review'] });
@@ -231,9 +230,9 @@ describe('the reporter flow tracker', () => {
       ['package', 1_000_000],
     ]);
     expect(got.map((f) => [f.name, f.data.step_id, f.data.step_position, f.data.sequence_number])).toEqual([
-      ['frontx.flow.started', 'details', 1, 1],
-      ['frontx.flow.step_viewed', 'review', 2, 2],
-      ['frontx.flow.completed', 'review', 2, 3],
+      ['frontx.flow_started', 'details', 1, 1],
+      ['frontx.flow_step_viewed', 'review', 2, 2],
+      ['frontx.flow_completed', 'review', 2, 3],
     ]);
   });
 
@@ -301,7 +300,7 @@ describe('the reporter flow tracker', () => {
     expect(flows()).toEqual([]);
     tracker.start();
     tracker.stepViewed('shipping');
-    expect(flows().map((f) => f.name)).toEqual(['frontx.flow.started']);
+    expect(flows().map((f) => f.name)).toEqual(['frontx.flow_started']);
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
   });
 
@@ -357,6 +356,6 @@ describe('the reporter flow tracker', () => {
     });
     window.dispatchEvent(new Event('visibilitychange'));
     window.dispatchEvent(new Event('pagehide'));
-    expect(flows().map((f) => f.name)).toEqual(['frontx.flow.started', 'frontx.flow.step_viewed']);
+    expect(flows().map((f) => f.name)).toEqual(['frontx.flow_started', 'frontx.flow_step_viewed']);
   });
 });

@@ -103,10 +103,10 @@ it cannot be started again.
 | `identify(id)`         | `TelemetryService`| Attach a user id to subsequent events. `string \| number`.                          |
 | `logEvent(name, data?)`| `void`            | Record a custom event. Also accepts a full record: `logEvent({ name, data, ... })`. |
 | `record(name, data)`   | `undefined`       | Record a declared event from the catalog. Never throws. See *Declared events*.      |
-| `recordDialogOpened(dialogId)` / `recordDialogClosed(dialogId)` | `undefined` | Record `frontx.dialog.opened` / `frontx.dialog.closed` with `dialog_id`. Never throws. See *Dialogs, actions and errors*. |
-| `recordAction(actionId, actionKind)` | `undefined` | Record `frontx.action.performed` with `action_id` and `action_kind` (`'primary'` or `'destructive'`, the exported `TelemetryActionKind` type). Never throws. |
-| `reportError(kind)`    | `undefined`       | Record `frontx.error.occurred` with `error_kind` only. Never throws.                |
-| `createFlowTracker(declaration)` | `TelemetryFlowTracker` | A tracker for one declared flow (`TelemetryFlowDeclaration`), recording the eight `frontx.flow.*` events. Never throws. See *Flows*. |
+| `recordDialogOpened(dialogId)` / `recordDialogClosed(dialogId)` | `undefined` | Record `frontx.dialog_opened` / `frontx.dialog_closed` with `dialog_id`. Never throws. See *Dialogs, actions and errors*. |
+| `recordAction(actionId, actionKind)` | `undefined` | Record `frontx.action_performed` with `action_id` and `action_kind` (`'primary'` or `'destructive'`, the exported `TelemetryActionKind` type). Never throws. |
+| `reportError(kind)`    | `undefined`       | Record `frontx.error_occurred` with `error_kind` only. Never throws.                |
+| `createFlowTracker(declaration)` | `TelemetryFlowTracker` | A tracker for one declared flow (`TelemetryFlowDeclaration`), recording the eight `frontx.flow_*` events. Never throws. See *Flows*. |
 | `acceptsReports()`     | `boolean`         | Whether this client takes reports anywhere. Fixed at construction.                  |
 | `getRecords()`         | `TelemetryRecord[]` | The latest enriched records (up to 1000) in a development build; `[]` in production. |
 | `buildKind`            | `'development' \| 'production'` | Which build of the package this is. A property, not a method. Assert it in a test to learn whether your toolchain resolves the `development` export condition. |
@@ -309,9 +309,11 @@ telemetry.record('shell.menu_opened', { menu: 'main' });
 compile. It returns nothing, never throws (a failing plugin hook is reported, once per hook function
 in a development build), and the catalog leaves nothing in the built code. Names need at least two
 segments, and the namespaces `frontx`, `page_view`, `session_start` and any starting with
-`autocapture_` are reserved. A microfrontend can check its own catalog with the exported
-`CatalogCheck<Catalog, 'namespace'>` type. Without a catalog, `record` cannot be called and no
-`namespace` is needed; `logEvent` keeps working as before.
+`autocapture_` are reserved. A namespace is 1 to 64 characters: a lower-case letter, then
+lower-case letters, digits, `_` or `-`. The catalog type does not check these characters; the
+shell's receiver refuses a microfrontend payload whose namespace breaks the rule. A microfrontend
+can check its own catalog with the exported `CatalogCheck<Catalog, 'namespace'>` type. Without a
+catalog, `record` cannot be called and no `namespace` is needed; `logEvent` keeps working as before.
 
 ## Dialogs, actions and errors
 
@@ -328,7 +330,7 @@ identity. A value that is not such a name, or an action kind other than `'primar
 `'destructive'`, is refused and logged (with `verbose`) without the value; nothing is recorded.
 
 In a client with connectors, `start()` adds window `error` and `unhandledrejection` listeners and
-`destroy()` removes them last. They record `frontx.error.occurred` with `error_kind`
+`destroy()` removes them last. They record `frontx.error_occurred` with `error_kind`
 `uncaught_error` or `unhandled_rejection`, read nothing from the event and do not cancel it. A
 client without connectors adds neither. An error event never carries a message or a stack. At most
 10 error events of one kind and 30 in total are recorded in any 60 seconds; the rest are dropped
@@ -356,14 +358,14 @@ application shows the steps and tells the tracker.
 
 | Call | Records |
 | ---- | ------- |
-| `start()` | `frontx.flow.started`, on the first step. A start during an open attempt ends it with no record. |
-| `stepViewed(stepId)` | `frontx.flow.step_viewed`; the step becomes the current step. |
-| `validationFailed(fieldId, failureKind)` | `frontx.flow.step_validation_failed` with `field_id` and `failure_kind`, never the entered value or the message. |
-| `stepFailed()` | `frontx.flow.step_failed`. |
-| `stepCompleted()` | `frontx.flow.step_completed` with `duration_ms` since the step was viewed, or since start. |
-| `stepWentBack()` | `frontx.flow.step_went_back`, naming the step left; call `stepViewed` for the step shown next. |
-| `complete()` | `frontx.flow.completed` with `duration_ms` since start; closes the attempt. |
-| `cancel()` | `frontx.flow.discarded`; closes the attempt. Call it only on the user's explicit cancel. |
+| `start()` | `frontx.flow_started`, on the first step. A start during an open attempt ends it with no record. |
+| `stepViewed(stepId)` | `frontx.flow_step_viewed`; the step becomes the current step. |
+| `validationFailed(fieldId, failureKind)` | `frontx.flow_step_validation_failed` with `field_id` and `failure_kind`, never the entered value or the message. |
+| `stepFailed()` | `frontx.flow_step_failed`. |
+| `stepCompleted()` | `frontx.flow_step_completed` with `duration_ms` since the step was viewed, or since start. |
+| `stepWentBack()` | `frontx.flow_step_went_back`, naming the step left; call `stepViewed` for the step shown next. |
+| `complete()` | `frontx.flow_completed` with `duration_ms` since start; closes the attempt. |
+| `cancel()` | `frontx.flow_discarded`; closes the attempt. Call it only on the user's explicit cancel. |
 
 Every record carries `flow_id`, `step_id`, `step_position`, `step_count`, `attempt_id` (a new
 `crypto.randomUUID()` for each `start()`) and `sequence_number` (1 for flow started, one higher for
@@ -463,8 +465,8 @@ records nothing when the declaration's step list is missing, empty or not a list
 
 On the shell side, the handler passes each payload to `client.receiveReport(payload)`. The receiver
 refuses the whole payload for the shell's own namespace, a second entry identity for a namespace
-that is already held, more than 64 namespaces, a namespace that is empty, contains a dot, is
-reserved or is over 64 characters, and an entry identity over 256 characters. An entry whose event
+that is already held, more than 64 namespaces, a namespace that breaks the namespace rule (see
+*Declared events*) or is reserved, and an entry identity over 256 characters. An entry whose event
 name is over 128 characters or whose data is over 2 KB is dropped on its own while the rest of the
 payload goes on. A development build shows a notice for the shell's namespace, a second entry
 identity, the 64-namespace limit, a namespace or entry identity that is too long, an event name that
@@ -472,9 +474,10 @@ is too long and data that is too large; the other refusals are only logged. In a
 connectors, the receiver also drops an entry whose `time_produced` is at or before the moment
 consent last stopped being denied, so a record a microfrontend made while consent was denied, or
 before a denial, never reaches a connector after a later grant; the drop is logged once per payload
-with its count. Both times come from the page's wall clock (`Date.now()`), so a system clock set
-back between a record's production and the grant can let that record through, and a payload built
-by hand can state a later production time. The template
+with its count. Both times are read from the page's monotonic clock, as milliseconds since the
+epoch (`performance.timeOrigin + performance.now()`, rounded to a whole millisecond), so a change
+of the system clock does not move either; a payload built by hand can still state a later
+production time. The template
 wiring (transport, schema registration, shell handler and the accepts-reports signal) lives in the
 templates repository; this package has no framework-plugin entry.
 

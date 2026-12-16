@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import type { TelemetryConnector } from '../connectors/types';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryRecord } from '../utils/eventTypes';
+import { pageTime } from '../utils/pageTime';
 import type { TelemetryConsentOptions } from '../utils/types';
 import { nothingStored } from './helpers/consentSource';
 
@@ -64,14 +65,14 @@ const ours = (records: TelemetryRecord[]) =>
   records.filter((r) => r.name.startsWith('frontx.') || r.name.startsWith('billing.'));
 
 const valid = [
-  pkg('frontx.flow.started', { ...common, step_id: 'address', step_position: 1, sequence_number: 1 }),
-  pkg('frontx.flow.step_viewed', common),
-  pkg('frontx.flow.step_validation_failed', { ...common, field_id: 'email', failure_kind: 'format' }),
-  pkg('frontx.flow.step_failed', common),
-  pkg('frontx.flow.step_completed', { ...common, duration_ms: 2501 }),
-  pkg('frontx.flow.step_went_back', common),
-  pkg('frontx.flow.completed', { ...common, duration_ms: 0 }),
-  pkg('frontx.flow.discarded', common),
+  pkg('frontx.flow_started', { ...common, step_id: 'address', step_position: 1, sequence_number: 1 }),
+  pkg('frontx.flow_step_viewed', common),
+  pkg('frontx.flow_step_validation_failed', { ...common, field_id: 'email', failure_kind: 'format' }),
+  pkg('frontx.flow_step_failed', common),
+  pkg('frontx.flow_step_completed', { ...common, duration_ms: 2501 }),
+  pkg('frontx.flow_step_went_back', common),
+  pkg('frontx.flow_completed', { ...common, duration_ms: 0 }),
+  pkg('frontx.flow_discarded', common),
 ];
 const byName = (name: string) => valid.find((e) => e.name === name)!;
 
@@ -82,7 +83,7 @@ describe("the receiver's flow names", () => {
     telemetry.receiveReport(
       payload([
         valid[0],
-        pkg('frontx.flow.abandoned', common),
+        pkg('frontx.flow_abandoned', common),
         ...valid.slice(1, 4),
         { ...valid[0], kind: 'declared' },
         ...valid.slice(4),
@@ -101,16 +102,16 @@ describe('the flow field allowlist', () => {
     expect(ours(records).map((r) => r.data)).toEqual(valid.map((e) => e.data));
   });
 
-  const viewed = (over: Record<string, unknown>) => pkg('frontx.flow.step_viewed', { ...common, ...over });
+  const viewed = (over: Record<string, unknown>) => pkg('frontx.flow_step_viewed', { ...common, ...over });
   const completed = (over: Record<string, unknown>) =>
-    pkg('frontx.flow.step_completed', { ...byName('frontx.flow.step_completed').data, ...over });
+    pkg('frontx.flow_step_completed', { ...byName('frontx.flow_step_completed').data, ...over });
   const validation = (over: Record<string, unknown>) =>
-    pkg('frontx.flow.step_validation_failed', { ...byName('frontx.flow.step_validation_failed').data, ...over });
+    pkg('frontx.flow_step_validation_failed', { ...byName('frontx.flow_step_validation_failed').data, ...over });
   const long = `s${'x'.repeat(64)}`;
-  const { duration_ms: _duration, ...noDuration } = byName('frontx.flow.step_completed').data!;
+  const { duration_ms: _duration, ...noDuration } = byName('frontx.flow_step_completed').data!;
 
   it.each<[string, unknown, string, string]>([
-    ['no data', pkg('frontx.flow.started'), '', ''],
+    ['no data', pkg('frontx.flow_started'), '', ''],
     ["a flow_id of 'Checkout'", viewed({ flow_id: 'Checkout' }), 'Checkout', 'flow_id'],
     ['a step_id of 65 characters', viewed({ step_id: long }), long, 'step_id'],
     ['a step_count of 0', viewed({ step_count: 0, step_position: 1 }), '', 'step_count'],
@@ -125,7 +126,7 @@ describe('the flow field allowlist', () => {
     ['a duration_ms of -1', completed({ duration_ms: -1 }), '', 'duration_ms'],
     ['a duration_ms of NaN', completed({ duration_ms: Number.NaN }), '', 'duration_ms'],
     ['a duration_ms of 1.5', completed({ duration_ms: 1.5 }), '', 'duration_ms'],
-    ['a missing duration_ms on step completed', pkg('frontx.flow.step_completed', noDuration), '', 'duration_ms'],
+    ['a missing duration_ms on step completed', pkg('frontx.flow_step_completed', noDuration), '', 'duration_ms'],
     ["a field_id of 'Email address'", validation({ field_id: 'Email address' }), 'Email address', 'field_id'],
     [
       "a failure_kind of 'Please enter a valid email'",
@@ -145,7 +146,7 @@ describe('the flow field allowlist', () => {
     }
     // The entry with no data has no field to name; the log says it has no data.
     expect(text).toContain(field ? `the field ${field} of` : 'has no data');
-    expect(ours(records).map((r) => r.name)).toEqual(['frontx.flow.step_viewed', 'billing.paid']);
+    expect(ours(records).map((r) => r.name)).toEqual(['frontx.flow_step_viewed', 'billing.paid']);
   });
 
   it('reads each field once', () => {
@@ -159,24 +160,23 @@ describe('the flow field allowlist', () => {
         return reads === 1 ? 2 : 99;
       },
     };
-    telemetry.receiveReport(payload([pkg('frontx.flow.step_viewed', data)]));
+    telemetry.receiveReport(payload([pkg('frontx.flow_step_viewed', data)]));
     expect(ours(records).map((r) => r.data)).toEqual([common]);
     expect(reads).toBe(1);
   });
 
   it('drops a flow entry produced before consent stopped being denied', () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(5000);
+    vi.useFakeTimers({ now: 5000 });
     quietConsole();
     const { telemetry, records } = client({ consent: { source: nothingStored } });
     telemetry.setConsent('denied');
     vi.advanceTimersByTime(10);
-    const madeWhileDenied = pkg('frontx.flow.step_viewed', common, Date.now());
+    const madeWhileDenied = pkg('frontx.flow_step_viewed', common, pageTime());
     vi.advanceTimersByTime(10);
     telemetry.setConsent('granted');
     vi.advanceTimersByTime(10);
-    telemetry.receiveReport(payload([madeWhileDenied, pkg('frontx.flow.step_failed', common, Date.now())]));
-    expect(ours(records).map((r) => r.name)).toEqual(['frontx.flow.step_failed']);
+    telemetry.receiveReport(payload([madeWhileDenied, pkg('frontx.flow_step_failed', common, pageTime())]));
+    expect(ours(records).map((r) => r.name)).toEqual(['frontx.flow_step_failed']);
   });
 });
 
@@ -199,7 +199,7 @@ describe('microfrontend flow records and attribution', () => {
   it('are held within the microfrontend limit while consent is unknown', () => {
     quietConsole();
     const { telemetry, records } = client({ consent: { source: nothingStored } });
-    const entries = Array.from({ length: 501 }, (_, i) => pkg('frontx.flow.step_failed', { ...common, sequence_number: i + 1 }));
+    const entries = Array.from({ length: 501 }, (_, i) => pkg('frontx.flow_step_failed', { ...common, sequence_number: i + 1 }));
     for (let i = 0; i < entries.length; i += 100) {
       telemetry.receiveReport(payload(entries.slice(i, i + 100)));
     }
@@ -212,8 +212,8 @@ describe('microfrontend flow records and attribution', () => {
   it('use no error allowance', () => {
     quietConsole();
     const { telemetry, records } = client();
-    const flowEntries = Array.from({ length: 40 }, (_, i) => pkg('frontx.flow.step_failed', { ...common, sequence_number: i + 1 }));
-    const errorEntries = Array.from({ length: 10 }, () => pkg('frontx.error.occurred', { error_kind: 'invoice_load_failed' }));
+    const flowEntries = Array.from({ length: 40 }, (_, i) => pkg('frontx.flow_step_failed', { ...common, sequence_number: i + 1 }));
+    const errorEntries = Array.from({ length: 10 }, () => pkg('frontx.error_occurred', { error_kind: 'invoice_load_failed' }));
     telemetry.receiveReport(payload([...flowEntries, ...errorEntries]));
     expect(ours(records)).toHaveLength(50);
   });

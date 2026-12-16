@@ -139,6 +139,20 @@ describe('payload-check', () => {
     expect(records.some((r) => r.name === `${ns}.x`)).toBe(true);
   });
 
+  it.each(['Orders', 'orders.eu', '1orders'])('refuses the whole payload for the namespace %s', (ns) => {
+    spies();
+    const { telemetry, records } = client();
+    telemetry.receiveReport(payload({ namespace: ns, entries: [entry({ name: `${ns}.paid` })] }));
+    expect(records.some((r) => r.name === `${ns}.paid`)).toBe(false);
+  });
+
+  it.each(['orders', 'acme-billing_2'])('accepts the namespace %s', (ns) => {
+    spies();
+    const { telemetry, records } = client();
+    telemetry.receiveReport(payload({ namespace: ns, entries: [entry({ name: `${ns}.paid` })] }));
+    expect(records.some((r) => r.name === `${ns}.paid`)).toBe(true);
+  });
+
   it('ignores unknown fields at payload and entry level', () => {
     spies();
     const { telemetry, records } = client();

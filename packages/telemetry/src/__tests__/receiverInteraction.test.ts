@@ -57,13 +57,13 @@ const payload = (entries: unknown[], namespace = 'billing') => ({
 });
 const ours = (records: TelemetryRecord[]) =>
   records.filter((r) => r.name.startsWith('frontx.') || r.name.startsWith('billing.'));
-const errorEntries = (records: TelemetryRecord[]) => records.filter((r) => r.name === 'frontx.error.occurred');
+const errorEntries = (records: TelemetryRecord[]) => records.filter((r) => r.name === 'frontx.error_occurred');
 
 const valid = [
-  pkg('frontx.dialog.opened', { dialog_id: 'invoice_edit' }),
-  pkg('frontx.dialog.closed', { dialog_id: 'invoice_edit' }),
-  pkg('frontx.action.performed', { action_id: 'invoice.pay', action_kind: 'primary' }),
-  pkg('frontx.error.occurred', { error_kind: 'invoice_load_failed' }),
+  pkg('frontx.dialog_opened', { dialog_id: 'invoice_edit' }),
+  pkg('frontx.dialog_closed', { dialog_id: 'invoice_edit' }),
+  pkg('frontx.action_performed', { action_id: 'invoice.pay', action_kind: 'primary' }),
+  pkg('frontx.error_occurred', { error_kind: 'invoice_load_failed' }),
 ];
 
 describe("the receiver's package-defined names", () => {
@@ -99,7 +99,7 @@ describe('the field allowlist', () => {
     const { telemetry, records } = client();
     const error = new Error('card 4111 1111 1111 1111');
     telemetry.receiveReport(
-      payload([pkg('frontx.error.occurred', { error_kind: 'save_failed', message: error.message, stack: error.stack })]),
+      payload([pkg('frontx.error_occurred', { error_kind: 'save_failed', message: error.message, stack: error.stack })]),
     );
     const [record] = errorEntries(records);
     expect(record.data).toEqual({ error_kind: 'save_failed' });
@@ -107,15 +107,15 @@ describe('the field allowlist', () => {
   });
 
   it.each<[string, unknown, string]>([
-    ['no data', pkg('frontx.dialog.opened'), ''],
-    ['a dialog_id that is not a valid name', pkg('frontx.dialog.closed', { dialog_id: 'Edit Invoice' }), 'Edit Invoice'],
+    ['no data', pkg('frontx.dialog_opened'), ''],
+    ['a dialog_id that is not a valid name', pkg('frontx.dialog_closed', { dialog_id: 'Edit Invoice' }), 'Edit Invoice'],
     [
       'an action_id of 65 characters',
-      pkg('frontx.action.performed', { action_id: `a${'b'.repeat(64)}`, action_kind: 'primary' }),
+      pkg('frontx.action_performed', { action_id: `a${'b'.repeat(64)}`, action_kind: 'primary' }),
       `a${'b'.repeat(64)}`,
     ],
-    ["an action_kind of 'secondary'", pkg('frontx.action.performed', { action_id: 'pay', action_kind: 'secondary' }), 'secondary'],
-    ['an error_kind that is a number', pkg('frontx.error.occurred', { error_kind: 4242 }), '4242'],
+    ["an action_kind of 'secondary'", pkg('frontx.action_performed', { action_id: 'pay', action_kind: 'secondary' }), 'secondary'],
+    ['an error_kind that is a number', pkg('frontx.error_occurred', { error_kind: 4242 }), '4242'],
   ])('drops an entry with %s, with one log naming no part of the value', (_label, bad, value) => {
     const spies = quietConsole();
     const { telemetry, records } = client({ verbose: true });
@@ -126,7 +126,7 @@ describe('the field allowlist', () => {
     if (value) {
       expect(text).not.toContain(value);
     }
-    expect(ours(records).map((r) => r.name)).toEqual(['frontx.dialog.opened', 'billing.paid']);
+    expect(ours(records).map((r) => r.name)).toEqual(['frontx.dialog_opened', 'billing.paid']);
   });
 
   it('reads each field once', () => {
@@ -139,7 +139,7 @@ describe('the field allowlist', () => {
         return reads === 1 ? 'invoice_edit' : 'Not Valid';
       },
     };
-    telemetry.receiveReport(payload([pkg('frontx.dialog.opened', data)]));
+    telemetry.receiveReport(payload([pkg('frontx.dialog_opened', data)]));
     expect(ours(records).map((r) => r.data)).toEqual([{ dialog_id: 'invoice_edit' }]);
     expect(reads).toBe(1);
   });
@@ -164,7 +164,7 @@ describe('microfrontend records and attribution', () => {
   it('are held within the microfrontend limit while consent is unknown', () => {
     quietConsole();
     const { telemetry, records } = client({ consent: { source: nothingStored } });
-    const entries = Array.from({ length: 501 }, (_, i) => pkg('frontx.dialog.opened', { dialog_id: `d${i}` }));
+    const entries = Array.from({ length: 501 }, (_, i) => pkg('frontx.dialog_opened', { dialog_id: `d${i}` }));
     for (let i = 0; i < entries.length; i += 100) {
       telemetry.receiveReport(payload(entries.slice(i, i + 100)));
     }
@@ -177,7 +177,7 @@ describe('microfrontend records and attribution', () => {
 
 describe('the microfrontend allowance', () => {
   const errors = (n: number, kind = 'invoice_load_failed') =>
-    Array.from({ length: n }, () => pkg('frontx.error.occurred', { error_kind: kind }));
+    Array.from({ length: n }, () => pkg('frontx.error_occurred', { error_kind: kind }));
 
   it('limits microfrontend error entries to 10 of a kind and leaves the shell allowance alone', () => {
     quietConsole();
@@ -201,7 +201,7 @@ describe('the microfrontend allowance', () => {
     quietConsole();
     const { telemetry, records } = client();
     const distinct = (from: number) =>
-      Array.from({ length: 20 }, (_, i) => pkg('frontx.error.occurred', { error_kind: `kind_${from + i}` }));
+      Array.from({ length: 20 }, (_, i) => pkg('frontx.error_occurred', { error_kind: `kind_${from + i}` }));
     telemetry.receiveReport(payload(distinct(0), 'billing'));
     telemetry.receiveReport(payload(distinct(20), 'shipping'));
     expect(errorEntries(records)).toHaveLength(30);
@@ -211,7 +211,7 @@ describe('the microfrontend allowance', () => {
     quietConsole();
     const { telemetry, records } = client();
     telemetry.receiveReport(payload([...errors(11), valid[0]]));
-    expect(ours(records).map((r) => r.name).slice(-1)).toEqual(['frontx.dialog.opened']);
+    expect(ours(records).map((r) => r.name).slice(-1)).toEqual(['frontx.dialog_opened']);
     expect(errorEntries(records)).toHaveLength(10);
   });
 });

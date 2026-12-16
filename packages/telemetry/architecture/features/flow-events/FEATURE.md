@@ -82,15 +82,15 @@ The event names and their data fields are this feature's rule. Every flow record
 - `attempt_id`, the attempt identity;
 - `sequence_number`, a positive integer.
 
-The eight names, and the fields each adds to the six:
-- `frontx.flow.started`, from `start()`, adds nothing. Its step fields name the first declared step, position 1.
-- `frontx.flow.step_viewed`, from `stepViewed(stepId)`, adds nothing. Its step fields name the step just viewed.
-- `frontx.flow.step_validation_failed`, from `validationFailed(fieldId, failureKind)`, adds `field_id` and `failure_kind`.
-- `frontx.flow.step_failed`, from `stepFailed()`, adds nothing.
-- `frontx.flow.step_completed`, from `stepCompleted()`, adds `duration_ms`: the milliseconds on the monotonic clock since the current step started, rounded to the nearest whole number with `Math.round`.
-- `frontx.flow.step_went_back`, from `stepWentBack()`, adds nothing. Its step fields name the step the user left.
-- `frontx.flow.completed`, from `complete()`, adds `duration_ms`: the milliseconds on the monotonic clock since the attempt started, rounded to the nearest whole number with `Math.round`.
-- `frontx.flow.discarded`, from `cancel()`, adds nothing.
+The package-defined names follow the package's naming convention: the object and the past-tense action in one segment after `frontx`. The eight names, and the fields each adds to the six:
+- `frontx.flow_started`, from `start()`, adds nothing. Its step fields name the first declared step, position 1.
+- `frontx.flow_step_viewed`, from `stepViewed(stepId)`, adds nothing. Its step fields name the step just viewed.
+- `frontx.flow_step_validation_failed`, from `validationFailed(fieldId, failureKind)`, adds `field_id` and `failure_kind`.
+- `frontx.flow_step_failed`, from `stepFailed()`, adds nothing.
+- `frontx.flow_step_completed`, from `stepCompleted()`, adds `duration_ms`: the milliseconds on the monotonic clock since the current step started, rounded to the nearest whole number with `Math.round`.
+- `frontx.flow_step_went_back`, from `stepWentBack()`, adds nothing. Its step fields name the step the user left.
+- `frontx.flow_completed`, from `complete()`, adds `duration_ms`: the milliseconds on the monotonic clock since the attempt started, rounded to the nearest whole number with `Math.round`.
+- `frontx.flow_discarded`, from `cancel()`, adds nothing.
 
 No record carries any other data field. Every step field on every event names the current step after the call's own change, so a backend can read all eight events the same way.
 
@@ -189,7 +189,7 @@ This feature adds `createFlowTracker` to the client and to the reporter, and one
 - A two-step checkout declared as `{ flowId: 'checkout', steps: ['address', 'payment'] }`. The application calls `start()`, then `stepViewed('address')`, `stepCompleted()`, `stepViewed('payment')`, `stepCompleted()` and `complete()`. Each connector receives six records with sequence numbers 1 to 6 and one attempt identity; the two step completed records and the flow completed record carry `duration_ms`.
 - A form declared as one step: `{ flowId: 'profile_edit', steps: ['profile'] }`. The application calls `start()`, `stepViewed('profile')`, `validationFailed('email', 'format')` when a check fails, `stepFailed()` when the server refuses, and `stepCompleted()` and `complete()` when the save succeeds.
 - The user goes back from payment: the application calls `stepWentBack()`, which records the step left, and then `stepViewed('address')` for the step it shows.
-- The user cancels explicitly: the application calls `cancel()`, and connectors receive `frontx.flow.discarded`.
+- The user cancels explicitly: the application calls `cancel()`, and connectors receive `frontx.flow_discarded`.
 - The user starts the flow again after finishing or cancelling: `start()` opens a second attempt with a different attempt identity, and its flow started has sequence number 1.
 - Consent is unknown with holding on: the records wait in the consent hold and are released on a grant.
 
@@ -365,7 +365,7 @@ The calls in each state, as the steps above give them. A refused call records no
 **Output**: The event name and its data
 
 **Steps**:
-1. [x] - `p1` - Take the name for the call: `start()` gives `frontx.flow.started`, `stepViewed` `frontx.flow.step_viewed`, `validationFailed` `frontx.flow.step_validation_failed`, `stepFailed` `frontx.flow.step_failed`, `stepCompleted` `frontx.flow.step_completed`, `stepWentBack` `frontx.flow.step_went_back`, `complete` `frontx.flow.completed` and `cancel` `frontx.flow.discarded` - `inst-ed-name`
+1. [x] - `p1` - Take the name for the call: `start()` gives `frontx.flow_started`, `stepViewed` `frontx.flow_step_viewed`, `validationFailed` `frontx.flow_step_validation_failed`, `stepFailed` `frontx.flow_step_failed`, `stepCompleted` `frontx.flow_step_completed`, `stepWentBack` `frontx.flow_step_went_back`, `complete` `frontx.flow_completed` and `cancel` `frontx.flow_discarded` - `inst-ed-name`
 2. [x] - `p1` - Build the six fields every flow record carries: `flow_id` from the declaration, `step_id` and `step_position` from the current step, `step_count` from the declaration, `attempt_id` and `sequence_number` from the attempt - `inst-ed-common`
 3. [x] - `p1` - **IF** the call is `stepCompleted()`, add `duration_ms`: the monotonic clock minus the step's start time, rounded to the nearest whole millisecond with `Math.round` - `inst-ed-step-duration`
 4. [x] - `p1` - **IF** the call is `complete()`, add `duration_ms`: the monotonic clock minus the attempt's start time, rounded to the nearest whole millisecond with `Math.round` - `inst-ed-flow-duration`
@@ -376,7 +376,7 @@ The calls in each state, as the steps above give them. A refused call records no
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-flow-events-receiver-entry`
 
-The receiver's fixed list of package-defined names includes `frontx.flow.started`, `frontx.flow.step_viewed`, `frontx.flow.step_validation_failed`, `frontx.flow.step_failed`, `frontx.flow.step_completed`, `frontx.flow.step_went_back`, `frontx.flow.completed` and `frontx.flow.discarded`. An entry of kind `'declared'` with one of these names is still dropped at `inst-ec-drop-frontx` of `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`.
+The receiver's fixed list of package-defined names includes `frontx.flow_started`, `frontx.flow_step_viewed`, `frontx.flow_step_validation_failed`, `frontx.flow_step_failed`, `frontx.flow_step_completed`, `frontx.flow_step_went_back`, `frontx.flow_completed` and `frontx.flow_discarded`. An entry of kind `'declared'` with one of these names is still dropped at `inst-ec-drop-frontx` of `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`.
 
 **Attach point**: an entry of kind `'package'` with one of the eight names passes step `inst-ec-drop-unknown-package` of `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`, and this runs right after it. When it returns rebuilt data, the entry check goes on at `inst-ec-measure` and `inst-ec-drop-oversize` with that data. Rebuilt flow data holds at most eight short fields, far below the 2 KB data cap. When it drops the entry, the entry check returns the entry dropped. The receiver keeps no state between entries: each is checked on its own.
 
@@ -386,14 +386,14 @@ The receiver's fixed list of package-defined names includes `frontx.flow.started
 
 **Steps**:
 1. [x] - `p1` - **IF** the entry has no data, drop the entry - `inst-fe-check-data`
-2. [x] - `p1` - Read each field of the kind's allowlist once: the six common fields for every flow name, `duration_ms` also for `frontx.flow.step_completed` and `frontx.flow.completed`, and `field_id` and `failure_kind` also for `frontx.flow.step_validation_failed` - `inst-fe-read`
+2. [x] - `p1` - Read each field of the kind's allowlist once: the six common fields for every flow name, `duration_ms` also for `frontx.flow_step_completed` and `frontx.flow_completed`, and `field_id` and `failure_kind` also for `frontx.flow_step_validation_failed` - `inst-fe-read`
 3. [x] - `p1` - **IF** `flow_id` or `step_id` is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, drop the entry - `inst-fe-check-ids`
 4. [x] - `p1` - **IF** `step_count` is not an integer from 1 to 50, drop the entry - `inst-fe-check-count`
 5. [x] - `p1` - **IF** `step_position` is not an integer from 1 to that `step_count`, drop the entry - `inst-fe-check-position`
 6. [x] - `p1` - **IF** `attempt_id` is not a string of 36 characters made of lower-case hexadecimal digits in groups of 8, 4, 4, 4 and 12 separated by `-`, drop the entry - `inst-fe-check-attempt`
 7. [x] - `p1` - **IF** `sequence_number` is not a safe integer of at least 1, drop the entry - `inst-fe-check-sequence`
 8. [x] - `p1` - **IF** the name carries `duration_ms` and it is not a safe integer of at least 0, drop the entry - `inst-fe-check-duration`
-9. [x] - `p1` - **IF** the name is `frontx.flow.step_validation_failed` and `field_id` or `failure_kind` is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, drop the entry - `inst-fe-check-validation`
+9. [x] - `p1` - **IF** the name is `frontx.flow_step_validation_failed` and `field_id` or `failure_kind` is not valid by `cpt-frontx-telemetry-algo-interaction-error-events-name-check`, drop the entry - `inst-fe-check-validation`
 10. [x] - `p1` - The rebuilt data holds the values read at step `inst-fe-read` only, taken into it as they are read; every other field of the data is left out without dropping the entry, so nothing beyond the allowlist reaches a record - `inst-fe-allowlist`
 11. [x] - `p1` - **IF** the entry was dropped, report it through the shipped logger, as the entry check reports its other drops. The log says which field is not valid and names no part of its value, which could be entered text - `inst-fe-log-drop`
 12. [x] - `p1` - **RETURN** the rebuilt data to the entry check, or the entry dropped - `inst-fe-return`
@@ -479,7 +479,7 @@ Each tracker call that is accepted **MUST** record the name section 1.1 gives it
 
 Each `start()` **MUST** open an attempt with an identity from `crypto.randomUUID()`. Flow started **MUST** carry sequence number 1, and each later call of that attempt that passes the state and step guards **MUST** take the next number, counted by the tracker whatever happens to the record after its sink, so a call the client then refuses for its values leaves a gap in the numbers its records carry. A call refused for its state or for an undeclared step **MUST NOT** take a number; a `validationFailed` the client refuses for its values **MUST** take one. A `start()` during an open attempt **MUST** open another attempt, with a different identity and numbers from 1, and **MUST NOT** record anything for the attempt it ends.
 
-**Verification**: A unit test runs the calls of `cpt-frontx-telemetry-seq-flow-attempt` in its order, on the branch where the user finishes: `start()`, `stepViewed`, `validationFailed`, `stepFailed`, `stepCompleted`, `stepWentBack`, `complete()`. It asserts the seven records event by event: names in that order, sequence numbers 1 to 7, and one attempt identity of the generator's form. A second run takes the cancel branch and asserts `frontx.flow.discarded` as the seventh record. A unit test calls `start()` twice and asserts two flow started records, both with sequence number 1 and with different attempt identities, and no other record between them. A unit test makes calls refused for their state and an undeclared `stepViewed` between accepted ones and asserts no gap in the numbers. A unit test makes a `validationFailed('Email', 'format')` between two accepted calls and asserts that the second accepted call's number is two higher than the first's. A unit test makes one call from inside a connector handler, where the record path drops the record, and asserts that the next record outside the handler carries the number after the dropped one. A unit test opens attempts on two trackers of one client and asserts that each numbers its own records from 1.
+**Verification**: A unit test runs the calls of `cpt-frontx-telemetry-seq-flow-attempt` in its order, on the branch where the user finishes: `start()`, `stepViewed`, `validationFailed`, `stepFailed`, `stepCompleted`, `stepWentBack`, `complete()`. It asserts the seven records event by event: names in that order, sequence numbers 1 to 7, and one attempt identity of the generator's form. A second run takes the cancel branch and asserts `frontx.flow_discarded` as the seventh record. A unit test calls `start()` twice and asserts two flow started records, both with sequence number 1 and with different attempt identities, and no other record between them. A unit test makes calls refused for their state and an undeclared `stepViewed` between accepted ones and asserts no gap in the numbers. A unit test makes a `validationFailed('Email', 'format')` between two accepted calls and asserts that the second accepted call's number is two higher than the first's. A unit test makes one call from inside a connector handler, where the record path drops the record, and asserts that the next record outside the handler carries the number after the dropped one. A unit test opens attempts on two trackers of one client and asserts that each numbers its own records from 1.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-flow-events-tracker-call`
@@ -600,7 +600,7 @@ The reporter entry with the flow tracker **MUST** stay within the DESIGN's budge
 
 The receiver's fixed list of package-defined names **MUST** include the eight flow names beside the dialog, action and error names. It **MUST** accept them only on an entry of kind `'package'`, and **MUST** drop, each on its own, a package-defined entry with any other name and a declared entry in `frontx`.
 
-**Verification**: Receiver tests send one payload mixing a valid entry of each of the eight names with an entry of kind `'package'` named `frontx.flow.abandoned`, and an entry of kind `'declared'` named `frontx.flow.started`, and assert that only the eight valid entries reach the test connector, in payload order. The unknown-name receiver test uses a name outside the list.
+**Verification**: Receiver tests send one payload mixing a valid entry of each of the eight names with an entry of kind `'package'` named `frontx.flow_abandoned`, and an entry of kind `'declared'` named `frontx.flow_started`, and assert that only the eight valid entries reach the test connector, in payload order. The unknown-name receiver test uses a name outside the list.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-flow-events-receiver-entry`
@@ -668,7 +668,7 @@ The package's checks **MUST** keep passing, and `cfs validate` **MUST** report n
 
 - [x] The client and the reporter offer `createFlowTracker(declaration)`; it never throws, and each of the tracker's eight calls returns `undefined` and never throws.
 - [x] A form is declared as a one-step flow, and a refused declaration gives a tracker that records nothing.
-- [x] Each accepted call records one of the eight `frontx.flow.*` events with `flow_id`, `step_id`, `step_position`, `step_count`, `attempt_id` and `sequence_number`; step completed and flow completed add `duration_ms` on the monotonic clock, and step validation failed adds `field_id` and `failure_kind` only.
+- [x] Each accepted call records one of the eight `frontx.flow_*` events with `flow_id`, `step_id`, `step_position`, `step_count`, `attempt_id` and `sequence_number`; step completed and flow completed add `duration_ms` on the monotonic clock, and step validation failed adds `field_id` and `failure_kind` only.
 - [x] Each `start()` opens an attempt with its own identity, and the records of an attempt are numbered from 1; a call refused for its state or for an undeclared step takes no number.
 - [x] Calls out of order are refused on both sides, and logged in the client.
 - [x] No flow record is made when the page hides, unloads or reloads; flow discarded comes only from `cancel()`.

@@ -22,11 +22,12 @@ import type {
 import { createFlowTracker, type TelemetryFlowDeclaration, type TelemetryFlowTracker } from '../flow/tracker';
 import type { TelemetryActionKind } from '../interaction/names';
 import type { TelemetryReportEntry, TelemetryReportPayload } from '../reporting/payload';
+import { pageTime } from '../utils/pageTime';
 
 // The microfrontend reporter. It holds no client, connector or consent: it batches a
 // microfrontend's declared events, its dialog, action and error events and its flow events and
-// hands them to the shell through `send`. Besides types it imports only the shared flow tracker,
-// so nothing of the client reaches a microfrontend's bundle. It checks no value: the shell's
+// hands them to the shell through `send`. Besides types it imports only the shared flow tracker
+// and the page clock, so nothing of the client reaches a microfrontend's bundle. It checks no value: the shell's
 // receiver checks every entry and logs what it drops.
 
 const MAX_ENTRIES = 100;
@@ -72,13 +73,13 @@ export type TelemetryReporterOptions<C extends object = TelemetryNoCatalog> = {
 
 export type TelemetryReporter<C extends object = TelemetryNoCatalog> = {
   record: TelemetryReporterRecord<C>;
-  /** Sends `frontx.dialog.opened` with `dialog_id`. Values are sent as given; the shell checks them. */
+  /** Sends `frontx.dialog_opened` with `dialog_id`. Values are sent as given; the shell checks them. */
   recordDialogOpened(dialogId: string): undefined;
-  /** Sends `frontx.dialog.closed` with `dialog_id`. */
+  /** Sends `frontx.dialog_closed` with `dialog_id`. */
   recordDialogClosed(dialogId: string): undefined;
-  /** Sends `frontx.action.performed` with `action_id` and `action_kind`. */
+  /** Sends `frontx.action_performed` with `action_id` and `action_kind`. */
   recordAction(actionId: string, actionKind: TelemetryActionKind): undefined;
-  /** Sends `frontx.error.occurred` with `error_kind` only. */
+  /** Sends `frontx.error_occurred` with `error_kind` only. */
   reportError(kind: string): undefined;
   /**
    * Creates a tracker for one declared flow, with the client's tracker calls. Identities are sent
@@ -209,7 +210,7 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
         kind,
         name,
         data,
-        time_produced: Date.now(),
+        time_produced: pageTime(),
       };
       // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-make-entry
       // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-hold
@@ -389,11 +390,11 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
     // @cpt-begin:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-call
     // @cpt-begin:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-return
     // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-reporter-call:p1:inst-rp-build
-    recordDialogOpened: (dialog_id) => packageEntry('frontx.dialog.opened', { dialog_id }),
-    recordDialogClosed: (dialog_id) => packageEntry('frontx.dialog.closed', { dialog_id }),
+    recordDialogOpened: (dialog_id) => packageEntry('frontx.dialog_opened', { dialog_id }),
+    recordDialogClosed: (dialog_id) => packageEntry('frontx.dialog_closed', { dialog_id }),
     recordAction: (action_id, action_kind) =>
-      packageEntry('frontx.action.performed', { action_id, action_kind }),
-    reportError: (error_kind) => packageEntry('frontx.error.occurred', { error_kind }),
+      packageEntry('frontx.action_performed', { action_id, action_kind }),
+    reportError: (error_kind) => packageEntry('frontx.error_occurred', { error_kind }),
     // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-reporter-call:p1:inst-rp-build
     // @cpt-end:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-return
     // @cpt-end:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-call

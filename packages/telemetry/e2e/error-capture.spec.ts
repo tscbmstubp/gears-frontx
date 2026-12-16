@@ -64,7 +64,7 @@ test('an uncaught error and an unhandled rejection are recorded by kind only', a
   );
 
   const errorEvents = async () =>
-    (await page.evaluate(() => window.__errorCapture.records())).filter((r) => r.name === 'frontx.error.occurred');
+    (await page.evaluate(() => window.__errorCapture.records())).filter((r) => r.name === 'frontx.error_occurred');
   await expect.poll(async () => (await errorEvents()).length, { timeout: 5000 }).toBe(2);
 
   const events = await errorEvents();
@@ -92,8 +92,8 @@ test('the reporter calls reach the shell connector as package-defined records', 
   const records = await page.evaluate(() => window.__errorCapture.records());
   const ours = records.filter((r) => String(r.name).startsWith('frontx.'));
   expect(ours).toMatchObject([
-    { name: 'frontx.dialog.opened', data: { dialog_id: 'invoice_edit' }, context_mfe_namespace: 'billing', context_mfe_attribution: 'declared' },
-    { name: 'frontx.error.occurred', data: { error_kind: 'invoice_load_failed' }, context_mfe_namespace: 'billing' },
+    { name: 'frontx.dialog_opened', data: { dialog_id: 'invoice_edit' }, context_mfe_namespace: 'billing', context_mfe_attribution: 'declared' },
+    { name: 'frontx.error_occurred', data: { error_kind: 'invoice_load_failed' }, context_mfe_namespace: 'billing' },
   ]);
 });
 
@@ -102,7 +102,7 @@ test('a connector whose request always rejects unhandled stops at 10 unhandled_r
   await page.waitForFunction(() => typeof window.__errorCapture !== 'undefined');
   const rejections = async () =>
     (await page.evaluate(() => window.__errorCapture.records())).filter(
-      (r) => r.name === 'frontx.error.occurred' && (r.data as { error_kind?: string }).error_kind === 'unhandled_rejection',
+      (r) => r.name === 'frontx.error_occurred' && (r.data as { error_kind?: string }).error_kind === 'unhandled_rejection',
     ).length;
   await expect.poll(rejections, { timeout: 5000 }).toBe(10);
   // Each recorded event sent one more failing request; give those time to reject and be dropped.

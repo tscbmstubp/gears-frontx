@@ -1,13 +1,13 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-names:p1
 
-// The names and the value rule of the dialog, action and error events. The client and the receiver
-// share them; the reporter imports only the action-kind type, so none of this reaches a
+// The names and the value rule of the dialog, action and error events, and the namespace rule. The
+// client and the receiver share them; the reporter imports only the action-kind type, so none of this reaches a
 // microfrontend's bundle.
 
-export const DIALOG_OPENED = 'frontx.dialog.opened';
-export const DIALOG_CLOSED = 'frontx.dialog.closed';
-export const ACTION_PERFORMED = 'frontx.action.performed';
-export const ERROR_OCCURRED = 'frontx.error.occurred';
+export const DIALOG_OPENED = 'frontx.dialog_opened';
+export const DIALOG_CLOSED = 'frontx.dialog_closed';
+export const ACTION_PERFORMED = 'frontx.action_performed';
+export const ERROR_OCCURRED = 'frontx.error_occurred';
 
 export const INTERACTION_EVENT_NAMES: ReadonlySet<string> = new Set([
   DIALOG_OPENED,
@@ -54,6 +54,14 @@ export function isValidName(value: unknown): value is string {
   // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-name-check:p1:inst-nm-return
   return true;
   // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-name-check:p1:inst-nm-return
+}
+
+// A namespace follows the name rule without the dot: one segment, so it is the whole first segment
+// of every name declared in it, and lower case like those names.
+const NAMESPACE_REST = /^[a-z0-9_-]*$/;
+
+export function isValidNamespace(value: unknown): value is string {
+  return isValidName(value) && NAMESPACE_REST.test(value);
 }
 
 export function isActionKind(value: unknown): value is TelemetryActionKind {

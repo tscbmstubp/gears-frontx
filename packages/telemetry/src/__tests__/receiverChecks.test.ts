@@ -61,6 +61,25 @@ describe('payload check', () => {
     expect(logError).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['upper case', 'Orders'],
+    ['a dot', 'orders.eu'],
+    ['a leading digit', '1orders'],
+    ['no character', ''],
+    ['65 characters', `o${'r'.repeat(64)}`],
+  ])('refuses a namespace with %s, logged without the namespace', (_label, namespace) => {
+    const { state, logError } = make();
+    expect(checkPayload(payload({ namespace, entries: [entry({ name: `${namespace}.paid` })] }), state)).toBeUndefined();
+    expect(logError.mock.calls).toEqual([['Telemetry: microfrontend payload refused, its namespace is not valid']]);
+  });
+
+  it.each(['orders', 'acme-billing_2'])('accepts the namespace %s', (namespace) => {
+    const { state, logError } = make();
+    const value = payload({ namespace, entries: [entry({ name: `${namespace}.paid` })] });
+    expect(checkPayload(value, state)).toEqual(value);
+    expect(logError).not.toHaveBeenCalled();
+  });
+
   it('accepts a 64-character namespace and a 256-character entry identity', () => {
     const { state } = make();
     const value = payload({ namespace: 'n'.repeat(64), mfe_entry_id: 'e'.repeat(256) });

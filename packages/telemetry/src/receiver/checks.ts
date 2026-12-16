@@ -21,12 +21,15 @@ import {
   INTERACTION_EVENT_NAMES,
   isActionKind,
   isValidName,
+  isValidNamespace,
+  MAX_NAME_LENGTH,
 } from '../interaction/names';
 import type { TelemetryReportEntry, TelemetryReportPayload } from '../reporting/payload';
 import { createNoticeKeys, pairKey, shortenQuoted, type NoticeKeys } from '../utils/noticeKeys';
 import type { TelemetryLoggerService } from '../utils/logger';
 
-export const MAX_NAMESPACE_LENGTH = 64;
+// A namespace follows the name rule without the dot, so its limit is the name's.
+export const MAX_NAMESPACE_LENGTH = MAX_NAME_LENGTH;
 export const MAX_ENTRY_ID_LENGTH = 256;
 export const MAX_ENTRIES = 100;
 export const MAX_EVENT_NAME_LENGTH = 128;
@@ -138,13 +141,7 @@ export function checkPayload(
   const entries = payload?.entries;
   if (payload) {
     // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check:p1:inst-pc-check-namespace
-    if (
-      typeof namespace !== 'string' ||
-      namespace === '' ||
-      namespace.includes('.') ||
-      namespace.length > MAX_NAMESPACE_LENGTH ||
-      isReservedNamespace(namespace)
-    ) {
+    if (!isValidNamespace(namespace) || isReservedNamespace(namespace)) {
       refusal = 'its namespace is not valid';
       // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check:p1:inst-pc-long-namespace-notice
       if (

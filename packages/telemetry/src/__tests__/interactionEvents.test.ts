@@ -78,7 +78,7 @@ function client(options: Options = {}) {
 
 const named = (records: TelemetryRecord[], name: string) => records.filter((r) => r.name === name);
 const errorKinds = (records: TelemetryRecord[]) =>
-  named(records, 'frontx.error.occurred').map((r) => (r.data as { error_kind: string }).error_kind);
+  named(records, 'frontx.error_occurred').map((r) => (r.data as { error_kind: string }).error_kind);
 
 // The record names the collector posted, in order; the queue is drained by destroy's final send.
 function postedNames(): string[] {
@@ -147,7 +147,7 @@ describe.each<BuildKind>(['production', 'development'])('the four calls (%s buil
     });
     telemetry.start();
     telemetry.recordDialogOpened('delete_user');
-    expect(named(records, 'frontx.dialog.opened')).toHaveLength(1);
+    expect(named(records, 'frontx.dialog_opened')).toHaveLength(1);
   });
 });
 
@@ -161,14 +161,14 @@ describe('dialog and action records', () => {
     telemetry.recordAction('invoice-save', 'primary');
     const ours = records.filter((r) => r.name.startsWith('frontx.'));
     expect(ours.map((r) => [r.name, r.data])).toEqual([
-      ['frontx.dialog.opened', { dialog_id: 'delete_user' }],
-      ['frontx.dialog.closed', { dialog_id: 'delete_user' }],
-      ['frontx.action.performed', { action_id: 'delete_user.confirm', action_kind: 'destructive' }],
-      ['frontx.action.performed', { action_id: 'invoice-save', action_kind: 'primary' }],
+      ['frontx.dialog_opened', { dialog_id: 'delete_user' }],
+      ['frontx.dialog_closed', { dialog_id: 'delete_user' }],
+      ['frontx.action_performed', { action_id: 'delete_user.confirm', action_kind: 'destructive' }],
+      ['frontx.action_performed', { action_id: 'invoice-save', action_kind: 'primary' }],
     ]);
     for (const record of ours) {
       expect(Object.keys(record.data as object).sort()).toEqual(
-        record.name === 'frontx.action.performed' ? ['action_id', 'action_kind'] : ['dialog_id'],
+        record.name === 'frontx.action_performed' ? ['action_id', 'action_kind'] : ['dialog_id'],
       );
     }
   });
@@ -181,9 +181,9 @@ describe('dialog and action records', () => {
     telemetry.recordDialogClosed('delete_user');
     telemetry.destroy();
     expect(postedNames().filter((n) => n.startsWith('frontx.'))).toEqual([
-      'frontx.dialog.opened',
-      'frontx.action.performed',
-      'frontx.dialog.closed',
+      'frontx.dialog_opened',
+      'frontx.action_performed',
+      'frontx.dialog_closed',
     ]);
   });
 
@@ -195,8 +195,8 @@ describe('dialog and action records', () => {
     expect(records.filter((r) => r.name.startsWith('frontx.'))).toEqual([]);
     telemetry.setConsent('granted');
     expect(records.filter((r) => r.name.startsWith('frontx.')).map((r) => r.name)).toEqual([
-      'frontx.dialog.opened',
-      'frontx.action.performed',
+      'frontx.dialog_opened',
+      'frontx.action_performed',
     ]);
   });
 });
@@ -208,7 +208,7 @@ describe('identities and kinds are valid names', () => {
     telemetry.recordDialogOpened('a');
     telemetry.recordDialogOpened(`a${'b'.repeat(63)}`);
     telemetry.recordDialogOpened(`a${'b'.repeat(64)}`);
-    expect(named(records, 'frontx.dialog.opened').map((r) => (r.data as { dialog_id: string }).dialog_id)).toEqual([
+    expect(named(records, 'frontx.dialog_opened').map((r) => (r.data as { dialog_id: string }).dialog_id)).toEqual([
       'a',
       `a${'b'.repeat(63)}`,
     ]);
@@ -269,7 +269,7 @@ describe('identities and kinds are valid names', () => {
     consoleSpies.error.mockClear();
     telemetry.recordAction('delete_user.confirm', 'secondary' as never);
     expect(consoleSpies.error).toHaveBeenCalledTimes(1);
-    expect(named(records, 'frontx.action.performed')).toEqual([]);
+    expect(named(records, 'frontx.action_performed')).toEqual([]);
   });
 
   it('refused error calls use no allowance', () => {
@@ -282,11 +282,11 @@ describe('identities and kinds are valid names', () => {
 });
 
 describe('a caught error is recorded by kind', () => {
-  it('records frontx.error.occurred with error_kind only', () => {
+  it('records frontx.error_occurred with error_kind only', () => {
     quietConsole();
     const { telemetry, records } = client();
     telemetry.reportError('save_failed');
-    const [record] = named(records, 'frontx.error.occurred');
+    const [record] = named(records, 'frontx.error_occurred');
     expect(record.data).toEqual({ error_kind: 'save_failed' });
   });
 
@@ -295,7 +295,7 @@ describe('a caught error is recorded by kind', () => {
     const { telemetry } = client({ collectorOnly: true });
     telemetry.reportError('save_failed');
     telemetry.destroy();
-    expect(postedNames()).toContain('frontx.error.occurred');
+    expect(postedNames()).toContain('frontx.error_occurred');
   });
 
   it('a package-set kind shares its allowance with the listener', () => {
@@ -389,7 +389,7 @@ describe('the window listeners', () => {
     const types = spies.windowAdd.mock.calls.map(([type]) => type);
     expect(types).not.toContain('error');
     expect(types).not.toContain('unhandledrejection');
-    expect(withEvents).not.toContain('frontx.error.occurred');
+    expect(withEvents).not.toContain('frontx.error_occurred');
     expect(withEvents).toEqual(run(false));
   });
 
@@ -461,7 +461,7 @@ describe('an error event carries the kind only', () => {
     const rejected = new Error('password hunter2');
     window.dispatchEvent(errorEvent(thrown));
     window.dispatchEvent(rejectionEvent(rejected));
-    const events = named(records, 'frontx.error.occurred');
+    const events = named(records, 'frontx.error_occurred');
     expect(events).toHaveLength(2);
     for (const [record, error] of [
       [events[0], thrown],
@@ -557,7 +557,7 @@ describe('the error allowance', () => {
     quietConsole();
     const entry = () => ({
       kind: 'package',
-      name: 'frontx.error.occurred',
+      name: 'frontx.error_occurred',
       data: { error_kind: 'invoice_load_failed' },
       time_produced: Date.now(),
     });
