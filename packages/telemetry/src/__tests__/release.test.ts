@@ -916,3 +916,68 @@ describe('release: without MessageChannel', () => {
     expect(run).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('release: destroy called from a connector handler during a portion', () => {
+  // Two connectors; the first one's record handler runs `onP1` for the record p1.
+  const client = (answer: ReturnType<typeof sharedAnswer>, log: Log, onP1: () => void) =>
+    createTelemetryWithBuildKind(
+      {
+        appName: 'app',
+        appVersion: '1',
+        autocapture: false,
+        navigationCapture: false,
+        connectors: [
+          {
+            onRecord: (r) => {
+              log.push(`1:rec:${r.name}:${String((r as { context_user_id?: unknown }).context_user_id)}`);
+              if (r.name === 'p1') onP1();
+            },
+            onConsentChange: (s) => void log.push(`1:consent:${s}`),
+            onIdentityChange: (id) => void log.push(`1:id:${String(id)}`),
+          },
+          {
+            onRecord: (r) => void log.push(`2:rec:${r.name}:${String((r as { context_user_id?: unknown }).context_user_id)}`),
+            onConsentChange: (s) => void log.push(`2:consent:${s}`),
+          },
+        ],
+        consent: consentOptions(answer),
+      } as TelemetryConfig,
+      'production',
+    );
+
+  it('a denial the check inside destroy finds stops the pass before any further record, and connectors are told denied', () => {
+    const answer = sharedAnswer({ state: 'unknown', revocation: 'r0', reset: 'x0' });
+    const log: Log = [];
+    const telemetry = client(answer, log, () => {
+      answer.store({ state: 'denied', revocation: 'r9', reset: 'x0' });
+      telemetry.destroy();
+    });
+    telemetry.start();
+    for (const name of ['p1', 'p2', 'p3']) telemetry.logEvent(name);
+    telemetry.setConsent('granted');
+    currentWebLocks()?.grantAll();
+    log.length = 0;
+    settle();
+    expect(log.filter((line) => line.includes(':rec:') && !line.includes('session_start'))).toEqual(['1:rec:p1:undefined']);
+    expect(log).toContain('1:consent:denied');
+    expect(log).toContain('2:consent:denied');
+  });
+
+  it('a reset the check inside destroy finds passes no further record with the earlier user', () => {
+    const answer = sharedAnswer({ state: 'unknown', revocation: 'r0', reset: 'x0' });
+    const log: Log = [];
+    const telemetry = client(answer, log, () => {
+      answer.store({ state: 'granted', revocation: 'r0', reset: 'x9' });
+      telemetry.destroy();
+    });
+    telemetry.start();
+    telemetry.identify('userA');
+    for (const name of ['p1', 'p2', 'p3']) telemetry.logEvent(name);
+    telemetry.setConsent('granted');
+    currentWebLocks()?.grantAll();
+    log.length = 0;
+    settle();
+    expect(log.filter((line) => line.includes(':rec:') && line.endsWith(':userA'))).toEqual(['1:rec:p1:userA']);
+    expect(log).toContain('1:id:undefined');
+  });
+});

@@ -991,6 +991,13 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
           destroyRead = false;
         }
       }
+      // Called from a connector handler, destroy runs inside a gate operation, so what the check
+      // applies waits in the gate's queue; it runs now, before the pass and before the queue is dropped.
+      try {
+        gate.drainQueued();
+      } catch (error) {
+        logger.logError('Telemetry: a waiting consent or identity call failed inside destroy.', error);
+      }
       runPageHidePass(true, destroyRead);
     });
     // A client that never started has dispatch WAITING, so these signals reach no connector.

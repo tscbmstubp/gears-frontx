@@ -623,6 +623,22 @@ describe('a release after a check before a portion that threw', () => {
   });
 });
 
+describe('a superseded denial that is still running', () => {
+  it('does not count as a live denial: after a pause ends, connectors are told granted again', () => {
+    const p = page({ state: 'granted', revocation: 'r0', reset: 'x0' });
+    const b = start(p, p.client('b'));
+    b.telemetry.setConsent('denied');
+    b.telemetry.setConsent('granted');
+    p.answer.failReads('throw');
+    window.dispatchEvent(new Event('pagehide'));
+    expect(b.states().at(-1)).toBe('unknown');
+    p.answer.restoreReads();
+    p.answer.store({ ...p.answer.stored(), reset: 'x1' });
+    window.dispatchEvent(new Event('pagehide'));
+    expect(b.states().at(-1)).toBe('granted');
+  });
+});
+
 describe('no change a check applies is announced', () => {
   // cpt-frontx-telemetry-dod-tab-sync-no-echo
   it('three clients and one reset message: one reset message in total, nothing from the receivers', () => {

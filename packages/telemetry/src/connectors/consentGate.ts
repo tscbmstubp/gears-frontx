@@ -245,6 +245,12 @@ export type ConsentGate = {
    * denial or a reset that check finds is applied although the client is destroyed.
    */
   whileClosing: (run: () => void) => void;
+  /**
+   * Runs the calls waiting for the running gate operation now, in arrival order. Destroy uses it
+   * after its consent check when it was called from a connector handler, so a denial or a reset the
+   * check found reaches connectors before the client closes and its queue is dropped.
+   */
+  drainQueued: () => void;
   /** For tests only: bypasses the queue and the validation. */
   testHooks: ConsentGateTestHooks;
 };
@@ -994,6 +1000,11 @@ export function createConsentGate(params: {
         // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-release:p1:inst-rel-busy
         // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-release:p1:inst-rel-each
         for (let passed = 0; passed < PORTION_SIZE && state.hold.length > 0; passed += 1) {
+          // Asked before each record, the first included: a call waiting since before the portion,
+          // or one a handler made during the last record, ends the portion before it takes one more.
+          if (state.closed || !deliveryOpen()) {
+            break;
+          }
           // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-release:p1:inst-rel-take
           const item = state.hold.shift() as HeldItem;
           const since = stops;
@@ -1066,9 +1077,17 @@ export function createConsentGate(params: {
         return;
       }
       // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-page-hide-pass:p1:inst-ph-check-read
-      if (effectiveState() === 'granted' && !state.paused) {
+      // A pass inside a running gate operation, such as destroy called from a connector handler,
+      // passes nothing while a denial, an unknown or a reset waits in the queue.
+      const stopWaiting = state.queue.some(
+        (call) => call.kind === 'reset' || (call.consent !== undefined && call.consent !== 'granted'),
+      );
+      if (effectiveState() === 'granted' && !state.paused && !stopWaiting) {
         runBusy(() => {
           for (let passed = 0; passed < HOLD_LIMIT + MFE_LIMIT && state.hold.length > 0; passed += 1) {
+            if (state.closed || !deliveryOpen(options.closing)) {
+              break;
+            }
             const item = state.hold.shift() as HeldItem;
             const since = stops;
             deps.dispatchRecord(item.copy, () => deliveryOpen(options.closing, since));
@@ -1299,6 +1318,8 @@ export function createConsentGate(params: {
     const writeReset = origin === 'own' && !isLocked() && params.requestWrite !== undefined;
     const marker = writeReset && deps.isDispatchOpen() ? newMarker() : undefined;
     stops += 1;
+    // An identity kept during a pause belongs to the user this reset ends: it never reaches a connector.
+    state.keptIdentity = undefined;
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-strip-held
     state.hold = state.hold.map((held) => ({ copy: removeUserFields(held.copy, true), marked: held.marked }));
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-strip-held
@@ -1484,6 +1505,11 @@ export function createConsentGate(params: {
     destroyDrop,
     requestRelease: scheduleRelease,
     pageHidePass,
+    drainQueued: () => {
+      for (let ran = 0; state.queue.length > 0 && ran < QUEUE_DRAIN_LIMIT; ran += 1) {
+        (state.queue.shift() as QueuedCall).run();
+      }
+    },
     whileClosing: (run) => {
       const wasClosing = state.closing;
       state.closing = true;

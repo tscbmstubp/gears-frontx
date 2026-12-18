@@ -133,6 +133,18 @@ export function createConsentAnswer(params: {
   const unsaved: ConsentWriteRequest[] = [];
   // The changes a later own change of the same kind superseded: a failed one is not kept for another try.
   const superseded = new WeakSet<ConsentWriteRequest>();
+  // Counts the revocation markers of other tabs this tab has learned, by a check or after a write's
+  // lock; each change remembers the count it was asked under. A change asked before the tab learned
+  // of another tab's denial never saw it, so its write stores nothing.
+  let learnedDenials = 0;
+  const askedUnder = new WeakMap<ConsentWriteRequest, number>();
+  // A revocation marker read that differs from the applied one comes from another tab: this tab's
+  // own changes of it are taken as applied as soon as they are stored.
+  const learnRevocation = (read: AppliedMarkers): void => {
+    if (applied !== undefined && read.revocation !== applied.revocation) {
+      learnedDenials += 1;
+    }
+  };
   // The time of the last failure log and notice of the running streak of failed writes; undefined while none runs.
   let failNoticeAt: number | undefined;
   const lockName = getLocalStorageKey('consent', params.storagePrefix);
@@ -190,14 +202,14 @@ export function createConsentAnswer(params: {
         }
       : { state: read.state, revocation: read.revocation, reset: request.marker ?? newMarker() };
 
-  // Another tab's denial wins over a write of this tab: a state that is not denied is not stored over
-  // a stored denial whose revocation marker differs from the one this tab applied.
+  // Another tab's denial wins over a write of this tab: a state that is not denied is not stored when
+  // the stored revocation marker differs from the one this tab applied, whatever state is stored, or
+  // when the tab learned another tab's revocation marker after the change was asked for.
   const overOtherDenial = (request: ConsentWriteRequest, read: TelemetryConsentSnapshot): boolean =>
     request.kind === 'consent' &&
     request.state !== 'denied' &&
-    read.state === 'denied' &&
     applied !== undefined &&
-    read.revocation !== applied.revocation;
+    (read.revocation !== applied.revocation || (askedUnder.get(request) ?? learnedDenials) !== learnedDenials);
 
   // A reset marker that differs from the applied one: this tab missed a reset. Applied once, as a
   // reset from another tab, through the gate's identity reset; it is not written or announced, and
@@ -239,16 +251,21 @@ export function createConsentAnswer(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-denial
   };
 
-  // A missed denial a write found after its lock: every own consent change that is not a denial and
-  // is unsaved, or waits on the line and has not started, is discarded, as the consent check discards
-  // an unsaved grant or unknown, so none of them is stored over that denial.
-  const discardWaitingAfterDenial = (): void => {
-    const drop = (request: ConsentWriteRequest | undefined): boolean =>
-      request?.kind === 'consent' && request.state !== 'denied';
+  // A missed denial a check or a write applied: every own consent change that is not a denial and
+  // was asked for before it (`before`, the count of changes asked then) is discarded, whether it is
+  // unsaved, waits on the line, or is the write that waits for its lock now, which then stores
+  // nothing. None of them saw the denial. A discarded change that carried a superseded denial's
+  // marker obligation loses nothing: the denial found has changed the revocation marker already.
+  const discardAfterDenial = (before = requested): void => {
+    const drop = (request: ConsentWriteRequest | undefined): request is ConsentWriteRequest =>
+      request?.kind === 'consent' && request.state !== 'denied' && (askedAt.get(request) ?? 0) <= before;
+    if (drop(current)) {
+      superseded.add(current);
+    }
     for (let index = line.length - 1; index >= 0; index -= 1) {
       const queued = line[index];
       if (drop(queued)) {
-        superseded.add(queued as ConsentWriteRequest);
+        superseded.add(queued);
         line.splice(index, 1);
         outstanding -= 1;
       }
@@ -281,10 +298,12 @@ export function createConsentAnswer(params: {
       if (request.kind === 'consent') {
         applyMissedReset(outcome.read);
       }
-      // Another tab's denial wins: the tab stays denied until the user acts again, and the state this
-      // write stored applies, which is that denial for a reset write.
+      // Another tab's denial wins: the tab applies it and discards its own older changes, then the
+      // state this write stored, which a reset write read from the other tab; a consent write that
+      // is not a denial never gets here with a changed marker, as it is refused inside the lock.
+      learnRevocation(outcome.read);
       if (applyMissedDenial(outcome.read)) {
-        discardWaitingAfterDenial();
+        discardAfterDenial();
         params.gate.setConsent(outcome.stored.state, params.gateDeps(), 'source');
       }
     }
@@ -330,7 +349,7 @@ export function createConsentAnswer(params: {
 
   // The steps after the lock for a write refused over another tab's denial. Nothing was stored, so
   // nothing is announced; the change is dropped, and the tab applies the reset and the denial it
-  // missed as the consent check does and takes the markers read as applied.
+  // missed and then the state read, as the consent check does, and takes the markers read as applied.
   const afterRefused = (request: ConsentWriteRequest, outcome: RefusedWrite): void => {
     const index = unsaved.indexOf(request);
     if (index >= 0) {
@@ -341,8 +360,11 @@ export function createConsentAnswer(params: {
     }
     const read: AppliedMarkers = { revocation: outcome.read.revocation, reset: outcome.read.reset };
     applyMissedReset(read);
+    learnRevocation(read);
+    // The tab applies the denial it missed and then the state read, as the consent check does.
     if (applyMissedDenial(read)) {
-      discardWaitingAfterDenial();
+      discardAfterDenial();
+      params.gate.setConsent(outcome.read.state, params.gateDeps(), 'source');
     }
     applied = read;
     runWaitingCheck();
@@ -464,30 +486,42 @@ export function createConsentAnswer(params: {
   // denial carries its new revocation marker, so the other tabs still find the denial.
   const supersede = (request: ConsentWriteRequest): ConsentWriteRequest => {
     let revoke = false;
-    const mark = (earlier: ConsentWriteRequest | undefined): boolean => {
+    // Whether a change this one replaces unwritten was the application's own: then this one is announced.
+    let announce = false;
+    const mark = (earlier: ConsentWriteRequest | undefined, removed: boolean): boolean => {
       if (earlier?.kind !== request.kind) {
         return false;
       }
       if (earlier.kind === 'consent' && (earlier.state === 'denied' || earlier.revoke === true)) {
         revoke = true;
       }
+      if (removed && !earlier.askedByHandler) {
+        announce = true;
+      }
       superseded.add(earlier);
       return true;
     };
     // The running write is not stopped; marked, it is not kept for another try when it fails.
-    mark(current);
+    mark(current, false);
     for (let index = line.length - 1; index >= 0; index -= 1) {
-      if (mark(line[index])) {
+      if (mark(line[index], true)) {
         line.splice(index, 1);
         outstanding -= 1;
       }
     }
     for (let index = unsaved.length - 1; index >= 0; index -= 1) {
-      if (mark(unsaved[index])) {
+      if (mark(unsaved[index], true)) {
         unsaved.splice(index, 1);
       }
     }
-    return revoke && request.kind === 'consent' && request.state !== 'denied' ? { ...request, revoke: true } : request;
+    let result = request;
+    if (revoke && result.kind === 'consent' && result.state !== 'denied') {
+      result = { ...result, revoke: true };
+    }
+    if (announce && result.askedByHandler) {
+      result = { ...result, askedByHandler: false };
+    }
+    return result;
   };
 
   // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-queue
@@ -495,6 +529,7 @@ export function createConsentAnswer(params: {
     const request = supersede(asked);
     requested += 1;
     askedAt.set(request, requested);
+    askedUnder.set(request, learnedDenials);
     outstanding += 1;
     line.push(request);
     pump();
@@ -618,7 +653,10 @@ export function createConsentAnswer(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-first-baseline
     else {
       applyMissedReset(markers);
-      applyMissedDenial(markers);
+      learnRevocation(markers);
+      if (applyMissedDenial(markers)) {
+        discardAfterDenial(askedBeforeRead);
+      }
     }
     // The state read is applied last. An unsaved consent change of this tab with unchanged markers,
     // or an unsaved denial, is kept and written again ahead of later writes; it replaces the state
@@ -631,10 +669,11 @@ export function createConsentAnswer(params: {
     // in flight and not stored yet: it counts as an unsaved change, so the state read does not replace
     // it. A check that did not wait for an outstanding write counts every consent write still
     // outstanding the same way: with the markers unchanged the tab-set state stands.
+    // A change a later one superseded, or one discarded for a denial, is no live change of this tab.
     const inFlight = [...(current === undefined ? [] : [current]), ...line].filter(
       (request) => options.waitForWrite === false || (askedAt.get(request) ?? 0) > askedBeforeRead,
     );
-    const waiting = [...unsaved, ...inFlight].filter((request) => request.kind === 'consent');
+    const waiting = [...unsaved, ...inFlight].filter((request) => request.kind === 'consent' && !superseded.has(request));
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-keep-unsaved
     if (waiting.length > 0 && unchanged) {
       // The tab-set state a pause kept takes effect now.

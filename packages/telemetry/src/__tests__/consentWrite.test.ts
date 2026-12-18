@@ -660,23 +660,23 @@ describe('nothing but the read, the build and the store runs inside the lock', (
     expect(locks?.grantNext()).toBe(true);
 
     const name = lockName();
-    // The write's comparison found the missed denial after the release: the handler ran with no
-    // lock held and the second client's write got the lock, stored, and announced, inside it. The
-    // check that waited then read the second client's reset and cleared the identity.
+    // The first client's grant read another tab's revocation marker inside the lock and stored
+    // nothing. After the release it applied the missed denial: the handler ran with no lock held and
+    // the second client's write got the lock, stored, and announced, inside it. The first client then
+    // applied the state it read, and the check that waited read the second client's reset and
+    // cleared the identity.
     expect(grantedInHandler).toBe(true);
     expect(heldInHandler).toEqual([[], [], []]);
     expect(p.log.filter((entry) => !entry.startsWith('storage:'))).toEqual([
-      'write:granted',
       'connector:consent:denied',
       'write:granted',
       'post:{"kind":"reset"}',
       'second write granted',
       'connector:consent:granted',
-      'post:{"kind":"consent"}',
       'connector:identity:cleared',
     ]);
-    expect(p.heldWhenWritten).toEqual([[name], [name]]);
-    expect(p.heldWhenPosted).toEqual([[], []]);
+    expect(p.heldWhenWritten).toEqual([[name]]);
+    expect(p.heldWhenPosted).toEqual([[]]);
     // The two reads inside the two locks, then the first client's check that waited, after its release.
     expect(p.heldWhenRead).toEqual([[name], [name], []]);
     expect(locks?.held()).toEqual([]);
@@ -724,13 +724,15 @@ describe('nothing but the read, the build and the store runs inside the lock', (
     c.telemetry.setConsent('granted');
     const locks = currentWebLocks();
     expect(locks?.grantNext()).toBe(true);
-    // The reset is on the write line; its lock is requested after the consent message was posted.
+    // The grant read another tab's revocation marker and stored nothing. The reset the handler asked
+    // for while the missed denial was applied is on the write line; its lock is requested only once
+    // the steps after the first lock have run.
+    expect(p.consentWriter).not.toHaveBeenCalled();
     expect(requestsInHandler).toBe(1);
-    expect(p.requestsWhenPosted).toEqual([1]);
     expect(locks?.requests()).toHaveLength(2);
     settle();
     // A change a handler asked for is stored and not announced.
-    expect(p.posts()).toEqual([{ kind: 'consent' }]);
+    expect(p.posts()).toEqual([]);
     expect(p.answer.stored().reset).not.toBe('x0');
   });
 });
@@ -1010,5 +1012,68 @@ describe('a write that finds another tab\'s denial', () => {
     c.record('later');
     settle();
     expect(recorded(c.onRecord)).toEqual([]);
+  });
+});
+
+describe('an own change asked before a denial this tab applied', () => {
+  // cpt-frontx-telemetry-dod-consent-source-write
+  it.each([['the page-hide pass'], ['destroy']])(
+    'a grant outstanding when %s applies another tab\'s denial stores nothing',
+    (via) => {
+      const p = page({ state: 'denied', revocation: 'r1', reset: 'x0' });
+      const c = p.client();
+      c.telemetry.start();
+      c.telemetry.setConsent('granted');
+      p.answer.store({ state: 'denied', revocation: 'r2', reset: 'x0' });
+      if (via === 'destroy') {
+        c.telemetry.destroy();
+      } else {
+        window.dispatchEvent(new Event('pagehide'));
+      }
+      settle();
+      expect(p.consentWriter).not.toHaveBeenCalled();
+      expect(p.answer.stored()).toEqual({ state: 'denied', revocation: 'r2', reset: 'x0' });
+      expect(c.onConsentChange.mock.calls.at(-1)).toEqual(['denied']);
+      c.record('later');
+      settle();
+      expect(recorded(c.onRecord)).toEqual([]);
+    },
+  );
+
+  it('a grant whose write reads another tab\'s denial and regrant stores nothing; the tab applies the denial, then the state read', () => {
+    const p = page({ state: 'granted', revocation: 'r0', reset: 'x0' });
+    const c = p.client();
+    c.telemetry.start();
+    c.telemetry.setConsent('granted');
+    c.telemetry.setConsent('unknown');
+    p.answer.store({ state: 'granted', revocation: 'r1', reset: 'x0' });
+    settle();
+    expect(p.consentWriter).not.toHaveBeenCalled();
+    expect(p.answer.stored()).toEqual({ state: 'granted', revocation: 'r1', reset: 'x0' });
+    expect(c.onConsentChange.mock.calls.slice(-2)).toEqual([['denied'], ['granted']]);
+  });
+
+  it('a change a handler asked for that supersedes the application\'s denial is announced', () => {
+    const p = page({ state: 'granted', revocation: 'r0', reset: 'x0' });
+    const ref: { telemetry?: { setConsent: (state: TelemetryConsentState) => void } } = {};
+    let asked = false;
+    const c = p.client({
+      connector: {
+        onConsentChange: (state) => {
+          if (state === 'denied' && !asked) {
+            asked = true;
+            ref.telemetry?.setConsent('granted');
+          }
+        },
+      },
+    });
+    ref.telemetry = c.telemetry;
+    c.telemetry.start();
+    c.telemetry.setConsent('unknown');
+    c.telemetry.setConsent('denied');
+    settle();
+    expect(p.answer.stored().state).toBe('granted');
+    expect(p.answer.stored().revocation).not.toBe('r0');
+    expect(p.posts()).toEqual([{ kind: 'consent' }, { kind: 'consent' }]);
   });
 });

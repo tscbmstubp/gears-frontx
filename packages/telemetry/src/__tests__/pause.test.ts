@@ -547,3 +547,38 @@ describe.each([false, true])('every failing source kind at start, unsetCountsAsG
     expect(watch.unhandled).not.toHaveBeenCalled();
   });
 });
+
+describe('a reset during a pause', () => {
+  it('drops the identity kept during the pause: no connector gets it when the pause ends', () => {
+    const answer = sharedAnswer({ state: 'granted', revocation: 'r0', reset: 'x0' });
+    const log: string[] = [];
+    const telemetry = createTelemetryWithBuildKind(
+      {
+        appName: 'app',
+        appVersion: '1',
+        autocapture: false,
+        navigationCapture: false,
+        connectors: [
+          {
+            onRecord: (r) => void log.push(`rec:${r.name}:${String((r as { context_user_id?: unknown }).context_user_id)}`),
+            onIdentityChange: (id) => void log.push(`id:${String(id)}`),
+          },
+        ],
+        consent: { consentSource: answer.consentSource, consentWriter: answer.consentWriter },
+      } as TelemetryConfig,
+      'production',
+    );
+    built.push(telemetry);
+    telemetry.start();
+    answer.failReads('throw');
+    vi.advanceTimersByTime(1100);
+    telemetry.identify('userA' as TelemetryUserId);
+    telemetry.resetIdentity();
+    deliverEverything();
+    answer.restoreReads();
+    vi.advanceTimersByTime(1100);
+    deliverEverything();
+    telemetry.logEvent('after');
+    expect(log.join(' ')).not.toContain('userA');
+  });
+});
