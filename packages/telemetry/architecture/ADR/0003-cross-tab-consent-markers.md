@@ -66,7 +66,7 @@ The rule is:
 
 * Good, because a lost message delays a change by about a second while the page runs, and in any page nothing reaches a connector on a check older than one second.
 * Good, because a denial followed at once by a grant is still applied as a denial.
-* Good, because a forged message only makes a tab compare markers, and has no effect unless a marker changed.
+* Good, because a forged message only makes a tab run its consent check, which applies nothing the tab's next backup check would not apply; with the stored snapshot unchanged it changes no consent state, identity or device identifier.
 * Good, because the stored identifier pair is tied to the markers, so a pair from before a reset or a denial is never taken up after it.
 * Good, because the marker rules and the locked update live in one place, the package, and a reset implied by `identify` stores its marker like any other.
 * Good, because the package still keeps no store of its own, and the application chooses where its answer lives.
