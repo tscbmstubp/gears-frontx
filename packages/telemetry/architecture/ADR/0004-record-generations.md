@@ -49,7 +49,7 @@ Chosen option: **Generations, and dropping what is older**, because it is the on
 
 The rule is:
 
-* The client keeps a generation number. A reset it applies, its own, another tab's or one implied by identifying a different user, and every denial it applies, made in this tab or found by the consent check, start a new generation.
+* The client keeps a generation number. A reset it applies, its own, another tab's or one implied by identifying a different user, and every denial that changes its effective state to denied, made in this tab or found by the consent check or the consent write, start a new generation.
 * Every record carries the generation it was made in, beside it and outside its fields. A record of an older generation is dropped wherever it is: on arrival at the consent gate, in the pending list, and in a reporter's payload that arrives late. It is never passed with the next user's identity, and never passed without one.
 * A microfrontend's record carries the generation and the page reference from the moment it was made. The reporter reads both from the shell through a report-context function the wiring supplies, and drops a record it cannot stamp. The receiver checks them and does not assign them.
 * A flow tracker takes the generation at `start` and checks it on every later call. After a change the attempt records nothing, neither a cancel nor a completion, and every call but `start` is refused until the next `start`.
