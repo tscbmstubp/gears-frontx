@@ -14,10 +14,15 @@
 //   connector, and once it has read another tab's reset, no record carries a user's identifier,
 //   judged from what the walk stored and the source returned, not from what connectors were told;
 // - no record made before a reset or an applied denial reaches a connector after it, judged from the
-//   harness side: a reset when the walk calls `resetIdentity()` or when the source returns a reset
-//   marker the other tab stored that it had not returned before; a denial when the walk calls
-//   `setConsent('denied')` while the state it tracks is not denied, or when the source returns a
-//   revocation marker the other tab stored that it had not returned before;
+//   harness side: a reset when the walk calls `resetIdentity()` or when a read the client uses returns
+//   a reset marker the other tab stored that no such read returned before; a denial when the walk
+//   calls `setConsent('denied')` while the client's effective state, as its connectors were last
+//   told it, is not denied, or when a read the client uses returns a revocation marker the other tab
+//   stored that no such read returned before. A read the client discards, one that returns after
+//   `destroy()` began outside destroy's own check, notes nothing;
+// - at quiescence, when this tab's last own reset call is later than the other tab's last reset,
+//   the stored reset marker is not one the other tab wrote: an own reset is never dropped because
+//   another tab's reset was found;
 // - no call throws.
 // Tab messages travel through the channel stand-in: the other tab posts after some of its writes.
 // Each walk is deterministic for its seed; a failure prints the seed and the steps that led to it.
@@ -118,13 +123,16 @@ function walk(seed: number, unset: boolean): Failure | undefined {
   const log: string[] = [];
   const steps: string[] = [];
   const violations: string[] = [];
-  // The generation oracle: its trace, the markers the other tab stored, the markers the source has
-  // returned, and the effective state the walk tracks from its own calls and the reads.
+  // The generation oracle: its trace, the markers the other tab stored, the markers a read the client
+  // used has returned, and the effective state as connector A was last told it.
   const trace: GenerationEvent[] = [];
   const otherMarkers = new Set<string>();
   const returnedMarkers = new Set<string>();
-  const effective = (state: TelemetryConsentState) => (unset && state === 'unknown' ? 'granted' : state);
-  let tracked: TelemetryConsentState = 'unknown';
+  let toldA: TelemetryConsentState | undefined;
+  // The stored-reset oracle: the order of this tab's own reset calls and the other tab's resets.
+  let order = 0;
+  let lastOwnReset = -1;
+  let lastOtherReset = -1;
   // Users identified before an own reset: none of them may reach a connector again.
   const gone = new Set<string>();
   let current: string | undefined;
@@ -150,25 +158,25 @@ function walk(seed: number, unset: boolean): Failure | undefined {
   const ownConsent = (state: TelemetryConsentState) => {
     if (state !== 'denied') {
       readWhenCalled = new Set(answer.reads.map((read) => read.revocation));
-    } else if (tracked !== 'denied') {
+    } else if (toldA !== 'denied') {
       trace.push({ kind: 'break', what: 'own denial' });
     }
-    tracked = effective(state);
     telemetry.setConsent(state);
   };
   const consentSource = () => {
     const read = answer.consentSource();
-    if (otherMarkers.has(read.reset) && !returnedMarkers.has(read.reset)) {
-      trace.push({ kind: 'break', what: `other tab's reset ${read.reset}` });
+    // The client discards a read that returns after destroy began, except destroy's own check.
+    const used = !destroyed || destroying;
+    if (used) {
+      if (otherMarkers.has(read.reset) && !returnedMarkers.has(read.reset)) {
+        trace.push({ kind: 'break', what: `other tab's reset ${read.reset}` });
+      }
+      if (otherMarkers.has(read.revocation) && !returnedMarkers.has(read.revocation)) {
+        trace.push({ kind: 'break', what: `other tab's denial ${read.revocation}` });
+      }
+      returnedMarkers.add(read.reset);
+      returnedMarkers.add(read.revocation);
     }
-    if (otherMarkers.has(read.revocation) && !returnedMarkers.has(read.revocation)) {
-      trace.push({ kind: 'break', what: `other tab's denial ${read.revocation}` });
-      tracked = 'denied';
-    } else {
-      tracked = effective(read.state);
-    }
-    returnedMarkers.add(read.reset);
-    returnedMarkers.add(read.revocation);
     if (destroying && planted !== undefined) {
       const stored = answer.stored();
       if (planted.revocation !== undefined && stored.revocation === planted.revocation) {
@@ -205,7 +213,10 @@ function walk(seed: number, unset: boolean): Failure | undefined {
           handlerActions.shift()?.();
         }
       },
-      onConsentChange: (state) => note(`A consent:${state}`),
+      onConsentChange: (state) => {
+        toldA = state;
+        note(`A consent:${state}`);
+      },
       onIdentityChange: (id) => note(`A id:${String(id)}`),
     },
     {
@@ -241,6 +252,7 @@ function walk(seed: number, unset: boolean): Failure | undefined {
       gone.add(current);
     }
     current = undefined;
+    lastOwnReset = ++order;
     trace.push({ kind: 'break', what: 'own reset' });
     telemetry.resetIdentity();
   };
@@ -250,6 +262,9 @@ function walk(seed: number, unset: boolean): Failure | undefined {
     telemetry.identify(current as never);
   };
   const otherTab = (kind: 'deny' | 'grant' | 'unknown' | 'reset') => {
+    if (kind === 'reset') {
+      lastOtherReset = ++order;
+    }
     counter += 1;
     const stored = answer.stored();
     const written: TelemetryConsentSnapshot =
@@ -406,6 +421,9 @@ function walk(seed: number, unset: boolean): Failure | undefined {
       const pending = currentWebLocks()?.pending() ?? 0;
       if (pending > 0) {
         violations.push(`${pending} lock requests still pending at quiescence`);
+      }
+      if (!destroyed && lastOwnReset > lastOtherReset && otherMarkers.has(answer.stored().reset)) {
+        violations.push(`an own reset later than the other tab's last reset was never stored; the stored reset is the other tab's ${answer.stored().reset}`);
       }
       if (!destroyed) {
         const before = log.length;

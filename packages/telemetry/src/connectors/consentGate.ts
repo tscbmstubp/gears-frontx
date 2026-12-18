@@ -319,6 +319,11 @@ export function createConsentGate(params: {
   inspector: Pick<Inspector, 'notice'>;
   /** Whether any connector has a record handler; the start pass hints at consent only then. */
   hasRecordHandler?: boolean;
+  /**
+   * False for a client without application connectors: consent does not govern its collector, so a
+   * denial there starts no generation. A reset still does. Absent counts as true.
+   */
+  applicationConnectors?: boolean;
   /** The identifier store of a client with application connectors; absent otherwise. */
   identifierStore?: Pick<IdentifierStore, 'start' | 'consentState' | 'missedDenial' | 'resetIdentity' | 'destroy' | 'pause' | 'endPause'>;
   /** The client's entry for the consent write, in a client with application connectors; absent otherwise. */
@@ -852,12 +857,13 @@ export function createConsentGate(params: {
     // A change of the effective state to denied starts a new generation, which empties the pending
     // list, before the store is told, the write is asked for and any connector hears of it: set here,
     // set during a pause, asked for by a connector handler, or a missed denial the check applied.
-    // A grant, unknown and a denial that leaves the effective state as it is start none.
+    // A grant, unknown and a denial that leaves the effective state as it is start none, and so does
+    // any denial in a client without application connectors, whose collector consent does not govern.
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-new-generation
     // @cpt-begin:cpt-frontx-telemetry-state-consent-gate-consent-state:p1:inst-cs-unknown-denied
     // @cpt-begin:cpt-frontx-telemetry-state-consent-gate-consent-state:p1:inst-cs-granted-denied
     // @cpt-begin:cpt-frontx-telemetry-state-consent-gate-pause:p1:inst-pz-denial
-    if (effectiveBefore !== 'denied' && effectiveState() === 'denied') {
+    if (params.applicationConnectors !== false && effectiveBefore !== 'denied' && effectiveState() === 'denied') {
       startGeneration();
     }
     // @cpt-end:cpt-frontx-telemetry-state-consent-gate-pause:p1:inst-pz-denial

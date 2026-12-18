@@ -166,6 +166,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     requestWrite: requestConsentWrite,
     inspector,
     hasRecordHandler: config.connectors.some((connector) => !!connector.onRecord),
+    applicationConnectors: config.connectors.length > 0,
     lockCause: sourceUse.locked ? sourceUse.cause : undefined,
     // The consent check before each release portion and in the page-hide pass. A throw from the
     // gate while it applies what it read is logged here and counts as a failed read: the portion or

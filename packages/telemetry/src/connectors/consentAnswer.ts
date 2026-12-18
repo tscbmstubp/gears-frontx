@@ -175,8 +175,7 @@ export function createConsentAnswer(params: {
     }
   };
 
-  // An unsaved change the check drops: a missed reset replaces an unsaved reset, a missed denial
-  // discards an unsaved grant or unknown.
+  // An unsaved change the check drops: a missed denial discards an unsaved grant or unknown.
   const discardUnsaved = (drop: (request: ConsentWriteRequest) => boolean): void => {
     for (let index = unsaved.length - 1; index >= 0; index -= 1) {
       if (drop(unsaved[index] as ConsentWriteRequest)) {
@@ -220,8 +219,9 @@ export function createConsentAnswer(params: {
     (read.revocation !== applied.revocation || (askedUnder.get(request) ?? learnedDenials) !== learnedDenials);
 
   // A reset marker that differs from the applied one: this tab missed a reset. Applied once, as a
-  // reset from another tab, through the gate's identity reset; it is not written or announced, and
-  // an unsaved reset of this tab is replaced by it.
+  // reset from another tab, through the gate's identity reset; it is not written or announced. An
+  // unsaved or outstanding reset of this tab is kept and still written, so its marker reaches the
+  // other tabs: only a later own reset supersedes an own reset.
   const applyMissedReset = (read: AppliedMarkers): void => {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-check-reset
     // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-apply:p1:inst-ap-check-reset
@@ -232,7 +232,6 @@ export function createConsentAnswer(params: {
       // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-apply:p1:inst-ap-own-pair
       // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-new-pair
       // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-record
-      discardUnsaved((request) => request.kind === 'reset');
       params.resetFound();
       // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-record
       // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-new-pair
@@ -344,14 +343,14 @@ export function createConsentAnswer(params: {
   // A write whose writer threw or returned a promise after its read inside the lock: what it read is
   // applied as the stored path applies it, a missed reset and a missed denial with the discard of the
   // own changes asked before it, and the markers read are taken as applied; the state it tried to
-  // store is not applied. The failed change itself is not kept when those discards drop it.
+  // store is not applied. The failed change itself is not kept when the denial's discard drops it; a
+  // failed own reset is always kept for another try.
   const applyFailedWriteRead = (request: ConsentWriteRequest, read: AppliedMarkers): void => {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store-failed
     if (applied === undefined) {
       applied = read;
       return;
     }
-    const resetMissed = read.reset !== applied.reset;
     applyMissedReset(read);
     learnRevocation(read);
     if (applyMissedDenial(read)) {
@@ -361,7 +360,7 @@ export function createConsentAnswer(params: {
       request.kind === 'consent' &&
       request.state !== 'denied' &&
       (askedUnder.get(request) ?? learnedDenials) < learnedDenials;
-    if ((resetMissed && request.kind === 'reset') || droppedByDenial) {
+    if (droppedByDenial) {
       superseded.add(request);
     }
     applied = read;

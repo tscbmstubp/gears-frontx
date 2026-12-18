@@ -472,6 +472,41 @@ describe('attempts and sequence numbers', () => {
     expect(data(got[3]).attempt_id).toBe(data(got[2]).attempt_id);
   });
 
+  // The limit beside `start` during a dispatch: the reset a handler asked for waits in the gate's
+  // queue, so a start after it in the same handler takes the earlier generation and is ended.
+  it('a start a handler calls after resetIdentity() in the same handler is ended when the queued reset runs', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    quietConsole();
+    const answer = sharedAnswer({ state: 'granted', revocation: 'r0', reset: 'x0' });
+    const ref: { tracker?: TelemetryFlowTracker; telemetry?: ReturnType<typeof client>['telemetry'] } = {};
+    const { telemetry, records } = client({
+      consent: consentOptions(answer),
+      verbose: true,
+      connector: {
+        onRecord: (record) => {
+          records.push(record);
+          if (record.name === 'p1') {
+            ref.telemetry?.resetIdentity();
+            ref.tracker?.start();
+          }
+        },
+      },
+    });
+    ref.telemetry = telemetry;
+    settle();
+    ref.tracker = telemetry.createFlowTracker({ flowId: 'checkout', steps: ['address', 'payment'] });
+    telemetry.logEvent('p1');
+    const refusedBefore = error.mock.calls.filter((call) => String(call[0]).includes('refused')).length;
+    ref.tracker.stepViewed('payment');
+    ref.tracker.complete();
+    settle();
+    expect(error.mock.calls.filter((call) => String(call[0]).includes('refused')).length - refusedBefore).toBe(2);
+    expect(flows(records)).toEqual([]);
+    ref.tracker.start();
+    settle();
+    expect(flows(records).map((r) => [r.name, data(r).sequence_number])).toEqual([['frontx.flow_started', 1]]);
+  });
+
   it('a grant and a change to unknown leave an open attempt open', () => {
     quietConsole();
     const answer = sharedAnswer({ state: 'granted', revocation: 'r0', reset: 'x0' });
@@ -491,6 +526,21 @@ describe('attempts and sequence numbers', () => {
       ['frontx.flow_completed', 3],
     ]);
     expect(new Set(got.map((r) => data(r).attempt_id)).size).toBe(1);
+  });
+
+  // Consent does not govern the collector, so a denial there starts no generation.
+  it('a denial in a client without application connectors leaves the open attempt open', () => {
+    quietConsole();
+    const { telemetry } = client({ collectorOnly: true });
+    const tracker = telemetry.createFlowTracker({ flowId: 'checkout', steps: ['address', 'payment'] });
+    tracker.start();
+    telemetry.setConsent('denied');
+    tracker.stepViewed('payment');
+    telemetry.destroy();
+    expect(postedNames().filter((n) => n.startsWith('frontx.flow_'))).toEqual([
+      'frontx.flow_started',
+      'frontx.flow_step_viewed',
+    ]);
   });
 
   it('a reset in a client without application connectors ends the open attempt', () => {

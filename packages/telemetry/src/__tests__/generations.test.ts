@@ -107,9 +107,25 @@ describe('the generation: what starts one', () => {
     expect(w.gate.accessor.generation()).toBe(1);
   });
 
+  it('the gate of a client without application connectors starts no generation on a denial', () => {
+    const gate = createConsentGate({ inspector: { notice: () => undefined }, hasRecordHandler: false, applicationConnectors: false });
+    const dispatch = createConnectorDispatch([]);
+    dispatch.open();
+    gate.setConsent('denied', {
+      dispatchRecord: dispatch.dispatchRecord,
+      dispatchConsentChange: dispatch.dispatchConsentChange,
+      dispatchIdentityChange: dispatch.dispatchIdentityChange,
+      isDispatchOpen: () => true,
+      logger: { logError: vi.fn() },
+      isDestroyed: () => false,
+    });
+    expect(gate.effectiveState()).toBe('denied');
+    expect(gate.accessor.generation()).toBe(0);
+  });
+
   it('the gate of a client without application connectors keeps a generation, and a reset raises it', () => {
     // Built as the client builds it with no connectors: no identifier store, no lock.
-    const gate = createConsentGate({ inspector: { notice: () => undefined }, hasRecordHandler: false });
+    const gate = createConsentGate({ inspector: { notice: () => undefined }, hasRecordHandler: false, applicationConnectors: false });
     const dispatch = createConnectorDispatch([]);
     dispatch.open();
     gate.resetIdentity({
@@ -636,5 +652,92 @@ describe('a client: the consent write applies the markers it read', () => {
     settle();
     expect(c.log).toContain('A:consent:granted');
     expect(c.names().filter((name) => name.startsWith('mid'))).toEqual([]);
+  });
+});
+
+// An own reset is never dropped because another tab's reset was found: the found reset is applied,
+// and the own reset is still written, so its marker reaches the other tabs.
+describe("two clients: an own reset survives another tab's reset found before it was stored", () => {
+  const twoTabs = () => {
+    for (const method of ['groupCollapsed', 'log', 'groupEnd', 'info', 'error'] as const) {
+      vi.spyOn(console, method).mockImplementation(() => {});
+    }
+    const answer = sharedAnswer({ state: 'granted', revocation: 'r0', reset: 'x0' });
+    const log: string[] = [];
+    const make = (tag: string) =>
+      createTelemetryWithBuildKind(
+        {
+          appName: 'app',
+          appVersion: '1',
+          autocapture: false,
+          navigationCapture: false,
+          connectors: [
+            {
+              onRecord: (r) => void log.push(`${tag}rec:${r.name}:${String((r as { context_user_id?: unknown }).context_user_id)}`),
+              onIdentityChange: (id) => void log.push(`${tag}id:${String(id)}`),
+            },
+          ],
+          consent: consentOptions(answer),
+        } as TelemetryConfig,
+        'production',
+      );
+    const a = make('A:');
+    const b = make('B:');
+    a.start();
+    b.start();
+    settle();
+    return { answer, log, a, b };
+  };
+  // Lets the backup checks run and every write finish, a few times over.
+  const quiesce = (answer: SharedAnswer) => {
+    answer.failWrites(false);
+    for (let round = 0; round < 5; round += 1) {
+      vi.advanceTimersByTime(1100);
+      settle();
+    }
+  };
+  const assertOwnResetReached = (w: ReturnType<typeof twoTabs>, bMarker: string) => {
+    // The stored marker is one this tab wrote after the other tab's, so the other tab applies it.
+    expect(w.answer.stored().reset).not.toBe(bMarker);
+    expect(w.answer.stored().reset).not.toBe('x0');
+    expect(w.answer.writes.map((write) => write.reset)).toContain(w.answer.stored().reset);
+    const bIds = w.log.filter((line) => line.startsWith('B:id:'));
+    expect(bIds.slice(bIds.indexOf('B:id:u2'))).toEqual(['B:id:u2', 'B:id:undefined']);
+    w.log.length = 0;
+    w.b.logEvent('later');
+    settle();
+    expect(w.log).toContain('B:rec:later:undefined');
+  };
+
+  it("a failed own reset write that read the other tab's reset is still written later", () => {
+    vi.useFakeTimers({ now: new Date('2030-01-01T00:00:00Z').getTime() });
+    const w = twoTabs();
+    // Tab B resets and identifies u2; tab A has not read B's marker yet.
+    w.b.resetIdentity();
+    settle();
+    const bMarker = w.answer.stored().reset;
+    w.b.identify('u2');
+    w.a.resetIdentity();
+    w.answer.failWrites(true);
+    settle();
+    quiesce(w.answer);
+    assertOwnResetReached(w, bMarker);
+  });
+
+  it("an unsaved own reset is still written after a check finds the other tab's reset", () => {
+    vi.useFakeTimers({ now: new Date('2030-01-01T00:00:00Z').getTime() });
+    const w = twoTabs();
+    w.a.resetIdentity();
+    w.answer.failWrites(true);
+    // A's write reads the stored answer unchanged and fails: its reset is unsaved.
+    settle();
+    w.answer.failWrites(false);
+    w.b.resetIdentity();
+    settle();
+    const bMarker = w.answer.stored().reset;
+    w.b.identify('u2');
+    // A's next check finds B's reset while its own is unsaved.
+    quiesce(w.answer);
+    assertOwnResetReached(w, bMarker);
   });
 });
