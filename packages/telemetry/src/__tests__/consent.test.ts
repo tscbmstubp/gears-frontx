@@ -6,10 +6,10 @@ import type { BuildKind } from '../build/kind';
 import { createConsentGate, type IdentityDeps } from '../connectors/consentGate';
 import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
-import type { TelemetryService } from '../services/types';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import type { TelemetryConfig } from '../utils/types';
-import { nothingStored, ownStoredAnswer } from './helpers/consentSource';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
+import { settle } from './helpers/settle';
 
 const baseConfig: TelemetryConfig = {
   appName: 'app',
@@ -64,16 +64,16 @@ afterEach(() => {
 
 describe.each<BuildKind>(['production', 'development'])('consent through the client (%s)', (buildKind) => {
   function client(calls: Call[], extra: Partial<TelemetryConfig> = {}, connector?: TelemetryConnector) {
-    const stored = ownStoredAnswer<TelemetryService>();
-    return stored.follow(createTelemetryWithBuildKind(
+    const stored = sharedAnswer();
+    return createTelemetryWithBuildKind(
       {
         ...baseConfig,
         connectors: [connector ?? recordingConnector(calls)],
         ...extra,
-        consent: { source: stored.source, ...extra.consent },
+        consent: consentOptions(stored, extra.consent),
       },
       buildKind,
-    ));
+    );
   }
 
   it('no record and no identity reach a connector before a grant', () => {
@@ -100,6 +100,13 @@ describe.each<BuildKind>(['production', 'development'])('consent through the cli
     telemetry.setConsent('granted');
     telemetry.logEvent('three');
 
+    // The grant passes the consent change and the held identity inside the call, and no record;
+    // the record made while records are pending goes behind them.
+    expect(visible(calls, ['one', 'two', 'three'])).toEqual([
+      { handler: 'onConsentChange', value: 'granted' },
+      { handler: 'onIdentityChange', value: 'user-1' },
+    ]);
+    settle();
     expect(visible(calls, ['one', 'two', 'three'])).toEqual([
       { handler: 'onConsentChange', value: 'granted' },
       { handler: 'onIdentityChange', value: 'user-1' },
@@ -121,6 +128,7 @@ describe.each<BuildKind>(['production', 'development'])('consent through the cli
     calls.length = 0;
 
     telemetry.setConsent('granted');
+    settle();
 
     const released = visible(calls, names)
       .filter((c) => c.handler === 'onRecord')
@@ -298,8 +306,9 @@ describe.each<BuildKind>(['production', 'development'])('consent through the cli
       name: 'parting',
       setup: (ctx) => ctx.addHook('destroy', () => telemetry.logEvent('parting_event')),
     });
-    telemetry.setConsent('granted');
     telemetry.start();
+    telemetry.setConsent('granted');
+    settle();
     calls.length = 0;
     telemetry.destroy();
 
@@ -349,7 +358,7 @@ describe.each<BuildKind>(['production', 'development'])('consent through the cli
       },
     };
     const telemetry = createTelemetryWithBuildKind(
-      { ...baseConfig, verbose: true, connectors: [throwing, recordingConnector(calls)], consent: { source: nothingStored } },
+      { ...baseConfig, verbose: true, connectors: [throwing, recordingConnector(calls)], consent: consentOptions(sharedAnswer()) },
       buildKind,
     );
     telemetry.start();

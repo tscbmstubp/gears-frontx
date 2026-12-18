@@ -8,7 +8,8 @@ import { createErrorListeners } from '../interaction/errorListeners';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import type { TelemetryConsentOptions } from '../utils/types';
-import { nothingStored } from './helpers/consentSource';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
+import { settle } from './helpers/settle';
 
 const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({}) });
 
@@ -57,7 +58,7 @@ function client(options: Options = {}) {
       autocapture: false,
       navigationCapture: false,
       url: 'https://collector.test/events',
-      consent: options.consent ?? { unsetCountsAsGranted: true, source: nothingStored },
+      consent: options.consent ?? consentOptions(sharedAnswer(), { unsetCountsAsGranted: true }),
       connectors: options.collectorOnly ? [] : [connector],
       verbose: options.verbose,
     } as never,
@@ -189,11 +190,12 @@ describe('dialog and action records', () => {
 
   it('are held while consent is unknown and reach the connector on a grant', () => {
     quietConsole();
-    const { telemetry, records } = client({ consent: { source: nothingStored } });
+    const { telemetry, records } = client({ consent: consentOptions(sharedAnswer()) });
     telemetry.recordDialogOpened('delete_user');
     telemetry.recordAction('delete_user.confirm', 'destructive');
     expect(records.filter((r) => r.name.startsWith('frontx.'))).toEqual([]);
     telemetry.setConsent('granted');
+    settle();
     expect(records.filter((r) => r.name.startsWith('frontx.')).map((r) => r.name)).toEqual([
       'frontx.dialog_opened',
       'frontx.action_performed',

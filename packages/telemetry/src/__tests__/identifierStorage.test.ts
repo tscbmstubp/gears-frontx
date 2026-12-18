@@ -9,11 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
-import type { TelemetryService } from '../services/types';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import type { LogEvent, TelemetryConfig, TelemetryPlugin } from '../utils/types';
 import { DEVICE_KEY, SESSION_KEY, storageStandIn, storedSession } from './helpers/storageStandIn';
-import { ownStoredAnswer } from './helpers/consentSource';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
 
 const T0 = new Date('2030-01-01T00:00:00Z').getTime();
 const MINUTE = 60_000;
@@ -81,19 +80,33 @@ function harness(
       consentCalls.push({ state, keys: [...stand.data.keys()].sort() });
     },
   };
-  const owned = ownStoredAnswer<TelemetryService>();
-  const telemetry = owned.follow(
-    createTelemetryWithBuildKind(
-      {
-        ...baseConfig,
-        connectors: options.connectors ?? [connector],
-        ...options.config,
-        consent: { source: owned.source, ...options.config?.consent },
-      },
-      'development',
-    ).plugin(probe),
-  );
+  const owned = sharedAnswer();
+  const telemetry = createTelemetryWithBuildKind(
+    {
+      ...baseConfig,
+      connectors: options.connectors ?? [connector],
+      ...options.config,
+      consent: consentOptions(owned, options.config?.consent),
+    },
+    'development',
+  ).plugin(probe);
   built.push(telemetry);
+  // A state the application sets before start is replaced by the answer the source returns at
+  // start, so a test that means 'granted before start' has that answer stored, as an earlier
+  // visit would have left it. After start the client's own consent write stores each call.
+  let started = false;
+  const start = telemetry.start;
+  telemetry.start = () => {
+    started = true;
+    return start();
+  };
+  const setConsent = telemetry.setConsent;
+  telemetry.setConsent = (state) => {
+    if (!started && (state === 'unknown' || state === 'granted' || state === 'denied')) {
+      owned.store({ ...owned.stored(), state });
+    }
+    setConsent(state);
+  };
   const record = () => {
     const made = logEvent?.('probe');
     return made && { session: made.context_session_id, device: made.context_device_id };

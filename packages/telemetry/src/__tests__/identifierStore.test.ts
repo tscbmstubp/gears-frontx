@@ -564,3 +564,119 @@ describe('the store of a client without application connectors', () => {
     expect(store.getSession()).toBeUndefined();
   });
 });
+
+// The store's pause, which the consent gate's pause tells it: cpt-frontx-telemetry-dod-consent-gate-pause
+describe('the pause', () => {
+  it('keeps its values in memory and neither reads, writes nor removes stored ones', () => {
+    const { store, calls, data } = setup({ [DEVICE_KEY]: 'old-device', [SESSION_KEY]: storedSession('old', T0 - 1000) });
+    store.start('granted');
+    const device = store.getDeviceId();
+    calls.length = 0;
+    store.pause();
+    store.refreshSession();
+    store.getSession();
+    store.resetIdentity();
+    store.consentState('granted');
+    store.consentState('unknown');
+    expect(calls).toEqual([]);
+    expect(store.internals().mode).toBe('storage');
+    expect(store.getDeviceId()).not.toBe(device);
+    expect(data.get(DEVICE_KEY)).toBe('old-device');
+  });
+
+  it('applies a denial told to it during the pause: both keys are removed at once', () => {
+    const { store, data } = setup({ [DEVICE_KEY]: 'old-device', [SESSION_KEY]: storedSession('old', T0 - 1000) });
+    store.start('granted');
+    store.pause();
+    store.consentState('denied');
+    expect(store.internals().mode).toBe('memory');
+    expect(data.has(DEVICE_KEY)).toBe(false);
+    expect(data.has(SESSION_KEY)).toBe(false);
+  });
+
+  it('gives a store that never started its first mode at the end of the pause', () => {
+    const granted = setup({ [DEVICE_KEY]: 'old-device' });
+    granted.store.pause();
+    expect(granted.calls).toEqual([]);
+    granted.store.endPause('granted');
+    expect(granted.store.internals().mode).toBe('storage');
+    expect(granted.store.getDeviceId()).toBe('old-device');
+
+    const unknown = setup({ [DEVICE_KEY]: 'old-device' });
+    unknown.store.pause();
+    unknown.store.endPause('unknown');
+    expect(unknown.store.internals().mode).toBe('memory');
+    expect(unknown.data.has(DEVICE_KEY)).toBe(false);
+  });
+
+  it('gives a started store the mode the answer gives at the end of the pause', () => {
+    const { store } = setup();
+    store.start('granted');
+    store.pause();
+    store.endPause('unknown');
+    expect(store.internals().mode).toBe('memory');
+    store.pause();
+    store.endPause('granted');
+    expect(store.internals().mode).toBe('storage');
+  });
+
+  it('writes a pair a reset replaced during the pause when the pause ends in browser storage', () => {
+    const { store, data } = setup({ [DEVICE_KEY]: 'old-device' });
+    store.start('granted');
+    store.pause();
+    store.resetIdentity();
+    const replaced = store.getDeviceId();
+    expect(data.get(DEVICE_KEY)).toBe('old-device');
+    store.endPause('granted');
+    expect(data.get(DEVICE_KEY)).toBe(replaced);
+  });
+
+  it('does nothing in a store of a client without application connectors or after destroy', () => {
+    const shipped = setup({}, false);
+    shipped.store.pause();
+    shipped.store.endPause('granted');
+    expect(shipped.store.internals().mode).toBe('not-started');
+    const { store } = setup();
+    store.start('granted');
+    store.destroy();
+    store.pause();
+    store.endPause('granted');
+    expect(store.internals().mode).toBe('closed');
+  });
+});
+
+describe('a denial this tab missed', () => {
+  // cpt-frontx-telemetry-algo-consent-source-check (inst-chk-apply-denial): the store makes a new
+  // pair for the page and removes no stored key.
+  it('drops the pair in memory, makes a new one and removes neither stored key', () => {
+    const { store, data, calls } = setup();
+    store.start('granted');
+    store.refreshSession();
+    const before = { ...store.internals() };
+    const stored = { device: data.get(DEVICE_KEY), session: data.get(SESSION_KEY) };
+    expect(stored.device).toBeDefined();
+    calls.length = 0;
+    store.missedDenial();
+    const after = store.internals();
+    expect(after.mode).toBe('memory');
+    expect(after.deviceId).toBeDefined();
+    expect(after.deviceId).not.toBe(before.deviceId);
+    expect(after.session).toBeUndefined();
+    expect(calls.filter((call) => call.op === 'remove')).toEqual([]);
+    expect({ device: data.get(DEVICE_KEY), session: data.get(SESSION_KEY) }).toEqual(stored);
+  });
+
+  it('does nothing before start, after destroy, or in a store that does not follow consent', () => {
+    const early = setup();
+    early.store.missedDenial();
+    expect(early.store.internals().mode).toBe('not-started');
+    const closed = setup();
+    closed.store.start('granted');
+    closed.store.destroy();
+    closed.store.missedDenial();
+    expect(closed.store.internals().mode).toBe('closed');
+    const shipped = setup({}, false);
+    shipped.store.missedDenial();
+    expect(shipped.store.internals().mode).toBe('not-started');
+  });
+});

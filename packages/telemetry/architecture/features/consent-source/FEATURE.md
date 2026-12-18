@@ -4,7 +4,7 @@ description: Feature specification of the telemetry consent answer: the consent 
 
 # Feature: Consent Source
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-consent-source`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-consent-source`
 
 <!-- toc -->
 
@@ -66,7 +66,7 @@ A few terms used throughout:
 - The time of the last check is the time on the monotonic clock of the last consent check, failed reads included. The read at start sets it.
 - The consent write is the client's internal function that stores one change made in this tab, `cpt-frontx-telemetry-algo-consent-source-write`. It runs under the exclusive Web Lock whose name the shipped key builder, `getLocalStorageKey`, makes from the scope `consent` and the configured storage prefix: `telemetry_shop_consent` with the prefix `shop`, and `telemetry_consent` with no prefix. Every tab of one application computes the same name. The package offers this locked update, so the application never takes the lock itself. A write is outstanding from the call that asks for it until it has finished, whether it stored the change or failed.
 - The write line is the first-in, first-out queue of this tab's consent writes. Writes run one after the other, in call order.
-- An unsaved change is a change of this tab whose write has not succeeded. A failed write leaves it in this tab, and the next successful consent check writes it again, ahead of any write asked for later.
+- An unsaved change is a change of this tab whose write has not succeeded. A failed write leaves it in this tab, and a later successful consent check writes it again, ahead of any write asked for later. When the failed write has the consent gate schedule a release, the first consent check after that, normally the check that release runs, does not put the unsaved change back on the write line; the next successful check after it does, so a writer that keeps failing does not loop through releases, checks and writes.
 - The tab-set state is the last state the application set in this tab through `setConsent` after start. It equals the set state, except during a pause, where a grant or unknown is kept only as the tab-set state until the pause ends. It stays recorded until its write succeeds, so the consent check can keep it against a read with unchanged markers. The effective-state algorithm of the consent gate reads the set state, never the tab-set state.
 - The consent check is `cpt-frontx-telemetry-algo-consent-source-check`: one read and the comparison of its markers with the applied markers.
 - The backup check is a `setInterval` of 1000 ms that runs the consent check while the page runs, together with a consent check on `visibilitychange` to visible and on `pageshow`, `cpt-frontx-telemetry-algo-consent-source-backup-check`.
@@ -81,7 +81,7 @@ A few terms used throughout:
 How the parts connect:
 - The consent options carry `consentSource` and `consentWriter` beside `unsetCountsAsGranted` and `holdWhileUnknown`. The configuration type requires both when application connectors are supplied. A client without application connectors needs neither, and never reads or writes one it is given; nothing in this feature applies to it.
 - The client decides when it is created whether its gate is locked for a missing source, a missing writer or a missing Web Locks API, and at the read at start whether it is locked for an incomplete snapshot, using `cpt-frontx-telemetry-algo-consent-source-lock`. The gate reads the lock before every read of the effective state.
-- In a client that is not locked, start runs the tab-sync lifecycle's channel open, `inst-lc-open` of `cpt-frontx-telemetry-flow-tab-sync-lifecycle`, then the read at start, `cpt-frontx-telemetry-algo-consent-source-start-read`, before `cpt-frontx-telemetry-algo-consent-gate-start-pass`. The read gives its state to the gate as its set state, replacing any state set before start, and sets the baseline. The start pass then gives the identifier store its first mode and every connector the effective state once. A reset called before start is written after the start pass. At the end of start the client starts its backup check.
+- In a client that is not locked, start runs the tab-sync lifecycle's channel open, `inst-lc-open` of `cpt-frontx-telemetry-flow-tab-sync-lifecycle`, then the read at start, `cpt-frontx-telemetry-algo-consent-source-start-read`, before `cpt-frontx-telemetry-algo-consent-gate-start-pass`. The read gives its state to the gate as its set state, replacing any state set before start, and sets the baseline. The start pass then gives the identifier store its first mode and every connector the effective state once. A reset called before start is written after the start pass. The client starts its backup check right after the consent gate's start pass and the check that the client was not destroyed in it, before the page-lifecycle listeners and the remaining start steps, so a start step that throws cannot leave a client that delivers records without it.
 - `setConsent` and `resetIdentity` take effect in this tab at once, through the consent gate. The client then stores the change through the consent write. After the write has finished, the client has tab sync announce it, unless a connector handler asked for it.
 - Tab sync hands the client every message from another tab, of either kind, at `inst-ap-consent` of `cpt-frontx-telemetry-algo-tab-sync-apply`. The client's entry for it, `cpt-frontx-telemetry-algo-consent-source-message-read`, runs the consent check. A message never sets the state or resets the identity by itself.
 - The consent gate has the client run the consent check before each release portion, before the page-hide pass, and before a record on the immediate path when the time of the last check is more than one second ago on the monotonic clock, as the consent-gate feature defines.
@@ -162,7 +162,7 @@ The read at start sits in the client's start after `inst-lc-open` and before `cp
 
 ### Application Starts A Client With A Consent Source
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-consent-source-start`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-consent-source-start`
 
 **Actor**: `cpt-frontx-telemetry-actor-application-developer`
 
@@ -188,18 +188,18 @@ The read at start sits in the client's start after `inst-lc-open` and before `cp
 - The start guards return early, for a missing `window`, a second start or a start after destroy: the source is not read.
 
 **Steps**:
-1. [ ] - `p1` - Developer creates the client with at least one application connector and supplies `consentSource` and `consentWriter` in the consent options - `inst-st-create`
-2. [ ] - `p1` - Developer may call `setConsent` before start; the gate handles the call as the consent-gate feature defines, the read at start replaces the state it set, and the call is neither written nor announced - `inst-st-before-start`
+1. [x] - `p1` - Developer creates the client with at least one application connector and supplies `consentSource` and `consentWriter` in the consent options - `inst-st-create`
+2. [x] - `p1` - Developer may call `setConsent` before start; the gate handles the call as the consent-gate feature defines, the read at start replaces the state it set, and the call is neither written nor announced - `inst-st-before-start`
 3. [x] - `p1` - Developer starts the client; after dispatch opens, the tab-sync lifecycle opens the channel at `inst-lc-open` of `cpt-frontx-telemetry-flow-tab-sync-lifecycle` - `inst-st-open`
-4. [ ] - `p1` - The client reads the source, gives the state read to the gate, replacing any state set before start, and takes the markers read as the baseline, using `cpt-frontx-telemetry-algo-consent-source-start-read` - `inst-st-read`
+4. [x] - `p1` - The client reads the source, gives the state read to the gate, replacing any state set before start, and takes the markers read as the baseline, using `cpt-frontx-telemetry-algo-consent-source-start-read` - `inst-st-read`
 5. [x] - `p1` - The consent gate's start pass gives the identifier store its first mode and every connector the effective state once, using `cpt-frontx-telemetry-algo-consent-gate-start-pass` - `inst-st-start-pass`
-6. [ ] - `p1` - Start goes on: a reset called before start is stored through the consent write and then announced, using `cpt-frontx-telemetry-algo-tab-sync-post-pending`, and the plugins are set up and the session is first read, under the state read at step `inst-st-read` - `inst-st-go-on`
-7. [ ] - `p1` - At the end of start, the client starts its backup check, using `cpt-frontx-telemetry-algo-consent-source-backup-check` - `inst-st-backup`
+6. [x] - `p1` - The client starts its backup check, using `cpt-frontx-telemetry-algo-consent-source-backup-check`, right after the consent gate's start pass and the check that the client was not destroyed in it, before the page-lifecycle listeners and the remaining start steps, so a start step that throws cannot leave a client that delivers records without it - `inst-st-backup`
+7. [x] - `p1` - Start goes on: a reset called before start is stored through the consent write and then announced, using `cpt-frontx-telemetry-algo-tab-sync-post-pending`, and the plugins are set up and the session is first read, under the state read at step `inst-st-read` - `inst-st-go-on`
 8. [x] - `p1` - **RETURN** the client from `start()`; a read that fails throws nothing - `inst-st-return`
 
 ### Consent Changes In Another Tab
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-consent-source-other-tab`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-consent-source-other-tab`
 
 **Actor**: `cpt-frontx-telemetry-actor-end-user`
 
@@ -220,17 +220,17 @@ The read at start sits in the client's start after `inst-lc-open` and before `cp
 - The gate throws while the check applies what it read on a message: tab sync logs the throw.
 
 **Steps**:
-1. [ ] - `p1` - Application calls `setConsent(state)` in the first tab; the change takes effect there at once, through `cpt-frontx-telemetry-algo-consent-gate-consent-change` - `inst-ot-store-then-call`
-2. [ ] - `p1` - The first tab's client stores the change through the consent write, using `cpt-frontx-telemetry-algo-consent-source-write`, and after the write has finished has tab sync announce a consent message - `inst-ot-announce`
+1. [x] - `p1` - Application calls `setConsent(state)` in the first tab; the change takes effect there at once, through `cpt-frontx-telemetry-algo-consent-gate-consent-change` - `inst-ot-store-then-call`
+2. [x] - `p1` - The first tab's client stores the change through the consent write, using `cpt-frontx-telemetry-algo-consent-source-write`, and after the write has finished has tab sync announce a consent message - `inst-ot-announce`
 3. [x] - `p1` - In a later task, the second tab's tab sync receives the message and hands it to its client, as `cpt-frontx-telemetry-algo-tab-sync-apply` defines - `inst-ot-hand-off`
-4. [ ] - `p1` - The second tab's client runs the consent check, using `cpt-frontx-telemetry-algo-consent-source-message-read`, and applies what it reads without announcing it - `inst-ot-read`
-5. [ ] - `p1` - **IF** no message arrives, the second tab's backup check runs the same consent check within one second while its page runs, using `cpt-frontx-telemetry-algo-consent-source-backup-check` - `inst-ot-backup`
+4. [x] - `p1` - The second tab's client runs the consent check, using `cpt-frontx-telemetry-algo-consent-source-message-read`, and applies what it reads without announcing it - `inst-ot-read`
+5. [x] - `p1` - **IF** no message arrives, the second tab's backup check runs the same consent check within one second while its page runs, using `cpt-frontx-telemetry-algo-consent-source-backup-check` - `inst-ot-backup`
 6. [x] - `p1` - The second tab's identifier store follows the effective state, as for any consent change, using `cpt-frontx-telemetry-algo-identifier-storage-consent-state` - `inst-ot-store-follows`
 7. [x] - `p1` - **RETURN** nothing to the application in either tab - `inst-ot-return`
 
 ### Application Supplies Connectors Without A Consent Source
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-consent-source-missing`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-consent-source-missing`
 
 **Actor**: `cpt-frontx-telemetry-actor-application-developer`
 
@@ -246,9 +246,9 @@ The read at start sits in the client's start after `inst-lc-open` and before `cp
 - The application destroys the locked client, before or after start: nothing is read, written or announced.
 
 **Steps**:
-1. [ ] - `p1` - Developer creates the client with at least one application connector and no consent source, no consent writer, or in a browser without the Web Locks API; the gate is locked when the client is created, using `cpt-frontx-telemetry-algo-consent-source-lock` - `inst-ms-create`
-2. [ ] - `p1` - Developer starts the client; start skips the channel open, shows the lock notice once in the development build, naming the cause, and reads nothing - `inst-ms-start`
-3. [ ] - `p1` - **IF** the gate was not locked when the client was created and the read at start returns an incomplete snapshot, the read at start locks the gate and tab sync closes the channel it opened, using `cpt-frontx-telemetry-algo-consent-source-lock` - `inst-ms-start-markers`
+1. [x] - `p1` - Developer creates the client with at least one application connector and no consent source, no consent writer, or in a browser without the Web Locks API; the gate is locked when the client is created, using `cpt-frontx-telemetry-algo-consent-source-lock` - `inst-ms-create`
+2. [x] - `p1` - Developer starts the client; start skips the channel open, shows the lock notice once in the development build, naming the cause, and reads nothing - `inst-ms-start`
+3. [x] - `p1` - **IF** the gate was not locked when the client was created and the read at start returns an incomplete snapshot, the read at start locks the gate and tab sync closes the channel it opened, using `cpt-frontx-telemetry-algo-consent-source-lock` - `inst-ms-start-markers`
 4. [x] - `p1` - The start pass passes the effective state denied to every connector once and shows no hint notice, as `cpt-frontx-telemetry-algo-consent-gate-start-pass` defines with the lock on top - `inst-ms-start-pass`
 5. [x] - `p1` - Application calls `setConsent` with any state; the effective state stays denied, so connectors receive nothing, as step `inst-chg-check-same` of `cpt-frontx-telemetry-algo-consent-gate-consent-change` defines, and nothing is announced - `inst-ms-set-consent`
 6. [x] - `p1` - **RETURN** nothing more; the lock lasts for the client's life - `inst-ms-return`
@@ -257,7 +257,7 @@ The read at start sits in the client's start after `inst-lc-open` and before `cp
 
 ### Reading The Source
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-source-read`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-source-read`
 
 The read at start, the consent check, the page-hide pass and the consent write all call this. It is the only place the client calls the source. It never throws into its caller.
 
@@ -267,16 +267,16 @@ The read at start, the consent check, the page-hide pass and the consent write a
 
 **Steps**:
 1. [x] - `p1` - **TRY** call the source with no argument. A consent call the source makes while it runs is applied when it is made, as any `setConsent` call is - `inst-rd-call`
-2. [ ] - `p1` - **CATCH** a throw: take a failed read as the result - `inst-rd-threw`
+2. [x] - `p1` - **CATCH** a throw: take a failed read as the result - `inst-rd-threw`
 3. [x] - `p1` - **IF** the source returned a promise, attach a rejection handler to it that does nothing more, so a later rejection is not an unhandled rejection. The client does not wait for it - `inst-rd-promise`
 4. [x] - `p1` - **IF** the client was destroyed while the source ran, **RETURN** no result, whether the source returned or threw; nothing is applied. A consent write that got its lock after destroy skips this step - `inst-rd-destroyed`
-5. [ ] - `p1` - **IF** the source returned a value that is not an object, is null, or whose `state` is not exactly `'unknown'`, `'granted'` or `'denied'`, take a failed read as the result - `inst-rd-invalid`
-6. [ ] - `p1` - **IF** the state is valid and `revocation` or `reset` is not a string, take an incomplete snapshot as the result. The read at start locks the gate for it; every other caller takes it as a failed read - `inst-rd-no-markers`
-7. [ ] - `p1` - **RETURN** the result: the snapshot `{ state, revocation, reset }` as read, with any other field ignored, an incomplete snapshot, or a failed read - `inst-rd-return`
+5. [x] - `p1` - **IF** the source returned a value that is not an object, is null, or whose `state` is not exactly `'unknown'`, `'granted'` or `'denied'`, take a failed read as the result - `inst-rd-invalid`
+6. [x] - `p1` - **IF** the state is valid and `revocation` or `reset` is not a string, take an incomplete snapshot as the result. The read at start locks the gate for it; every other caller takes it as a failed read - `inst-rd-no-markers`
+7. [x] - `p1` - **RETURN** the result: the snapshot `{ state, revocation, reset }` as read, with any other field ignored, an incomplete snapshot, or a failed read - `inst-rd-return`
 
 ### The Read At Start
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-source-start-read`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-source-start-read`
 
 The client's start calls this in a client with application connectors whose gate was not locked when the client was created. It begins after `inst-lc-open` of `cpt-frontx-telemetry-flow-tab-sync-lifecycle` and runs at the place `inst-lc-start-pass` of that flow names, before `cpt-frontx-telemetry-algo-consent-gate-start-pass`. It runs also when tab sync could not open its channel. The plugins' set-up and the first session read come later in start. The shipped start guards return before this point for a missing `window`, a second start and a start after destroy. A locked client and a client without application connectors do not call this.
 
@@ -289,16 +289,16 @@ The client's start calls this in a client with application connectors whose gate
 2. [x] - `p1` - Until start reaches the consent start pass, have the gate handle a `setConsent`, `identify` or `resetIdentity` call as one made before start, so nothing reaches a connector at the call - `inst-sr-calls-before-start`
 3. [x] - `p1` - Read the source, using `cpt-frontx-telemetry-algo-consent-source-read` - `inst-sr-read`
 4. [x] - `p1` - **IF** the read gave no result, because the source destroyed the client, **RETURN** nothing; start returns as for a destroy during start - `inst-sr-destroyed`
-5. [ ] - `p1` - Set the time of the last check to now, on the monotonic clock, whatever the read gave - `inst-sr-note-time`
-6. [ ] - `p1` - **IF** the read gave an incomplete snapshot, lock the gate, using `cpt-frontx-telemetry-algo-consent-source-lock`, and **RETURN** nothing; start goes on to the start pass of a locked gate - `inst-sr-check-no-markers`
-7. [ ] - `p1` - **IF** the read failed, start the client paused, using `cpt-frontx-telemetry-algo-consent-gate-pause`: the start pass then tells connectors unknown, nothing is held and nothing is passed, and the identifier store's first mode, the start hint and the baseline wait for the first successful read. **RETURN** nothing - `inst-sr-check-failed`
+5. [x] - `p1` - Set the time of the last check to now, on the monotonic clock, whatever the read gave - `inst-sr-note-time`
+6. [x] - `p1` - **IF** the read gave an incomplete snapshot, lock the gate, using `cpt-frontx-telemetry-algo-consent-source-lock`, and **RETURN** nothing; start goes on to the start pass of a locked gate - `inst-sr-check-no-markers`
+7. [x] - `p1` - **IF** the read failed, start the client paused, using `cpt-frontx-telemetry-algo-consent-gate-pause`: the start pass then tells connectors unknown, nothing is held and nothing is passed, and the identifier store's first mode, the start hint and the baseline wait for the first successful read. **RETURN** nothing - `inst-sr-check-failed`
 8. [x] - `p1` - Give the state read to the gate as its set state, replacing any state set before start. Nothing reaches a connector, the identifier store or tab sync at this step, and nothing is written or announced: the start pass that follows tells the store and every connector the effective state once. A throw from the gate here is not caught by this feature and reaches the caller of `start()` as a throw from the start pass does - `inst-sr-give-gate`
-9. [ ] - `p1` - Take the two markers read as the applied markers. This is the baseline: nothing is replayed, so a revocation or reset marker that differs from an empty one is not a missed denial or reset - `inst-sr-baseline`
+9. [x] - `p1` - Take the two markers read as the applied markers. This is the baseline: nothing is replayed, so a revocation or reset marker that differs from an empty one is not a missed denial or reset - `inst-sr-baseline`
 10. [x] - `p1` - **RETURN** nothing; start goes on to `cpt-frontx-telemetry-algo-consent-gate-start-pass` - `inst-sr-return`
 
 ### The Read On A Tab Message
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-source-message-read`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-source-message-read`
 
 This is the client's entry for a message from another tab, which step `inst-ap-consent` of `cpt-frontx-telemetry-algo-tab-sync-apply` calls once per message tab sync receives, of either kind. Tab sync's receipt check, `inst-rc-check-closed` of `cpt-frontx-telemetry-algo-tab-sync-receive`, already returns for a destroyed client, so this never runs after destroy. A browser delivers a message in a later task, so no gate operation is running when this starts. A locked client has no open channel, so this is never called there.
 
@@ -307,14 +307,14 @@ This is the client's entry for a message from another tab, which step `inst-ap-c
 **Output**: What the consent check read, applied without announcing it
 
 **Steps**:
-1. [ ] - `p1` - Run the consent check, using `cpt-frontx-telemetry-algo-consent-source-check`. The kind of the message makes no difference: a consent message and a reset message both only make the tab compare markers - `inst-mr-read`
+1. [x] - `p1` - Run the consent check, using `cpt-frontx-telemetry-algo-consent-source-check`. The kind of the message makes no difference: a consent message and a reset message both only make the tab compare markers - `inst-mr-read`
 2. [x] - `p1` - **IF** the source destroyed the client while it ran, **RETURN** nothing - `inst-mr-destroyed`
-3. [ ] - `p1` - The message itself sets no state and resets no identity. With unchanged markers and the same state, the check has no effect, so a forged message of either kind changes nothing - `inst-mr-apply`
+3. [x] - `p1` - The message itself sets no state and resets no identity. With unchanged markers and the same state, the check has no effect, so a forged message of either kind changes nothing - `inst-mr-apply`
 4. [x] - `p1` - **RETURN** nothing. A throw from the gate reaches tab sync, which logs it, as step `inst-ap-failed` of `cpt-frontx-telemetry-algo-tab-sync-apply` defines - `inst-mr-return`
 
 ### The Consent Check
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-source-check`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-source-check`
 
 The client runs this on every tab message, on each tick of the backup check, on `visibilitychange` to visible and on `pageshow`, before each release portion, before the page-hide pass, inside destroy before its page-hide pass, and before a record on the immediate path when the time of the last check is more than one second ago on the monotonic clock. A client without application connectors and a locked client never run it. A change the check applies is never stored or announced.
 
@@ -323,29 +323,29 @@ The client runs this on every tab message, on each tick of the backup check, on 
 **Output**: The gate paused, or what was read applied in order: a missed reset, a missed denial, then the state read; and the markers read taken as applied
 
 **Steps**:
-1. [ ] - `p1` - **IF** the gate is locked or closed, or the client is destroyed and this is not the check destroy runs before its page-hide pass, **RETURN** nothing - `inst-chk-check-closed`
-2. [ ] - `p1` - **IF** a consent write of this tab is outstanding, **RETURN** nothing for now; the check runs once the write has finished. The check inside destroy and the page-hide pass do not wait, and read as `cpt-frontx-telemetry-algo-consent-gate-page-hide-pass` defines - `inst-chk-wait-write`
-3. [ ] - `p1` - Read the source, using `cpt-frontx-telemetry-algo-consent-source-read` - `inst-chk-read`
-4. [ ] - `p1` - Set the time of the last check to now, on the monotonic clock. A failed read counts as a check - `inst-chk-note-time`
-5. [ ] - `p1` - **IF** the read gave no result, because the source destroyed the client, **RETURN** nothing - `inst-chk-destroyed`
-6. [ ] - `p1` - **IF** the read failed, or gave an incomplete snapshot, pause the gate, using `cpt-frontx-telemetry-algo-consent-gate-pause`, change nothing else, and **RETURN** nothing - `inst-chk-failed`
-7. [ ] - `p1` - **IF** the gate is paused, end the pause at this read, using `cpt-frontx-telemetry-algo-consent-gate-pause`, which only marks the gate not paused and tells the identifier store; the steps below apply what was read as usual - `inst-chk-end-pause`
-8. [ ] - `p1` - **IF** no baseline is set yet, because the read at start failed, take the markers read as the applied markers without replaying anything, and go on to step `inst-chk-apply-state` - `inst-chk-first-baseline`
-9. [ ] - `p1` - **IF** the reset marker read differs from the applied reset marker, this tab missed a reset - `inst-chk-check-reset`
-   1. [ ] - `p1` - Apply the reset once, as a reset from another tab, through `cpt-frontx-telemetry-algo-consent-gate-identity-reset`, without announcing it. The identifier store makes this tab's own new pair. An unsaved reset of this tab is replaced by this one and is not written - `inst-chk-apply-reset`
-10. [ ] - `p1` - **IF** the revocation marker read differs from the applied revocation marker and the effective state is not denied, this tab missed a denial - `inst-chk-check-revocation`
-    1. [ ] - `p1` - Apply the denial it missed, whatever state was read: the consent gate closes delivery, empties the pending list, clears the identity and tells connectors denied, and the identifier store makes a new pair for the page without removing the stored pair for this reason. An unsaved grant or unknown of this tab is discarded - `inst-chk-apply-denial`
-11. [ ] - `p1` - Apply the state read - `inst-chk-apply-state`
-    1. [ ] - `p1` - **IF** an unsaved change of this tab is waiting and both markers are unchanged, keep the tab-set state, and have the consent write store the unsaved change again, ahead of any write asked for later; the state read does not replace it - `inst-chk-keep-unsaved`
-    2. [ ] - `p1` - **ELSE IF** an unsaved denial of this tab is waiting, keep it, and have the consent write store it again, ahead of any write asked for later - `inst-chk-keep-unsaved-denial`
-    3. [ ] - `p1` - **ELSE IF** the state read differs from the effective state, apply it through `cpt-frontx-telemetry-algo-consent-gate-consent-change`, as a state the consent check applies, and nothing is announced. Connectors receive a consent change only when the effective state changes, so unknown read with `unsetCountsAsGranted` on and an effective state of granted tells them nothing. **ELSE**, when the state read is not granted, tell the identifier store the effective state again - `inst-chk-apply-read`
-12. [ ] - `p1` - **IF** the pause ended at this read and the application supplied an identity during the pause, handle that identity under the effective state now, as steps `inst-sp-kept-granted`, `inst-sp-kept-unknown` and `inst-sp-kept-denied` of `cpt-frontx-telemetry-algo-consent-gate-start-pass` handle a kept identity - `inst-chk-pause-identity`
-13. [ ] - `p1` - Take the markers read as the applied markers - `inst-chk-take-markers`
-14. [ ] - `p1` - **RETURN** nothing - `inst-chk-return`
+1. [x] - `p1` - **IF** the gate is locked or closed, or the client is destroyed and this is not the check destroy runs before its page-hide pass, **RETURN** nothing - `inst-chk-check-closed`
+2. [x] - `p1` - **IF** a consent write of this tab is outstanding, **RETURN** nothing for now; the check runs once the write has finished. The check inside destroy and the page-hide pass do not wait, and read as `cpt-frontx-telemetry-algo-consent-gate-page-hide-pass` defines - `inst-chk-wait-write`
+3. [x] - `p1` - Read the source, using `cpt-frontx-telemetry-algo-consent-source-read` - `inst-chk-read`
+4. [x] - `p1` - Set the time of the last check to now, on the monotonic clock. A failed read counts as a check - `inst-chk-note-time`
+5. [x] - `p1` - **IF** the read gave no result, because the source destroyed the client, **RETURN** nothing - `inst-chk-destroyed`
+6. [x] - `p1` - **IF** the read failed, or gave an incomplete snapshot, pause the gate, using `cpt-frontx-telemetry-algo-consent-gate-pause`, change nothing else, and **RETURN** nothing - `inst-chk-failed`
+7. [x] - `p1` - **IF** the gate is paused, end the pause at this read, using `cpt-frontx-telemetry-algo-consent-gate-pause`, which only marks the gate not paused and tells the identifier store; the steps below apply what was read as usual - `inst-chk-end-pause`
+8. [x] - `p1` - **IF** no baseline is set yet, because the read at start failed, take the markers read as the applied markers without replaying anything, and go on to step `inst-chk-apply-state` - `inst-chk-first-baseline`
+9. [x] - `p1` - **IF** the reset marker read differs from the applied reset marker, this tab missed a reset - `inst-chk-check-reset`
+   1. [x] - `p1` - Apply the reset once, as a reset from another tab, through `cpt-frontx-telemetry-algo-consent-gate-identity-reset`, without announcing it. The identifier store makes this tab's own new pair. An unsaved reset of this tab is replaced by this one and is not written - `inst-chk-apply-reset`
+10. [x] - `p1` - **IF** the revocation marker read differs from the applied revocation marker and the effective state is not denied, this tab missed a denial - `inst-chk-check-revocation`
+    1. [x] - `p1` - Apply the denial it missed, whatever state was read: the consent gate closes delivery, empties the pending list, clears the identity and tells connectors denied, and the identifier store makes a new pair for the page without removing the stored pair for this reason. An unsaved grant or unknown of this tab is discarded - `inst-chk-apply-denial`
+11. [x] - `p1` - Apply the state read - `inst-chk-apply-state`
+    1. [x] - `p1` - **IF** an unsaved change of this tab is waiting and both markers are unchanged, keep the tab-set state, and have the consent write store the unsaved change again, ahead of any write asked for later, unless this is the first check after a failed write had a release scheduled at step `inst-wr-schedule`; the state read does not replace it - `inst-chk-keep-unsaved`
+    2. [x] - `p1` - **ELSE IF** an unsaved denial of this tab is waiting, keep it, and have the consent write store it again, ahead of any write asked for later, unless this is the first check after a failed write had a release scheduled at step `inst-wr-schedule` - `inst-chk-keep-unsaved-denial`
+    3. [x] - `p1` - **ELSE IF** the state read differs from the effective state, apply it through `cpt-frontx-telemetry-algo-consent-gate-consent-change`, as a state the consent check applies, and nothing is announced. Connectors receive a consent change only when the effective state changes, so unknown read with `unsetCountsAsGranted` on and an effective state of granted tells them nothing. **ELSE**, when the state read is not granted, tell the identifier store the effective state again - `inst-chk-apply-read`
+12. [x] - `p1` - **IF** the pause ended at this read and the application supplied an identity during the pause, handle that identity under the effective state now, as steps `inst-sp-kept-granted`, `inst-sp-kept-unknown` and `inst-sp-kept-denied` of `cpt-frontx-telemetry-algo-consent-gate-start-pass` handle a kept identity - `inst-chk-pause-identity`
+13. [x] - `p1` - Take the markers read as the applied markers - `inst-chk-take-markers`
+14. [x] - `p1` - **RETURN** nothing - `inst-chk-return`
 
 ### The Consent Write
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-source-write`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-source-write`
 
 The client runs this for every valid `setConsent` call made after start, and for every `resetIdentity()` call, in a client with application connectors whose gate is not locked. Resets called before start give one write after the consent gate's start pass. A consent state set before start is not written. The consent gate has already applied the change in this tab when this begins, and the call that asked has returned without waiting for it. `crypto.randomUUID` makes every marker the client changes: the reset marker at the reset call, or, for resets called before start, when their one write runs; the revocation marker inside the lock.
 
@@ -354,44 +354,44 @@ The client runs this for every valid `setConsent` call made after start, and for
 **Output**: The snapshot stored through the writer and the change announced; or an unsaved change kept in this tab for a later try
 
 **Steps**:
-1. [ ] - `p1` - Add the write to the end of the write line, so writes run in call order. The write is outstanding from now until it has finished. While it is outstanding, the consent check and the release wait - `inst-wr-queue`
-2. [ ] - `p1` - Request the exclusive Web Lock named, by `getLocalStorageKey`, from the scope `consent` and the configured storage prefix. The browser grants it in a later task - `inst-wr-lock`
-3. [ ] - `p1` - Inside the lock, read the snapshot, using `cpt-frontx-telemetry-algo-consent-source-read`. When the client was destroyed before the lock was granted, the read skips step `inst-rd-destroyed` and gives what the source returned - `inst-wr-read`
-4. [ ] - `p1` - **IF** the read fails or gives an incomplete snapshot, release the lock. **IF** the client is destroyed, **RETURN** nothing; nothing is stored. Otherwise log the failure through the shipped logger, have the dev inspector show a notice that the change could not be stored, keep the change as an unsaved change, mark the write finished, and go on at step `inst-wr-run-check` - `inst-wr-read-failed`
-5. [ ] - `p1` - Build the next snapshot. A consent change keeps the reset marker read and sets the state; it makes a new revocation marker when the state goes into denied from a stored state that is not denied, and keeps the revocation marker read otherwise. A reset keeps the state and the revocation marker read and sets its reset marker - `inst-wr-build`
-6. [ ] - `p1` - **TRY** store the next snapshot through the writer - `inst-wr-store`
-7. [ ] - `p1` - **CATCH** a writer that throws: handle it as step `inst-wr-read-failed` does - `inst-wr-store-failed`
-8. [ ] - `p1` - Release the lock and mark the write finished. No network call and no connector handler ran inside the lock - `inst-wr-release`
-9. [ ] - `p1` - **IF** the client was destroyed meanwhile, **RETURN** nothing more: the change is stored, and no marker is applied, no callback is called, no connector is called and no message is posted. The other tabs learn the change from their own checks - `inst-wr-destroyed`
-10. [ ] - `p1` - **IF** no baseline is set yet, because the read at start failed, take the markers read inside the lock as the baseline and replay nothing - `inst-wr-baseline`
-11. [ ] - `p1` - **ELSE** compare the markers read inside the lock with the applied markers, and handle a difference as steps `inst-chk-check-reset` and `inst-chk-check-revocation` of `cpt-frontx-telemetry-algo-consent-source-check` do, except that the state applied last is the one this write stored. A reset write needs nothing more for a changed reset marker, because its own reset follows the one it missed - `inst-wr-compare`
-12. [ ] - `p1` - Take the markers this write stored as the applied markers; it stops being an unsaved change - `inst-wr-take`
-13. [ ] - `p1` - **IF** a connector handler did not ask for the change, have tab sync announce it, a consent message for a consent change and a reset message for a reset, using `cpt-frontx-telemetry-algo-tab-sync-announce`. A change a handler asked for is stored and not announced; the other tabs find it on their backup check - `inst-wr-announce`
-14. [ ] - `p1` - **IF** a consent check waited for this write and no write is left outstanding, run it now, using `cpt-frontx-telemetry-algo-consent-source-check` - `inst-wr-run-check`
-15. [ ] - `p1` - **IF** records are pending, the effective state is granted, the gate is not paused and no write is left outstanding, have the consent gate schedule a release portion, using `cpt-frontx-telemetry-algo-consent-gate-release` - `inst-wr-schedule`
-16. [ ] - `p1` - **RETURN** nothing - `inst-wr-return`
+1. [x] - `p1` - Add the write to the end of the write line, so writes run in call order. The write is outstanding from now until it has finished. While it is outstanding, the consent check and the release wait - `inst-wr-queue`
+2. [x] - `p1` - Request the exclusive Web Lock named, by `getLocalStorageKey`, from the scope `consent` and the configured storage prefix. The browser grants it in a later task - `inst-wr-lock`
+3. [x] - `p1` - Inside the lock, read the snapshot, using `cpt-frontx-telemetry-algo-consent-source-read`. When the client was destroyed before the lock was granted, the read skips step `inst-rd-destroyed` and gives what the source returned - `inst-wr-read`
+4. [x] - `p1` - **IF** the read fails or gives an incomplete snapshot, release the lock. **IF** the client is destroyed, **RETURN** nothing; nothing is stored. Otherwise log the failure through the shipped logger, have the dev inspector show a notice that the change could not be stored, keep the change as an unsaved change, mark the write finished, and go on at step `inst-wr-run-check` - `inst-wr-read-failed`
+5. [x] - `p1` - Build the next snapshot. A consent change keeps the reset marker read and sets the state; it makes a new revocation marker when the state goes into denied from a stored state that is not denied, and keeps the revocation marker read otherwise. A reset keeps the state and the revocation marker read and sets its reset marker - `inst-wr-build`
+6. [x] - `p1` - **TRY** store the next snapshot through the writer - `inst-wr-store`
+7. [x] - `p1` - **CATCH** a writer that throws: handle it as step `inst-wr-read-failed` does - `inst-wr-store-failed`
+8. [x] - `p1` - Release the lock and mark the write finished. No network call and no connector handler ran inside the lock - `inst-wr-release`
+9. [x] - `p1` - **IF** the client was destroyed meanwhile, **RETURN** nothing more: the change is stored, and no marker is applied, no callback is called, no connector is called and no message is posted. The other tabs learn the change from their own checks - `inst-wr-destroyed`
+10. [x] - `p1` - **IF** no baseline is set yet, because the read at start failed, take the markers read inside the lock as the baseline and replay nothing - `inst-wr-baseline`
+11. [x] - `p1` - **ELSE** compare the markers read inside the lock with the applied markers, and handle a difference as steps `inst-chk-check-reset` and `inst-chk-check-revocation` of `cpt-frontx-telemetry-algo-consent-source-check` do, except that the state applied last is the one this write stored. A reset write needs nothing more for a changed reset marker, because its own reset follows the one it missed - `inst-wr-compare`
+12. [x] - `p1` - Take the markers this write stored as the applied markers; it stops being an unsaved change - `inst-wr-take`
+13. [x] - `p1` - **IF** a connector handler did not ask for the change, have tab sync announce it, a consent message for a consent change and a reset message for a reset, using `cpt-frontx-telemetry-algo-tab-sync-announce`. A change a handler asked for is stored and not announced; the other tabs find it on their backup check - `inst-wr-announce`
+14. [x] - `p1` - **IF** a consent check waited for this write and no write is left outstanding, run it now, using `cpt-frontx-telemetry-algo-consent-source-check` - `inst-wr-run-check`
+15. [x] - `p1` - **IF** records are pending, the effective state is granted, the gate is not paused and no write is left outstanding, have the consent gate schedule a release portion, using `cpt-frontx-telemetry-algo-consent-gate-release`. After a failed write, when a release is scheduled or running, the first consent check after this step does not put the unsaved change back on the write line - `inst-wr-schedule`
+16. [x] - `p1` - **RETURN** nothing - `inst-wr-return`
 
 ### The Backup Check
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-source-backup-check`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-source-backup-check`
 
-The client starts this at the end of start, in a client with application connectors whose gate is not locked. Destroy stops it right after tab sync closes its channel. A browser can throttle or stop the timers of a hidden or suspended page; the check on `visibilitychange` to visible and on `pageshow` runs when such a page runs again, and the checks before each release portion and before a stale record on the immediate path keep anything from reaching a connector on a check older than one second.
+In a client with application connectors whose gate is not locked, the client starts this right after the consent gate's start pass and the check that the client was not destroyed in it, before the page-lifecycle listeners and the remaining start steps, so a start step that throws cannot leave a client that delivers records without it. Destroy stops it right after tab sync closes its channel. A browser can throttle or stop the timers of a hidden or suspended page; the check on `visibilitychange` to visible and on `pageshow` runs when such a page runs again, and the checks before each release portion and before a stale record on the immediate path keep anything from reaching a connector on a check older than one second.
 
 **Input**: A started client with application connectors whose gate is not locked
 
 **Output**: The consent check run once a second while the page runs and whenever the page runs again, until destroy
 
 **Steps**:
-1. [ ] - `p1` - **IF** the client has no application connector, or its gate is locked, **RETURN** nothing; no timer and no listener is added - `inst-bk-check-locked`
-2. [ ] - `p1` - Start a `setInterval` of 1000 ms - `inst-bk-start`
-3. [ ] - `p1` - On each tick, run the consent check, using `cpt-frontx-telemetry-algo-consent-source-check` - `inst-bk-tick`
-4. [ ] - `p1` - Listen for `visibilitychange` and for `pageshow`; on `pageshow`, and on `visibilitychange` when the page is visible, run the consent check - `inst-bk-resume`
-5. [ ] - `p1` - At destroy, right after tab sync closes its channel, stop the timer and remove both listeners - `inst-bk-stop`
-6. [ ] - `p1` - **RETURN** nothing - `inst-bk-return`
+1. [x] - `p1` - **IF** the client has no application connector, or its gate is locked, **RETURN** nothing; no timer and no listener is added - `inst-bk-check-locked`
+2. [x] - `p1` - Start a `setInterval` of 1000 ms - `inst-bk-start`
+3. [x] - `p1` - On each tick, run the consent check, using `cpt-frontx-telemetry-algo-consent-source-check` - `inst-bk-tick`
+4. [x] - `p1` - Listen for `visibilitychange` and for `pageshow`; on `pageshow`, and on `visibilitychange` when the page is visible, run the consent check - `inst-bk-resume`
+5. [x] - `p1` - At destroy, right after tab sync closes its channel, stop the timer and remove both listeners - `inst-bk-stop`
+6. [x] - `p1` - **RETURN** nothing - `inst-bk-return`
 
 ### The Locked Gate
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-source-lock`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-source-lock`
 
 The client calls this at construction, before it builds tab sync and the consent gate, so both are built knowing whether the gate is locked. The read at start calls it again when it reads an incomplete snapshot. Once locked, the gate stays locked for the client's life. The rules apply on top of `cpt-frontx-telemetry-algo-consent-gate-effective-state`, `cpt-frontx-telemetry-algo-consent-gate-start-pass`, `cpt-frontx-telemetry-flow-tab-sync-lifecycle` and `cpt-frontx-telemetry-algo-tab-sync-announce`.
 
@@ -401,13 +401,13 @@ The client calls this at construction, before it builds tab sync and the consent
 
 **Steps**:
 1. [x] - `p1` - **IF** the client has no application connector, **RETURN** not locked; a source supplied anyway is never read - `inst-lk-no-connectors`
-2. [ ] - `p1` - **IF** this is the call when the client is created, and the consent options carry a consent source and a consent writer, and the browser has the Web Locks API, **RETURN** not locked - `inst-lk-has-source`
+2. [x] - `p1` - **IF** this is the call when the client is created, and the consent options carry a consent source and a consent writer, and the browser has the Web Locks API, **RETURN** not locked - `inst-lk-has-source`
 3. [x] - `p1` - Lock the gate. Every read of the effective state gives denied before the steps of `cpt-frontx-telemetry-algo-consent-gate-effective-state` run, whatever state is set and whatever `unsetCountsAsGranted` says. The gate applies its rules as for denied: records and identities are dropped, the pending list stays empty, `setConsent` never changes the effective state, and the identifier store stays in memory with the stored keys removed - `inst-lk-lock`
 4. [x] - `p1` - Have tab sync drop every announcement asked of it, so the client announces nothing - `inst-lk-drop-announcements`
-5. [ ] - `p1` - Have the client write nothing and read nothing more: no consent write runs, no consent check runs, and no backup check starts - `inst-lk-no-write`
+5. [x] - `p1` - Have the client write nothing and read nothing more: no consent write runs, no consent check runs, and no backup check starts - `inst-lk-no-write`
 6. [x] - `p1` - At start, in a gate locked at construction, skip the channel open, `inst-lc-open` of `cpt-frontx-telemetry-flow-tab-sync-lifecycle`, and the step after the start pass, `inst-lc-post-pending`. Tab sync stays not started until destroy closes it, so it constructs no channel, posts nothing, receives nothing and shows no notice. The source is not read at start - `inst-lk-skip-channel`
-7. [ ] - `p1` - In a gate the read at start locks, have tab sync close the channel it opened, using `cpt-frontx-telemetry-algo-tab-sync-close`, so it posts and receives nothing more - `inst-lk-close-channel`
-8. [ ] - `p1` - At start, before the start pass, **IF** the build is the development build, show the lock notice once, naming the cause - `inst-lk-notice`
+7. [x] - `p1` - In a gate the read at start locks, have tab sync close the channel it opened, using `cpt-frontx-telemetry-algo-tab-sync-close`, so it posts and receives nothing more - `inst-lk-close-channel`
+8. [x] - `p1` - At start, before the start pass, **IF** the build is the development build, show the lock notice once, naming the cause - `inst-lk-notice`
 9. [x] - `p1` - In the start pass, skip the hint notice of `inst-sp-check-hint` and `inst-sp-hint-notice` of `cpt-frontx-telemetry-algo-consent-gate-start-pass`, so the lock notice is the only development notice about consent. The start pass still passes every connector the denied state once - `inst-lk-no-hint`
 10. [x] - `p1` - **RETURN** locked - `inst-lk-return`
 
@@ -415,7 +415,7 @@ The client calls this at construction, before it builds tab sync and the consent
 
 ### Consent Source Use State Machine
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-state-consent-source-use`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-state-consent-source-use`
 
 **States**: unread, applied, no baseline, locked, destroyed
 
@@ -424,13 +424,13 @@ The client calls this at construction, before it builds tab sync and the consent
 A client without application connectors has no such state: it never reads a source. Applied means a baseline is set and the client compares every later read with the applied markers. No baseline means the read at start failed and the client is paused. Destroyed is terminal. Locked lasts until destroy. A valid `setConsent` call before start leaves the machine unread: the read at start replaces the state it set. The client is single-use, so no state returns to unread.
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** unread **TO** applied **WHEN** the read at start gives a snapshot; its state becomes the gate's set state, replacing any state set before start, and its markers become the baseline - `inst-us-read`
-2. [ ] - `p1` - **FROM** applied **TO** applied **WHEN** a consent check or a consent write reads the snapshot; a missed reset, a missed denial and the state read are applied in that order, or a failed read pauses the gate, and the markers read become the applied markers - `inst-us-message`
-3. [ ] - `p1` - **FROM** unread **TO** no baseline **WHEN** the read at start fails; the client starts paused - `inst-us-no-baseline`
-4. [ ] - `p1` - **FROM** no baseline **TO** applied **WHEN** a consent check reads a snapshot; its markers become the baseline and nothing is replayed - `inst-us-first-baseline`
-5. [ ] - `p1` - **FROM** unread **TO** locked **WHEN** the read at start gives an incomplete snapshot; tab sync closes its channel - `inst-us-locked-at-start`
-6. [ ] - `p1` - **FROM** no baseline **TO** no baseline **WHEN** a consent check, a consent write or the page-hide pass reads and the read fails or gives an incomplete snapshot; the gate stays paused - `inst-us-no-baseline-again`
-7. [ ] - `p1` - **FROM** no baseline **TO** applied **WHEN** a consent write reads a snapshot inside the lock; its markers become the baseline and nothing is replayed - `inst-us-write-baseline`
+1. [x] - `p1` - **FROM** unread **TO** applied **WHEN** the read at start gives a snapshot; its state becomes the gate's set state, replacing any state set before start, and its markers become the baseline - `inst-us-read`
+2. [x] - `p1` - **FROM** applied **TO** applied **WHEN** a consent check or a consent write reads the snapshot; a missed reset, a missed denial and the state read are applied in that order, or a failed read pauses the gate, and the markers read become the applied markers - `inst-us-message`
+3. [x] - `p1` - **FROM** unread **TO** no baseline **WHEN** the read at start fails; the client starts paused - `inst-us-no-baseline`
+4. [x] - `p1` - **FROM** no baseline **TO** applied **WHEN** a consent check reads a snapshot; its markers become the baseline and nothing is replayed - `inst-us-first-baseline`
+5. [x] - `p1` - **FROM** unread **TO** locked **WHEN** the read at start gives an incomplete snapshot; tab sync closes its channel - `inst-us-locked-at-start`
+6. [x] - `p1` - **FROM** no baseline **TO** no baseline **WHEN** a consent check, a consent write or the page-hide pass reads and the read fails or gives an incomplete snapshot; the gate stays paused - `inst-us-no-baseline-again`
+7. [x] - `p1` - **FROM** no baseline **TO** applied **WHEN** a consent write reads a snapshot inside the lock; its markers become the baseline and nothing is replayed - `inst-us-write-baseline`
 8. [x] - `p1` - **FROM** locked **TO** locked **WHEN** the application calls `setConsent`, starts the client or resets the user; the effective state stays denied and no channel opens - `inst-us-locked`
 9. [x] - `p1` - **FROM** any state but destroyed **TO** destroyed **WHEN** destroy runs, also when the source makes it while it runs; nothing is read or applied afterwards - `inst-us-destroyed`
 
@@ -440,7 +440,7 @@ Unit tests use the stand-ins from the package's test helpers that the tab-sync f
 
 ### The Consent Options
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-option`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-option`
 
 The consent options **MUST** carry `consentSource` and `consentWriter` beside `unsetCountsAsGranted` and `holdWhileUnknown`. The configuration type **MUST** reject a configuration that supplies application connectors without both, and **MUST** accept one that supplies no application connector and neither function. A client without application connectors **MUST NOT** read a source or call a writer it is given.
 
@@ -454,9 +454,9 @@ The consent options **MUST** carry `consentSource` and `consentWriter` beside `u
 
 ### The Read At Start
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-start-read`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-start-read`
 
-In a client with application connectors that is not locked, start **MUST** read the source once, after the channel open and before the consent gate's start pass, the plugins' set-up and the first session read, also when the application called `setConsent` before start, and the state read **MUST** replace the state that call set. That call **MUST NOT** be written or announced. Start **MUST** read also when tab sync could not open its channel. The state read **MUST** become the gate's set state with nothing passed to connectors at the read, so every connector learns the effective state once, from the start pass. The markers read **MUST** become the baseline, and nothing **MUST** be replayed for them. A throw from the gate while it takes the result **MUST** reach the caller of `start()`. At the end of start the backup check **MUST** start.
+In a client with application connectors that is not locked, start **MUST** read the source once, after the channel open and before the consent gate's start pass, the plugins' set-up and the first session read, also when the application called `setConsent` before start, and the state read **MUST** replace the state that call set. That call **MUST NOT** be written or announced. Start **MUST** read also when tab sync could not open its channel. The state read **MUST** become the gate's set state with nothing passed to connectors at the read, so every connector learns the effective state once, from the start pass. The markers read **MUST** become the baseline, and nothing **MUST** be replayed for them. A throw from the gate while it takes the result **MUST** reach the caller of `start()`. The backup check **MUST** start right after the consent gate's start pass and the check that the client was not destroyed in it, before the page-lifecycle listeners and the remaining start steps, so a start step that throws cannot leave a client that delivers records without it.
 
 **Verification**: A unit test gives the channel stand-in, the browser-storage stand-in, the source and a connector's consent handler one call log, starts a client, and asserts the order: the channel is constructed and listened to, the source is called, the first storage call, then the consent handler. A test starts a client whose source returns granted with two non-empty markers, on storage that holds a valid session and a device identifier, and asserts that its connector's consent handler was called once, with granted, and that it received no cleared identity change. The same test with unknown and `unsetCountsAsGranted` on asserts the same. Tests with unknown and the option off, and with denied, assert that records are held or dropped and that both keys are removed. A test calls `setConsent('granted')` before start with a source that returns denied, and asserts one consent handler call, with denied, no writer call and no post. A test removes the channel stand-in and asserts the source is read at start and the backup check reads it again one second later. A test makes the gate throw while it takes the result and asserts that `start()` throws that error, that nothing is written and that tab sync posts nothing. A test destroys a client that has a source and was never started, and asserts no source call and no channel construction.
 
@@ -471,7 +471,7 @@ In a client with application connectors that is not locked, start **MUST** read 
 
 ### A Source That Cannot Be Read Pauses
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-failing`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-failing`
 
 A source that throws, or returns something that is not a consent snapshot, **MUST** pause the consent gate, at start and on every later read, also when `unsetCountsAsGranted` is on. After start, an incomplete snapshot **MUST** pause too. A failed read **MUST NOT** apply a grant or a denial, and **MUST NOT** throw into `start()`, into tab sync's delivery or into the backup check. A promise the source returns **MUST** get a rejection handler, so its later rejection is not unhandled. A client whose read at start fails **MUST** start paused, with connectors told unknown, nothing held and nothing passed, and its first successful read **MUST** set the baseline without replaying anything. Such a client **MUST** give the identifier store its first mode and show the start hint only at that first successful read.
 
@@ -488,7 +488,7 @@ A source that throws, or returns something that is not a consent snapshot, **MUS
 
 ### Calls The Source Makes While It Runs
 
-- [ ] `p2` - **ID**: `cpt-frontx-telemetry-dod-consent-source-reentry`
+- [x] `p2` - **ID**: `cpt-frontx-telemetry-dod-consent-source-reentry`
 
 A consent call the source makes while it runs **MUST** be applied when it is made, and the state read **MUST** be applied after it. A destroy the source makes while it runs **MUST** leave its result unapplied. A record the source makes while it runs at start **MUST NOT** reach a connector and **MUST NOT** be held, whatever state was set before start. A `setConsent`, `identify` or `resetIdentity` call the source makes while it runs at start **MUST** reach no connector at the call: every connector **MUST** learn the state once, from the start pass, and an identity only after it and only under a grant.
 
@@ -504,7 +504,7 @@ A consent call the source makes while it runs **MUST** be applied when it is mad
 
 ### A Locked Gate
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-missing`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-missing`
 
 A client with application connectors **MUST** have a locked gate when it has no consent source, when it has no consent writer, when the browser has no Web Locks API, and when the read at start returns an incomplete snapshot. Its effective state **MUST** be denied whatever the application sets. Its connectors **MUST** receive the denied state once from the start pass, and after that no record, no identity change and no consent change. The development build **MUST** show the lock notice once, naming the cause, and no other development notice about consent, and the production build none. The client **MUST NOT** call the writer, run a consent check, start the backup check or post anything. A gate locked at construction **MUST NOT** have tab sync construct a channel; a gate the read at start locks **MUST** have tab sync close the channel it opened. A client without application connectors **MUST** be unaffected.
 
@@ -520,7 +520,7 @@ A client with application connectors **MUST** have a locked gate when it has no 
 
 ### A Change In One Tab Takes Effect In The Others
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-other-tab`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-other-tab`
 
 On every tab message, of either kind, the client **MUST** run the consent check once and **MUST NOT** announce what it applies. The identifier store **MUST** follow the state applied as for any consent change. A message **MUST NOT** set a state or reset the identity by itself.
 
@@ -539,7 +539,7 @@ On every tab message, of either kind, the client **MUST** run the consent check 
 
 ### Markers Find A Missed Denial Or Reset
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-markers`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-markers`
 
 A changed revocation marker **MUST** make a tab whose effective state is not denied apply the denial it missed, whatever state it reads, before it applies the state read. A changed reset marker **MUST** make a tab apply the reset once, without announcing it. The checks **MUST** apply a missed reset, then a missed denial, then the state read, and then take the markers read as applied. The baseline set at start **MUST** replay nothing. A marker **MUST NOT** appear in any record, any connector call or any tab message.
 
@@ -555,11 +555,11 @@ A changed revocation marker **MUST** make a tab whose effective state is not den
 
 ### The Consent Write Runs Under A Web Lock
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-write`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-write`
 
-Every valid `setConsent` call after start and every `resetIdentity()` call **MUST** be stored through the writer inside the exclusive Web Lock named `telemetry_<prefix>_consent`, or `telemetry_consent` with no prefix, in call order on the write line. A consent change into denied from a stored state that is not denied **MUST** store a new revocation marker made with `crypto.randomUUID`; a grant **MUST NOT** change it. A reset **MUST** store the reset marker made at the call. No network call and no connector handler **MUST** run inside the lock. The change **MUST** be announced only after the write has finished, and not when a connector handler asked for it. A write whose read fails or whose writer throws **MUST** be logged, **MUST** raise a development notice, **MUST** count as finished so a waiting check runs, and **MUST** be tried again at the next successful check, ahead of any write asked for later. A write requested before destroy **MUST** still store the change and do nothing else, and **MUST** store nothing when its read fails. A write that reads a snapshot while no baseline is set **MUST** take its markers as the baseline and replay nothing. Several resets before start **MUST** give one write with one reset marker.
+Every valid `setConsent` call after start and every `resetIdentity()` call **MUST** be stored through the writer inside the exclusive Web Lock named `telemetry_<prefix>_consent`, or `telemetry_consent` with no prefix, in call order on the write line. A consent change into denied from a stored state that is not denied **MUST** store a new revocation marker made with `crypto.randomUUID`; a grant **MUST NOT** change it. A reset **MUST** store the reset marker made at the call. No network call and no connector handler **MUST** run inside the lock. The change **MUST** be announced only after the write has finished, and not when a connector handler asked for it. A write whose read fails or whose writer throws **MUST** be logged, **MUST** raise a development notice, **MUST** count as finished so a waiting check runs, and **MUST** be tried again at a later successful check, ahead of any write asked for later: when the failed write has the consent gate schedule a release, the first check after that, normally the check that release runs, **MUST NOT** put the change back on the write line, and the next successful check after it **MUST**, so a writer that keeps failing does not loop through releases, checks and writes. A write requested before destroy **MUST** still store the change and do nothing else, and **MUST** store nothing when its read fails. A write that reads a snapshot while no baseline is set **MUST** take its markers as the baseline and replay nothing. Several resets before start **MUST** give one write with one reset marker.
 
-**Verification**: A unit test runs two clients that write at the same time on one stored snapshot, one a denial and one a reset, with the Web Locks stand-in granting the lock to one at a time, and asserts that the stored snapshot ends with both the new revocation marker and the new reset marker. A test asserts the lock names `telemetry_shop_consent` for the prefix `shop` and `telemetry_consent` for none, and that the writer is called only while the stand-in holds the lock. A test asserts that two `setConsent('denied')` calls in a row store one new revocation marker, and a grant after them keeps it. A test gives the channel stand-in, the writer and the stand-in's lock grant one call log and asserts that the post comes after the writer call. A test has a connector handler call `setConsent('denied')` and asserts a writer call and no post. Tests make the read inside the lock throw, and the writer throw, and assert one logger call, one development notice, the change still in effect in the tab, that a consent check that waited runs at once, and that at the next successful check the unsaved change is written before a write asked for after the failure. A test destroys the client while a write waits for the lock and asserts that the writer is called and that no connector call and no post follow; the same test with a source that throws inside the lock asserts no writer call. A test starts a client whose read at start fails, grants, lets the write read a snapshot with non-empty markers, and asserts no reset and no denial are replayed. A test calls `resetIdentity()` three times before start and asserts one writer call after the start pass with one new reset marker.
+**Verification**: A unit test runs two clients that write at the same time on one stored snapshot, one a denial and one a reset, with the Web Locks stand-in granting the lock to one at a time, and asserts that the stored snapshot ends with both the new revocation marker and the new reset marker. A test asserts the lock names `telemetry_shop_consent` for the prefix `shop` and `telemetry_consent` for none, and that the writer is called only while the stand-in holds the lock. A test has a connector handler, the announcement and a consent check that waited note whether the stand-in holds the lock, asserts that it holds it for none of them, and has another client's write get the lock from inside that connector handler. A test asserts that the next write requests its lock only after the announcement of the write before it. A test asserts that two `setConsent('denied')` calls in a row store one new revocation marker, and a grant after them keeps it. A test gives the channel stand-in, the writer and the stand-in's lock grant one call log and asserts that the post comes after the writer call. A test has a connector handler call `setConsent('denied')` and asserts a writer call and no post. Tests make the read inside the lock throw, and the writer throw, and assert one logger call, one development notice, the change still in effect in the tab, that a consent check that waited runs at once, and that at the next successful check the unsaved change is written before a write asked for after the failure. A test destroys the client while a write waits for the lock and asserts that the writer is called and that no connector call and no post follow; the same test with a source that throws inside the lock asserts no writer call. A test starts a client whose read at start fails, grants, lets the write read a snapshot with non-empty markers, and asserts no reset and no denial are replayed. A test calls `resetIdentity()` three times before start and asserts one writer call after the start pass with one new reset marker.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-consent-source-write`
@@ -571,7 +571,7 @@ Every valid `setConsent` call after start and every `resetIdentity()` call **MUS
 
 ### The Backup Check
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-backup-check`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-backup-check`
 
 A started client with application connectors whose gate is not locked **MUST** run the consent check every 1000 ms while the page runs, on `visibilitychange` to visible and on `pageshow`, and destroy **MUST** stop the timer and remove both listeners. A locked client and a client without application connectors **MUST NOT** run it. While a consent write of this tab is outstanding, the check **MUST** wait and run once the write has finished.
 
@@ -586,7 +586,7 @@ A started client with application connectors whose gate is not locked **MUST** r
 
 ### A Denial Reaches Another Tab Within One Second
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-e2e`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-e2e`
 
 In a browser, a denial made in one page whose client is started **MUST** stop delivery in another started page of the same application within one second of the moment the consent write stored it, also when no tab message arrives.
 
@@ -603,7 +603,7 @@ In a browser, a denial made in one page whose client is started **MUST** stop de
 
 ### The Ordering Test Covers The Source
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-ordering`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-ordering`
 
 The tab-sync ordering test **MUST** run every client with a consent source and a consent writer over one shared stored snapshot, and **MUST** check that a consent change or a reset in one tab takes effect in the others, besides the three promises the tab-sync feature states in `cpt-frontx-telemetry-dod-tab-sync-ordering`.
 
@@ -619,7 +619,7 @@ The tab-sync ordering test **MUST** run every client with a consent source and a
 
 ### Test Helpers Supply A Source And A Writer
 
-- [ ] `p2` - **ID**: `cpt-frontx-telemetry-dod-consent-source-helpers`
+- [x] `p2` - **ID**: `cpt-frontx-telemetry-dod-consent-source-helpers`
 
 A test helper or test that builds a client with application connectors **MUST** supply a consent source, a consent writer and the Web Locks stand-in, unless it tests a locked client. Tests that link clients **MUST** give them a source and a writer over one shared stored snapshot.
 
@@ -633,7 +633,7 @@ A test helper or test that builds a client with application connectors **MUST** 
 
 ### The Package's Tests And Artifact Checks Pass
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-checks-pass`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-checks-pass`
 
 The package's checks **MUST** keep passing, and `cfs validate` **MUST** report no error.
 
@@ -649,17 +649,17 @@ The package's checks **MUST** keep passing, and `cfs validate` **MUST** report n
 
 ## 6. Acceptance Criteria
 
-- [ ] The consent options carry `consentSource` and `consentWriter`, and the configuration type requires both when application connectors are supplied; a client without application connectors needs neither and never uses one.
-- [ ] At start, after the channel open and before the consent gate's start pass, the client reads the source once, also after a `setConsent` call before start, whose state the read replaces and which is neither written nor announced, and also without `BroadcastChannel`; the markers read become the baseline and nothing is replayed.
-- [ ] A returning user whose stored snapshot is granted starts granted.
-- [ ] A source that throws or returns something that is not a snapshot pauses the gate, at start and on every later read, also with `unsetCountsAsGranted` on; it never applies a grant or a denial, and a returned promise that rejects causes no unhandled rejection.
-- [ ] A read never throws into its caller; a throw from the gate while it takes the result at start reaches the caller of `start()`.
-- [ ] A consent call the source makes while it runs is applied first and the state read after it; a destroy the source makes leaves its result unapplied; a record the source makes at start reaches no connector and is not held.
-- [ ] A client with application connectors has a locked gate without a source, without a writer, without Web Locks, or when the read at start gives an incomplete snapshot; its connectors receive the denied state once, the development build shows one lock notice naming the cause, and nothing is written, checked or posted.
-- [ ] Every change made through the client is stored through the writer under the Web Lock `telemetry_<prefix>_consent`, in call order, with markers made by `crypto.randomUUID`, and announced only after the write; two concurrent writes keep both markers.
-- [ ] The client runs the consent check on every tab message, on the backup check every second and when a suspended page runs again (`cpt-frontx-telemetry-dod-consent-source-backup-check`), before each release portion (`cpt-frontx-telemetry-dod-consent-gate-scheduled-release`), before the page-hide pass (`cpt-frontx-telemetry-dod-consent-gate-page-hide-pass`) and before a stale immediate record (`cpt-frontx-telemetry-dod-consent-gate-immediate-path`); a changed revocation marker applies a missed denial, a changed reset marker applies a missed reset, and a message alone changes nothing (`cpt-frontx-telemetry-dod-consent-source-markers`).
-- [ ] A denial in one page stops delivery in another within one second in the browser end-to-end test, with tab messages blocked.
-- [ ] No marker appears in a record, a connector call or a tab message.
-- [ ] The tab-sync ordering test runs every client with a source and a writer over one shared snapshot, and a change in one tab takes effect in the others.
-- [ ] A test helper that builds a client with application connectors supplies a source, a writer and the Web Locks stand-in.
-- [ ] The package's checks pass and `cfs validate` reports no error.
+- [x] The consent options carry `consentSource` and `consentWriter`, and the configuration type requires both when application connectors are supplied; a client without application connectors needs neither and never uses one.
+- [x] At start, after the channel open and before the consent gate's start pass, the client reads the source once, also after a `setConsent` call before start, whose state the read replaces and which is neither written nor announced, and also without `BroadcastChannel`; the markers read become the baseline and nothing is replayed.
+- [x] A returning user whose stored snapshot is granted starts granted.
+- [x] A source that throws or returns something that is not a snapshot pauses the gate, at start and on every later read, also with `unsetCountsAsGranted` on; it never applies a grant or a denial, and a returned promise that rejects causes no unhandled rejection.
+- [x] A read never throws into its caller; a throw from the gate while it takes the result at start reaches the caller of `start()`.
+- [x] A consent call the source makes while it runs is applied first and the state read after it; a destroy the source makes leaves its result unapplied; a record the source makes at start reaches no connector and is not held.
+- [x] A client with application connectors has a locked gate without a source, without a writer, without Web Locks, or when the read at start gives an incomplete snapshot; its connectors receive the denied state once, the development build shows one lock notice naming the cause, and nothing is written, checked or posted.
+- [x] Every change made through the client is stored through the writer under the Web Lock `telemetry_<prefix>_consent`, in call order, with markers made by `crypto.randomUUID`, and announced only after the write; two concurrent writes keep both markers.
+- [x] The client runs the consent check on every tab message, on the backup check every second and when a suspended page runs again (`cpt-frontx-telemetry-dod-consent-source-backup-check`), before each release portion (`cpt-frontx-telemetry-dod-consent-gate-scheduled-release`), before the page-hide pass (`cpt-frontx-telemetry-dod-consent-gate-page-hide-pass`) and before a stale immediate record (`cpt-frontx-telemetry-dod-consent-gate-immediate-path`); a changed revocation marker applies a missed denial, a changed reset marker applies a missed reset, and a message alone changes nothing (`cpt-frontx-telemetry-dod-consent-source-markers`).
+- [x] A denial in one page stops delivery in another within one second in the browser end-to-end test, with tab messages blocked.
+- [x] No marker appears in a record, a connector call or a tab message.
+- [x] The tab-sync ordering test runs every client with a source and a writer over one shared snapshot, and a change in one tab takes effect in the others.
+- [x] A test helper that builds a client with application connectors supplies a source, a writer and the Web Locks stand-in.
+- [x] The package's checks pass and `cfs validate` reports no error.

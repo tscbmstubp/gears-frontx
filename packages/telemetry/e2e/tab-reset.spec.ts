@@ -39,7 +39,8 @@ test.afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
-test('a reset in one tab reaches another open tab within the limit and replaces its identifiers', async ({ browser }) => {
+// cpt-frontx-telemetry-dod-tab-sync-received-reset: end-to-end sentence, two pages, every post dropped.
+test('a reset in one tab reaches another open tab with every channel post dropped, within the limit and replaces its identifiers', async ({ browser }) => {
   const context = await browser.newContext();
   const first = await context.newPage();
   const second = await context.newPage();
@@ -53,7 +54,13 @@ test('a reset in one tab reaches another open tab within the limit and replaces 
   expect(before.session).toBeTruthy();
   const seen = await second.evaluate(() => window.__tabs.applied().length);
 
-  const resetAt = await first.evaluate(() => window.__tabs.reset());
+  const writtenBefore = await first.evaluate(() => window.__tabs.writtenAt());
+  await first.evaluate(() => window.__tabs.reset());
+  // The consent write stores the reset and the shared clock's time; every channel post is dropped.
+  await expect
+    .poll(() => first.evaluate(() => window.__tabs.writtenAt()), { message: 'the reset was written' })
+    .toBeGreaterThan(writtenBefore);
+  const resetAt = await first.evaluate(() => window.__tabs.writtenAt());
 
   await expect
     .poll(() => second.evaluate(() => window.__tabs.applied().length), {

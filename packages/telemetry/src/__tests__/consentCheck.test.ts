@@ -1,0 +1,740 @@
+// The consent check and the tab messages that run it: cpt-frontx-telemetry-algo-consent-source-check,
+// cpt-frontx-telemetry-algo-consent-source-message-read, cpt-frontx-telemetry-dod-consent-source-other-tab,
+// cpt-frontx-telemetry-dod-consent-source-markers, cpt-frontx-telemetry-dod-consent-source-reentry,
+// cpt-frontx-telemetry-dod-consent-source-failing, cpt-frontx-telemetry-dod-consent-source-write (the waiting check
+// and the unsaved change), cpt-frontx-telemetry-dod-tab-sync-no-echo, cpt-frontx-telemetry-dod-tab-sync-received-reset,
+// cpt-frontx-telemetry-dod-tab-sync-forged, cpt-frontx-telemetry-dod-consent-gate-pause,
+// cpt-frontx-telemetry-dod-consent-gate-scheduled-release and cpt-frontx-telemetry-dod-consent-gate-immediate-path.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createConsentAnswer } from '../connectors/consentAnswer';
+import type { ConsentChangeDeps } from '../connectors/consentGate';
+import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
+import { createTelemetryWithBuildKind } from '../services/telemetry';
+import type { TelemetryConfig, TelemetryConsentSnapshot, TelemetryPlugin, LogEvent } from '../utils/types';
+import { channelStandIn } from './helpers/channelStandIn';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
+import { currentMessageChannel } from './helpers/messageChannel';
+import { settle } from './helpers/settle';
+import { DEVICE_KEY, SESSION_KEY, storageStandIn } from './helpers/storageStandIn';
+import { currentWebLocks } from './helpers/webLocks';
+
+const baseConfig: TelemetryConfig = {
+  appName: 'app',
+  appVersion: '1',
+  autocapture: false,
+  navigationCapture: false,
+  verbose: true,
+};
+
+const built: { destroy: () => void }[] = [];
+
+beforeEach(() => {
+  for (const method of ['info', 'groupCollapsed', 'log', 'groupEnd', 'error'] as const) {
+    vi.spyOn(console, method).mockImplementation(() => {});
+  }
+});
+
+afterEach(() => {
+  for (const telemetry of built.splice(0)) {
+    try {
+      telemetry.destroy();
+    } catch {
+      // A test that made a teardown step throw has asserted on it already.
+    }
+  }
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+type Snapshot = Partial<TelemetryConsentSnapshot>;
+
+// One page: a stored answer, a storage stand-in and a channel stand-in that every client of a test shares.
+function page(initial: Snapshot = {}) {
+  const answer = sharedAnswer(initial);
+  const storage = storageStandIn();
+  vi.stubGlobal('localStorage', storage.storage);
+  const channel = channelStandIn();
+  vi.stubGlobal('BroadcastChannel', channel.BroadcastChannel);
+  const records: string[] = [];
+
+  const client = (
+    tag: string,
+    options: { config?: Partial<TelemetryConfig>; connector?: TelemetryConnector; source?: () => unknown } = {},
+  ) => {
+    let logEvent: LogEvent | undefined;
+    const probe: TelemetryPlugin = {
+      name: 'probe',
+      setup: (context) => {
+        logEvent = context.logEvent;
+      },
+    };
+    const onRecord = vi.fn((record: { name: string }) => void records.push(`${tag}:${record.name}`));
+    const onConsentChange = vi.fn((_state: TelemetryConsentState) => {});
+    const onIdentityChange = vi.fn((_id: unknown) => {});
+    const connector: TelemetryConnector = { onRecord, onConsentChange, onIdentityChange, ...options.connector };
+    const source = vi.fn(options.source ?? answer.consentSource);
+    const consentWriter = vi.fn(answer.consentWriter);
+    const telemetry = createTelemetryWithBuildKind(
+      {
+        ...baseConfig,
+        connectors: [connector],
+        ...options.config,
+        consent: consentOptions({ consentSource: source as never, consentWriter }, options.config?.consent),
+      },
+      'production',
+    ).plugin(probe);
+    built.push(telemetry);
+    const record = (name = 'probe') => {
+      const made = logEvent?.(name);
+      return made && { session: made.context_session_id, device: made.context_device_id, user: made.context_user_id };
+    };
+    const states = () => onConsentChange.mock.calls.map(([state]) => state);
+    const names = () => onRecord.mock.calls.map(([r]) => r.name).filter((name) => name !== 'session_start');
+    return { telemetry, record, source, consentWriter, onRecord, onConsentChange, onIdentityChange, states, names };
+  };
+
+  const instance = (index: number) => channel.instances[index];
+  // The messages the client behind `index` posted.
+  const postsOf = (index: number) => channel.posts().filter((call) => call.instance === instance(index)).map((call) => call.value);
+  const keys = () => [...storage.data.keys()].filter((key) => key === DEVICE_KEY || key === SESSION_KEY).sort();
+  // The lock grants of the consent writes, then the tab messages, then whatever those messages released.
+  const deliver = () => {
+    settle();
+    channel.deliverAll();
+    settle();
+  };
+  return { answer, storage, channel, client, instance, postsOf, keys, deliver, records };
+}
+
+type Page = ReturnType<typeof page>;
+type TestClient = ReturnType<Page['client']>;
+
+const start = (p: Page, c: TestClient, state?: TelemetryConsentState) => {
+  if (state) {
+    p.answer.store({ ...p.answer.stored(), state });
+  }
+  c.telemetry.start();
+  return c;
+};
+
+describe('a change in one tab takes effect in the others', () => {
+  // cpt-frontx-telemetry-dod-consent-source-other-tab
+  it('a grant: one source read on the message, the consent change, and nothing posted by the receiver', () => {
+    const p = page();
+    const a = start(p, p.client('a'));
+    const b = start(p, p.client('b'));
+    a.telemetry.setConsent('granted');
+    settle();
+    b.source.mockClear();
+    p.channel.deliverAll();
+    expect(b.source).toHaveBeenCalledTimes(1);
+    expect(b.states()).toEqual(['unknown', 'granted']);
+    expect(p.postsOf(1)).toEqual([]);
+  });
+
+  it('a denial: the change to denied, the pending list emptied and both keys removed', () => {
+    const p = page();
+    const a = start(p, p.client('a'));
+    const b = start(p, p.client('b'));
+    b.record('held');
+    b.telemetry.setConsent('granted');
+    settle();
+    b.record('after-grant');
+    expect(p.keys()).toEqual([DEVICE_KEY, SESSION_KEY]);
+    // Held again: a denial in the first tab reaches the second while it holds a record under unknown.
+    a.telemetry.setConsent('granted');
+    p.deliver();
+    a.telemetry.setConsent('unknown');
+    p.deliver();
+    b.record('held-again');
+    expect(b.states().at(-1)).toBe('unknown');
+    a.telemetry.setConsent('denied');
+    settle();
+    p.channel.deliverAll();
+    expect(b.states().at(-1)).toBe('denied');
+    expect(p.keys()).toEqual([]);
+    a.telemetry.setConsent('granted');
+    p.deliver();
+    expect(b.names()).not.toContain('held-again');
+  });
+
+  it('with the second client denied and unsetCountsAsGranted on, a set to unknown reaches it as a grant', () => {
+    const p = page({ state: 'denied', revocation: 'r1' });
+    const a = start(p, p.client('a'));
+    const b = start(p, p.client('b', { config: { consent: { unsetCountsAsGranted: true } } }));
+    expect(b.states()).toEqual(['denied']);
+    a.telemetry.setConsent('unknown');
+    p.deliver();
+    expect(b.onConsentChange).toHaveBeenLastCalledWith('granted');
+  });
+
+  // cpt-frontx-telemetry-dod-tab-sync-forged
+  it('a forged consent message and a forged reset message with the stored snapshot unchanged change nothing', () => {
+    const p = page();
+    const a = start(p, p.client('a', { config: { consent: { unsetCountsAsGranted: true } } }));
+    const b = start(p, p.client('b'));
+    a.telemetry.identify('u');
+    b.telemetry.identify('u');
+    p.deliver();
+    const script = new p.channel.BroadcastChannel('telemetry_tab_sync');
+    for (const message of [{ kind: 'reset' }, { kind: 'consent' }]) {
+      const before = [a.record(), b.record()];
+      for (const c of [a, b]) {
+        c.source.mockClear();
+        c.onConsentChange.mockClear();
+        c.onIdentityChange.mockClear();
+      }
+      script.postMessage(message);
+      p.deliver();
+      for (const c of [a, b]) {
+        expect(c.source).toHaveBeenCalledTimes(1);
+        expect(c.onConsentChange).not.toHaveBeenCalled();
+        expect(c.onIdentityChange).not.toHaveBeenCalled();
+      }
+      expect(b.record()).toEqual(before[1]);
+      expect(a.record()?.user).toBe('u');
+      expect(a.record()?.device).toBe(before[0]?.device);
+    }
+  });
+});
+
+describe('markers find a missed denial or reset', () => {
+  // cpt-frontx-telemetry-dod-consent-source-markers
+  it('a denial then a grant read as granted: the denial is passed first, the list emptied and the identity cleared', () => {
+    const p = page();
+    const a = start(p, p.client('a'));
+    const b = start(p, p.client('b'));
+    b.telemetry.identify('u');
+    b.record('held');
+    a.telemetry.setConsent('denied');
+    a.telemetry.setConsent('granted');
+    settle();
+    p.channel.deliverAll();
+    expect(b.states()).toEqual(['unknown', 'denied', 'granted']);
+    settle();
+    expect(b.names()).not.toContain('held');
+    expect(b.onIdentityChange).not.toHaveBeenCalledWith('u');
+  });
+
+  it('a missed denial makes a new pair for the page and removes no stored key', () => {
+    const p = page({ state: 'granted' });
+    const a = start(p, p.client('a'));
+    const b = start(p, p.client('b'));
+    b.record();
+    const stored = p.keys();
+    expect(stored).toEqual([DEVICE_KEY, SESSION_KEY]);
+    a.telemetry.setConsent('denied');
+    a.telemetry.setConsent('granted');
+    settle();
+    const removals = () => p.storage.calls.filter((call) => call.op === 'remove').length;
+    const before = removals();
+    p.channel.deliverAll();
+    expect(b.states()).toEqual(['granted', 'denied', 'granted']);
+    expect(removals()).toBe(before);
+    expect(p.keys()).toEqual(stored);
+  });
+
+  it('a missed reset: the next record carries no user and a new pair, and a second check applies nothing', () => {
+    const p = page({ state: 'granted' });
+    const a = start(p, p.client('a'));
+    const b = start(p, p.client('b'));
+    a.telemetry.identify('u');
+    b.telemetry.identify('u');
+    const before = b.record();
+    a.telemetry.resetIdentity();
+    settle();
+    b.onIdentityChange.mockClear();
+    p.channel.deliverAll();
+    const after = b.record();
+    expect(after?.user).toBeUndefined();
+    expect(after?.session).not.toBe(before?.session);
+    expect(after?.device).not.toBe(before?.device);
+    expect(b.onIdentityChange.mock.calls).toEqual([[undefined]]);
+    // The same marker read again applies nothing.
+    a.telemetry.setConsent('granted');
+    p.deliver();
+    expect(b.onIdentityChange).toHaveBeenCalledTimes(1);
+    expect(b.record()?.device).toBe(after?.device);
+  });
+
+  it('the baseline set at start replays nothing: no reset, no denial and one consent call', () => {
+    const p = page({ state: 'granted', revocation: 'r-stored', reset: 'x-stored' });
+    const resetCalls = vi.fn();
+    const c = start(p, p.client('a', { connector: { onIdentityChange: resetCalls } }));
+    settle();
+    expect(c.states()).toEqual(['granted']);
+    expect(resetCalls).not.toHaveBeenCalled();
+  });
+
+  it('resets that cross are applied once in each client', () => {
+    const p = page({ state: 'granted' });
+    const a = start(p, p.client('a'));
+    const b = start(p, p.client('b'));
+    a.telemetry.identify('u');
+    b.telemetry.identify('u');
+    a.telemetry.resetIdentity();
+    b.telemetry.resetIdentity();
+    p.deliver();
+    p.deliver();
+    // The tab that wrote last made its own reset after the one it missed; the other applies it.
+    const cleared = (c: TestClient) => c.onIdentityChange.mock.calls.filter(([id]) => id === undefined).length;
+    expect([cleared(a), cleared(b)]).toEqual([2, 1]);
+    expect(p.answer.writes.filter((write) => write.reset !== '')).toHaveLength(2);
+    p.channel.deliverAll();
+    settle();
+    expect([cleared(a), cleared(b)]).toEqual([2, 1]);
+  });
+
+  it('no marker string appears in a record, a connector argument or a posted message', () => {
+    const p = page({ state: 'granted' });
+    const a = start(p, p.client('a'));
+    const b = start(p, p.client('b'));
+    a.telemetry.resetIdentity();
+    a.telemetry.setConsent('denied');
+    a.telemetry.setConsent('granted');
+    p.deliver();
+    b.record('seen');
+    const stored = p.answer.stored();
+    expect(stored.revocation).not.toBe('');
+    expect(stored.reset).not.toBe('');
+    const seen = JSON.stringify([
+      a.onRecord.mock.calls,
+      b.onRecord.mock.calls,
+      a.onConsentChange.mock.calls,
+      b.onConsentChange.mock.calls,
+      a.onIdentityChange.mock.calls,
+      b.onIdentityChange.mock.calls,
+      p.channel.posts().map((call) => call.value),
+    ]);
+    expect(seen).not.toContain(stored.revocation);
+    expect(seen).not.toContain(stored.reset);
+  });
+});
+
+describe('calls the source makes while it runs, on a tab message', () => {
+  // cpt-frontx-telemetry-dod-consent-source-reentry
+  it('a consent call is applied first and the read after it: the client ends granted and posts nothing', () => {
+    const p = page();
+    const a = start(p, p.client('a'));
+    let armed = false;
+    const ref: { b?: TestClient } = {};
+    ref.b = p.client('b', {
+      source: () => {
+        if (armed) {
+          ref.b?.telemetry.setConsent('denied');
+        }
+        return p.answer.consentSource();
+      },
+    });
+    const b = start(p, ref.b);
+    armed = true;
+    a.telemetry.setConsent('granted');
+    settle();
+    p.channel.deliverAll();
+    expect(b.states()).toEqual(['unknown', 'denied', 'granted']);
+    expect(p.postsOf(1)).toEqual([]);
+  });
+});
+
+describe('a source that cannot be read, on a tab message', () => {
+  // cpt-frontx-telemetry-dod-consent-source-failing
+  it('after start a failed read pauses, and the first successful read ends the pause', () => {
+    const p = page({ state: 'granted' });
+    const b = start(p, p.client('b'));
+    const script = new p.channel.BroadcastChannel('telemetry_tab_sync');
+    p.answer.failReads('throw');
+    script.postMessage({ kind: 'consent' });
+    p.channel.deliverAll();
+    expect(b.states()).toEqual(['granted', 'unknown']);
+    p.answer.restoreReads();
+    script.postMessage({ kind: 'reset' });
+    p.channel.deliverAll();
+    expect(b.states()).toEqual(['granted', 'unknown', 'granted']);
+  });
+
+  it('after start an incomplete snapshot pauses', () => {
+    const p = page({ state: 'granted' });
+    const a = start(p, p.client('a'));
+    const b = start(p, p.client('b'));
+    a.telemetry.setConsent('denied');
+    settle();
+    p.answer.failReads({ state: 'granted', revocation: 'r' });
+    p.channel.deliverAll();
+    expect(b.states()).toEqual(['granted', 'unknown']);
+  });
+
+  it('after a paused start a later read with non-empty markers sets the baseline and replays nothing', () => {
+    const p = page({ state: 'granted', revocation: 'r-1', reset: 'x-1' });
+    const a = start(p, p.client('a'));
+    p.answer.failReads('throw');
+    const b = start(p, p.client('b'));
+    expect(b.states()).toEqual(['unknown']);
+    p.answer.restoreReads();
+    a.telemetry.setConsent('granted');
+    settle();
+    p.channel.deliverAll();
+    settle();
+    expect(b.states()).toEqual(['unknown', 'granted']);
+    expect(b.onIdentityChange).not.toHaveBeenCalled();
+  });
+
+  // cpt-frontx-telemetry-dod-consent-gate-pause
+  it('granted with a changed revocation marker gives denied before granted and empties the list', () => {
+    const p = page({ state: 'unknown', revocation: 'r-1' });
+    const b = start(p, p.client('b'));
+    b.record('held');
+    const script = new p.channel.BroadcastChannel('telemetry_tab_sync');
+    p.answer.failReads('throw');
+    script.postMessage({ kind: 'consent' });
+    p.channel.deliverAll();
+    p.answer.restoreReads();
+    // Another tab denied and granted meanwhile: granted with a changed revocation marker.
+    p.answer.store({ state: 'granted', revocation: 'r-2', reset: '' });
+    script.postMessage({ kind: 'consent' });
+    p.channel.deliverAll();
+    settle();
+    expect(b.states().slice(-2)).toEqual(['denied', 'granted']);
+    expect(b.names()).not.toContain('held');
+  });
+
+  it('an identify during the pause reaches the connector when it ends under a grant', () => {
+    const p = page({ state: 'granted', revocation: 'r-1' });
+    const a = start(p, p.client('a'));
+    p.answer.failReads('throw');
+    const b = start(p, p.client('b'));
+    b.telemetry.identify('u');
+    expect(b.onIdentityChange).not.toHaveBeenCalled();
+    p.answer.restoreReads();
+    a.telemetry.setConsent('granted');
+    settle();
+    p.channel.deliverAll();
+    settle();
+    expect(b.onIdentityChange).toHaveBeenCalledWith('u');
+  });
+});
+
+describe('a write that is outstanding', () => {
+  // cpt-frontx-telemetry-dod-consent-source-write
+  it('a message waits for it, and the check runs once the write has finished', () => {
+    const p = page({ state: 'granted' });
+    const a = start(p, p.client('a'));
+    const b = start(p, p.client('b'));
+    a.telemetry.setConsent('denied');
+    settle();
+    b.telemetry.setConsent('granted');
+    b.source.mockClear();
+    p.channel.deliverAll();
+    expect(b.source).not.toHaveBeenCalled();
+    settle();
+    // The write read once inside the lock; the waiting check read once after it.
+    expect(b.source).toHaveBeenCalledTimes(2);
+  });
+
+  it('the unsaved change is written at the next successful check, ahead of a later write', () => {
+    const p = page({ state: 'granted', revocation: 'r-1' });
+    start(p, p.client('a'));
+    const b = start(p, p.client('b'));
+    p.answer.failWrites(true);
+    b.telemetry.setConsent('unknown');
+    settle();
+    expect(p.answer.stored().state).toBe('granted');
+    p.answer.failWrites(false);
+    // A message makes the tab check with both markers unchanged: the unsaved unknown is kept and written again.
+    const script = new p.channel.BroadcastChannel('telemetry_tab_sync');
+    script.postMessage({ kind: 'consent' });
+    p.deliver();
+    expect(b.states().at(-1)).toBe('unknown');
+    expect(p.answer.stored().state).toBe('unknown');
+    b.telemetry.setConsent('granted');
+    p.deliver();
+    expect(p.answer.stored().state).toBe('granted');
+  });
+
+  it('writes the unsaved change again ahead of a write asked for later', () => {
+    const p = page({ state: 'granted', revocation: 'r-1' });
+    const a = start(p, p.client('a'));
+    const b = start(p, p.client('b'));
+    p.answer.failWrites(true);
+    b.telemetry.setConsent('unknown');
+    settle();
+    p.answer.failWrites(false);
+    a.telemetry.setConsent('granted');
+    settle();
+    const order: TelemetryConsentState[] = [];
+    const writes = p.answer.writes;
+    const before = writes.length;
+    p.channel.deliverAll();
+    // The check keeps the unsaved unknown and queues it, then a later own write follows it.
+    b.telemetry.setConsent('granted');
+    settle();
+    order.push(...writes.slice(before).map((write) => write.state));
+    expect(order).toEqual(['unknown', 'granted']);
+  });
+});
+
+describe('no change a check applies is announced', () => {
+  // cpt-frontx-telemetry-dod-tab-sync-no-echo
+  it('three clients and one reset message: one reset message in total, nothing from the receivers', () => {
+    const p = page({ state: 'granted' });
+    const clients = ['a', 'b', 'c'].map((tag) => start(p, p.client(tag)));
+    p.deliver();
+    const before = p.channel.posts().length;
+    clients[0].telemetry.resetIdentity();
+    p.deliver();
+    expect(p.channel.posts().slice(before).map((call) => call.value)).toEqual([{ kind: 'reset' }]);
+    expect(p.postsOf(1)).toEqual([]);
+    expect(p.postsOf(2)).toEqual([]);
+    expect(clients[1].consentWriter).not.toHaveBeenCalled();
+    expect(clients[2].consentWriter).not.toHaveBeenCalled();
+  });
+
+  it('a reset and a denial a handler asks for while the reset is applied are stored and not announced', () => {
+    const p = page({ state: 'granted' });
+    const a = start(p, p.client('a'));
+    let cleared = 0;
+    const ref: { b?: TestClient } = {};
+    ref.b = p.client('b', {
+      connector: {
+        onIdentityChange: (id) => {
+          if (id === undefined && (cleared += 1) === 1) {
+            ref.b?.telemetry.resetIdentity();
+            ref.b?.telemetry.setConsent('denied');
+          }
+        },
+      },
+    });
+    const b = start(p, ref.b);
+    p.deliver();
+    const before = p.channel.posts().length;
+    a.telemetry.resetIdentity();
+    p.deliver();
+    expect(p.channel.posts().slice(before).map((call) => call.value)).toEqual([{ kind: 'reset' }]);
+    expect(b.states().at(-1)).toBe('denied');
+    expect(p.answer.stored().state).toBe('denied');
+  });
+});
+
+describe('the release reads before each portion', () => {
+  // cpt-frontx-telemetry-dod-consent-gate-scheduled-release
+  it('one source read before each portion', () => {
+    const p = page();
+    start(p, p.client('a'));
+    const b = start(p, p.client('b'));
+    for (let index = 0; index < 150; index += 1) {
+      b.record(`r${index}`);
+    }
+    b.telemetry.setConsent('granted');
+    // The write of the grant finishes and schedules the release; each portion reads the source once first.
+    currentWebLocks()?.grantAll();
+    b.source.mockClear();
+    const queue = currentMessageChannel();
+    let portions = 0;
+    while (queue !== undefined && queue.pending() > 0) {
+      queue.deliverNext();
+      portions += 1;
+      expect(b.source).toHaveBeenCalledTimes(portions);
+    }
+    expect(portions).toBe(2);
+    expect(b.names()).toHaveLength(150);
+  });
+
+  it('a revocation marker another tab stored between two portions makes the second portion find the denial', () => {
+    const p = page({ state: 'granted' });
+    const b = p.client('b', { config: { consent: { holdWhileUnknown: true } } });
+    p.answer.store({ state: 'unknown', revocation: '', reset: '' });
+    start(p, b);
+    for (let index = 0; index < 150; index += 1) {
+      b.record(`r${index}`);
+    }
+    b.telemetry.setConsent('granted');
+    // Grants the write's lock, then delivers only the first portion.
+    currentWebLocks()?.grantAll();
+    currentMessageChannel()?.deliverNext();
+    const afterFirst = b.names().length;
+    expect(afterFirst).toBeGreaterThan(0);
+    expect(afterFirst).toBeLessThan(150);
+    p.answer.store({ state: 'denied', revocation: 'another-tab-denial', reset: p.answer.stored().reset });
+    settle();
+    expect(b.names().length).toBe(afterFirst);
+    expect(b.states().at(-1)).toBe('denied');
+  });
+});
+
+describe('a record while a write is outstanding', () => {
+  // cpt-frontx-telemetry-dod-consent-gate-immediate-path
+  it('arrives after the write and a check', () => {
+    const p = page({ state: 'granted' });
+    const b = start(p, p.client('b'));
+    b.telemetry.setConsent('granted');
+    b.record('behind');
+    expect(b.names()).toEqual([]);
+    b.source.mockClear();
+    settle();
+    expect(b.names()).toEqual(['behind']);
+    expect(b.source.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('the consent check on the module', () => {
+  type GateStandIn = Parameters<typeof createConsentAnswer>[0]['gate'];
+  const harness = (
+    options: { destroyed?: boolean; locked?: boolean; closed?: boolean; paused?: boolean; effective?: TelemetryConsentState } = {},
+  ) => {
+    let snapshot: unknown = { state: 'granted', revocation: 'r0', reset: 'x0' };
+    const state = { destroyed: options.destroyed ?? false, paused: options.paused ?? false };
+    const setConsent = vi.fn((_state: TelemetryConsentState, _deps: ConsentChangeDeps, _origin?: string) => {});
+    const gate = {
+      takeSourceState: vi.fn(),
+      lock: vi.fn(),
+      pause: vi.fn(() => {
+        state.paused = true;
+      }),
+      endPause: vi.fn((answer: TelemetryConsentState) => {
+        state.paused = false;
+        return answer;
+      }),
+      isPaused: () => state.paused,
+      effectiveState: () => options.effective ?? 'granted',
+      setConsent,
+      settleHeldIdentity: vi.fn(),
+      requestRelease: vi.fn(),
+      accessor: {
+        lockCause: () => (options.locked ? ('no-source' as const) : undefined),
+        closed: () => options.closed ?? false,
+        releaseState: () => 'idle' as const,
+      },
+    } as unknown as GateStandIn;
+    const source = vi.fn(() => snapshot as TelemetryConsentSnapshot);
+    const writer = vi.fn((next: TelemetryConsentSnapshot) => {
+      snapshot = next;
+    });
+    const resetFound = vi.fn();
+    const answer = createConsentAnswer({
+      source,
+      writer,
+      logger: { logError: vi.fn() },
+      inspector: { notice: vi.fn() },
+      announce: vi.fn(),
+      gate,
+      gateDeps: () => ({}) as ConsentChangeDeps,
+      resetFound,
+      isDestroyed: () => state.destroyed,
+    });
+    return {
+      answer,
+      gate,
+      setConsent,
+      source,
+      resetFound,
+      state,
+      set: (next: unknown) => {
+        snapshot = next;
+      },
+    };
+  };
+
+  it('does nothing in a locked or closed gate, or in a destroyed client', () => {
+    for (const options of [{ locked: true }, { closed: true }, { destroyed: true }]) {
+      const h = harness(options);
+      h.answer.check();
+      expect(h.source).not.toHaveBeenCalled();
+    }
+  });
+
+  it('the option for the check destroy runs reads although the client is destroyed, and applies what it reads', () => {
+    const h = harness({ destroyed: true });
+    h.answer.check({ duringDestroy: true });
+    expect(h.source).toHaveBeenCalledTimes(1);
+    expect(h.setConsent).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for an outstanding write, runs after it, and the no-wait option reads at once', () => {
+    const h = harness();
+    h.answer.readAtStart();
+    h.source.mockClear();
+    h.answer.requestWrite({ kind: 'consent', state: 'denied', askedByHandler: false });
+    h.answer.check();
+    expect(h.source).not.toHaveBeenCalled();
+    currentWebLocks()?.grantAll();
+    // The write read inside the lock, and the check that waited for it ran once after it.
+    expect(h.source).toHaveBeenCalledTimes(2);
+  });
+
+  it('the option not to wait reads at once although a write is outstanding', () => {
+    const h = harness();
+    h.answer.readAtStart();
+    h.source.mockClear();
+    h.answer.requestWrite({ kind: 'consent', state: 'denied', askedByHandler: false });
+    h.answer.check({ waitForWrite: false });
+    expect(h.source).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed or incomplete read pauses and changes nothing else', () => {
+    for (const bad of ['throw', { state: 'granted' }, undefined]) {
+      const h = harness();
+      h.answer.readAtStart();
+      h.set(bad);
+      if (bad === 'throw') {
+        h.source.mockImplementation(() => {
+          throw new Error('unreadable');
+        });
+      }
+      h.answer.check();
+      expect(h.gate.pause).toHaveBeenCalledTimes(1);
+      expect(h.setConsent).not.toHaveBeenCalled();
+      expect(h.resetFound).not.toHaveBeenCalled();
+    }
+  });
+
+  it('applies a missed reset once, and a second check with the same marker applies nothing', () => {
+    const h = harness();
+    h.answer.readAtStart();
+    h.set({ state: 'granted', revocation: 'r0', reset: 'x1' });
+    h.answer.check();
+    h.answer.check();
+    expect(h.resetFound).toHaveBeenCalledTimes(1);
+    expect(h.answer.appliedMarkers()).toEqual({ revocation: 'r0', reset: 'x1' });
+  });
+
+  it('applies a missed denial before the state read, only while the effective state is not denied', () => {
+    const h = harness();
+    h.answer.readAtStart();
+    h.set({ state: 'granted', revocation: 'r1', reset: 'x0' });
+    h.answer.check();
+    expect(h.setConsent.mock.calls.map((call) => [call[0], call[2]])).toEqual([
+      ['denied', 'missed-denial'],
+      ['granted', 'source'],
+    ]);
+    const denied = harness({ effective: 'denied' });
+    denied.answer.readAtStart();
+    denied.set({ state: 'denied', revocation: 'r1', reset: 'x0' });
+    denied.answer.check();
+    expect(denied.setConsent.mock.calls.map((call) => [call[0], call[2]])).toEqual([['denied', 'source']]);
+  });
+
+  it('the first read without a baseline takes its markers and replays nothing', () => {
+    const h = harness();
+    h.set({ state: 'granted', revocation: 'r-old', reset: 'x-old' });
+    h.answer.check();
+    expect(h.resetFound).not.toHaveBeenCalled();
+    expect(h.setConsent.mock.calls.map((call) => [call[0], call[2]])).toEqual([['granted', 'source']]);
+    expect(h.answer.appliedMarkers()).toEqual({ revocation: 'r-old', reset: 'x-old' });
+  });
+
+  it('ends a pause at the first successful read and handles the identity kept during it', () => {
+    const h = harness({ paused: true });
+    h.answer.check();
+    expect(h.gate.endPause).toHaveBeenCalledWith('granted');
+    expect(h.gate.settleHeldIdentity).toHaveBeenCalledTimes(1);
+  });
+
+  it('notes the time of the check, a failed read included', () => {
+    const h = harness();
+    expect(h.answer.lastCheckTime()).toBeUndefined();
+    h.source.mockImplementation(() => {
+      throw new Error('unreadable');
+    });
+    h.answer.check();
+    expect(h.answer.lastCheckTime()).toBeTypeOf('number');
+  });
+});

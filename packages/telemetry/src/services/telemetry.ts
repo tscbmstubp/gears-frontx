@@ -46,15 +46,20 @@ import { createLogger } from '../utils/logger';
 import type {
   TelemetryContext,
   TelemetryConfig,
-  TelemetryConsentSource,
   TelemetryPluginOption,
 } from '../utils/types';
 import { normalizeOptions } from '../utils/utils';
 import { BUILD_KIND, type BuildKind } from '../build/kind';
-import { createConsentGate, createGateStage, type IdentityDeps } from '../connectors/consentGate';
+import {
+  createConsentGate,
+  createGateStage,
+  type ConsentWriteRequest,
+  type IdentityDeps,
+} from '../connectors/consentGate';
 import type { TelemetryConsentState } from '../connectors/types';
 import { createConnectorDispatch } from '../connectors/dispatch';
-import { consentSourceUse, LOCK_NOTICE, readConsentSource } from '../connectors/consentSource';
+import { createConsentAnswer, type ConsentAnswer } from '../connectors/consentAnswer';
+import { consentSourceUse, lockNotice, type ConsentLockCause } from '../connectors/consentSource';
 import { createInspector } from '../inspector/inspector';
 import { createReceiverChecksState } from '../receiver/checks';
 import { createReceiver } from '../receiver/receiver';
@@ -145,8 +150,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
           logger,
           inspector,
           isDestroyed,
-          applyReceivedReset,
-          consentChangedElsewhere,
+          messageRead: () => consentAnswer?.messageRead(),
           locked: sourceUse.locked,
         })
       : undefined;
@@ -159,11 +163,45 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
   const gate = createConsentGate({
     consent: configRaw.consent,
     identifierStore: identifierStore.followsConsent ? identifierStore : undefined,
-    announce: tabSync?.announce,
+    requestWrite: requestConsentWrite,
     inspector,
     hasRecordHandler: config.connectors.some((connector) => !!connector.onRecord),
-    locked: sourceUse.locked,
+    lockCause: sourceUse.locked ? sourceUse.cause : undefined,
+    // The consent check before each release portion and in the page-hide pass. A throw from the
+    // gate while it applies what it read is logged here; the release goes on by its state.
+    checkConsent: (options) => {
+      try {
+        return consentAnswer?.check(options) ?? true;
+      } catch (error) {
+        logger.logError('Telemetry: the consent check failed inside the consent gate.', error);
+        return true;
+      }
+    },
+    writeOutstanding: () => consentAnswer?.writeOutstanding() ?? false,
   });
+  // The consent answer: the applied markers, the baseline, the time of the last check and the read
+  // at start. Only a client that is not locked when it is created has one.
+  const consentAnswer: ConsentAnswer | undefined =
+    sourceUse.source === undefined || sourceUse.writer === undefined
+      ? undefined
+      : createConsentAnswer({
+          source: sourceUse.source,
+          writer: sourceUse.writer,
+          storagePrefix: config.storagePrefix,
+          logger,
+          inspector,
+          announce: (kind, askedByHandler) => tabSync?.announce(kind, askedByHandler),
+          gate,
+          gateDeps: () => gateDeps,
+          // A reset the check found enters the gate's queue marked as found: not written or announced.
+          resetFound: () => {
+            identityResets += 1;
+            gate.resetIdentity(gateDeps, 'found');
+          },
+          isDestroyed,
+        });
+  // Set when `resetIdentity()` was called before start: one flag however many calls there were.
+  let resetBeforeStart = false;
   // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-init-gate
   // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-create-client
   const context: TelemetryContext = {
@@ -176,7 +214,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     // @cpt-begin:cpt-frontx-telemetry-flow-connector-delivery-connect-backend:p1:inst-deliver-record
     // The gate reads the client's lifecycle, destroyed from the moment `destroy()` begins.
     // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-record-events
-    gateStage: keptUntilStartPass(createGateStage(config.connectors, dispatch.dispatchRecord, logger, gate, isDestroyed)),
+    gateStage: keptUntilStartPass(createGateStage(config.connectors, dispatch.dispatchRecord, logger, gate, isDestroyed, () => consentAnswer)),
     // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-record-events
     // @cpt-end:cpt-frontx-telemetry-flow-connector-delivery-connect-backend:p1:inst-deliver-record
     inspector,
@@ -206,7 +244,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     logger,
     isDestroyed,
     record: (call, marked) => eventsManager.record([call], 'new', marked),
-    requestFlush: () => dispatch.requestFlush(),
+    requestFlush: () => passThenFlush(),
     drainNow: () => eventsManager.drainNow(),
     mfeAllowance,
     recordWillBeDropped,
@@ -405,7 +443,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     try {
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-identify-reset:p1:inst-idr-reset
       // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-call
-      gate.resetIdentity(gateDeps);
+      gate.resetIdentity(gateDeps, 'own', dispatch.getDepth() > 0);
       // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-call
       // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-identify-reset:p1:inst-idr-reset
     } catch (error) {
@@ -418,77 +456,63 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-identify-reset:p1:inst-idr-return
   }
 
-  // Tab sync's entry for a reset another tab reports. It goes through the same gate entry and
-  // queue as `resetIdentity()`, marked as received so the gate does not announce it again. The
-  // stamp is cleared, this tab's store makes its own new pair, and a cleared identity change is
-  // passed, held or dropped by this tab's effective state. Tab sync catches and logs a throw.
-  function applyReceivedReset(): void {
-    identityResets += 1;
-    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-new-pair
-    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-record
-    gate.resetIdentity(gateDeps, 'received');
-    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-record
-    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-new-pair
+  // The client's entry for the consent write. A reset called before start has no marker yet: it
+  // only sets the one flag, and `postPending` stores it after the start pass.
+  function requestConsentWrite(request: ConsentWriteRequest): void {
+    if (consentAnswer === undefined) {
+      return;
+    }
+    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-before-start
+    if (request.kind === 'reset' && request.marker === undefined) {
+      resetBeforeStart = true;
+      return;
+    }
+    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-before-start
+    consentAnswer.requestWrite(request);
   }
 
-  // Tab sync's entry for the hand-off of a consent change another tab reports: the source is read
-  // once and its answer applied through the gate's consent change, as a state from the source, so
-  // it is not announced. Tab sync is applying meanwhile, so a call a connector handler or the
-  // source makes is not announced either. A throw from the gate reaches tab sync, which logs it.
-  // A locked client opens no channel, so this never runs there.
-  // @cpt-algo:cpt-frontx-telemetry-algo-consent-source-message-read:p1
-  function consentChangedElsewhere(): void {
-    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-read-source
-    // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-read
-    const source = sourceUse.source;
-    if (source === undefined) {
+  // The step after the start pass: stores a reset called before start through the consent write,
+  // which then announces it. When the start pass threw nothing called before start is written.
+  // @cpt-algo:cpt-frontx-telemetry-algo-tab-sync-post-pending:p1
+  function postPending(startPassThrew: boolean): void {
+    // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-post-pending:p1:inst-pp-check-closed
+    if (isDestroyed()) {
       return;
     }
-    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-message-read:p1:inst-mr-read
-    const result = readConsentSource(source, { logger, isDestroyed });
-    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-message-read:p1:inst-mr-read
-    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-message-read:p1:inst-mr-destroyed
-    if (result === undefined) {
+    // @cpt-end:cpt-frontx-telemetry-algo-tab-sync-post-pending:p1:inst-pp-check-closed
+    // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-post-pending:p1:inst-pp-take
+    const resetCalled = resetBeforeStart;
+    resetBeforeStart = false;
+    // @cpt-end:cpt-frontx-telemetry-algo-tab-sync-post-pending:p1:inst-pp-take
+    // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-post-pending:p1:inst-pp-check-threw
+    // @cpt-begin:cpt-frontx-telemetry-state-tab-sync-channel:p1:inst-ch-drop-pending
+    if (startPassThrew) {
       return;
     }
-    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-message-read:p1:inst-mr-destroyed
-    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-message-read:p1:inst-mr-apply
-    // @cpt-begin:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-message
-    gate.setConsent(result, gateDeps, 'source');
-    // @cpt-end:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-message
-    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-message-read:p1:inst-mr-apply
-    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-message-read:p1:inst-mr-return
-    // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-return
+    // @cpt-end:cpt-frontx-telemetry-state-tab-sync-channel:p1:inst-ch-drop-pending
+    // @cpt-end:cpt-frontx-telemetry-algo-tab-sync-post-pending:p1:inst-pp-check-threw
+    // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-post-pending:p1:inst-pp-each
+    // @cpt-begin:cpt-frontx-telemetry-state-tab-sync-channel:p1:inst-ch-post-pending
+    if (resetCalled) {
+      // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-post-pending:p1:inst-pp-post
+      consentAnswer?.requestWrite({ kind: 'reset', marker: undefined, askedByHandler: false });
+      // @cpt-end:cpt-frontx-telemetry-algo-tab-sync-post-pending:p1:inst-pp-post
+    }
+    // @cpt-end:cpt-frontx-telemetry-state-tab-sync-channel:p1:inst-ch-post-pending
+    // @cpt-end:cpt-frontx-telemetry-algo-tab-sync-post-pending:p1:inst-pp-each
+    // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-post-pending:p1:inst-pp-return
     return;
-    // @cpt-end:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-return
-    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-message-read:p1:inst-mr-return
-    // @cpt-end:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-read
-    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-read-source
+    // @cpt-end:cpt-frontx-telemetry-algo-tab-sync-post-pending:p1:inst-pp-return
   }
 
-  // The read at start, in a client with application connectors whose gate is not locked: the
-  // source's answer becomes the gate's set state, replacing any state a call before start set,
-  // which another tab's stored answer may have outdated before the channel opened. Nothing reaches
-  // a connector, the store or tab sync here; the start pass that follows tells them. A throw from
-  // the gate reaches the caller of `start()`; the read itself never throws.
-  // @cpt-algo:cpt-frontx-telemetry-algo-consent-source-start-read:p1
-  function readSourceAtStart(source: TelemetryConsentSource): void {
-    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-read
-    const result = readConsentSource(source, { logger, isDestroyed });
-    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-read
-    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-destroyed
-    if (result === undefined) {
-      return;
+  // The lock notice, development build only, once per client: at start for a gate locked when the
+  // client was created, and at the read at start for an incomplete snapshot.
+  function showLockNotice(cause: ConsentLockCause): void {
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-notice
+    if (buildKind === 'development') {
+      inspector.notice(lockNotice(cause));
     }
-    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-destroyed
-    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-give-gate
-    // @cpt-begin:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-read
-    gate.takeSourceState(result);
-    // @cpt-end:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-read
-    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-give-gate
-    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-return
-    return;
-    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-return
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-notice
   }
 
   // Sets the application's consent answer. Returns nothing and never throws; a value that is not
@@ -503,7 +527,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
       // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-call
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-before-start
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-store-then-call
-      gate.setConsent(state, gateDeps);
+      gate.setConsent(state, gateDeps, 'own', dispatch.getDepth() > 0);
       // @cpt-end:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-store-then-call
       // @cpt-end:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-before-start
       // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-call
@@ -632,11 +656,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-skip-channel
     // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-missing:p1:inst-ms-start
     if (sourceUse.locked) {
-      // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-notice
-      if (buildKind === 'development') {
-        inspector.notice(LOCK_NOTICE);
-      }
-      // @cpt-end:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-notice
+      showLockNotice(sourceUse.cause);
     } else {
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-open
       tabSync?.open();
@@ -654,23 +674,38 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
       // storage and keeps the stored identifiers; it replaces any state set before start.
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-read
       // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-set-before-start
-      if (sourceUse.source !== undefined) {
-        readSourceAtStart(sourceUse.source);
+      // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-read
+      if (consentAnswer?.readAtStart() === 'locked') {
+        // The read at start locked the gate: tab sync closes the channel it opened, the lock notice
+        // names the cause, and start goes on to the start pass of a locked gate.
+        // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-missing:p1:inst-ms-start-markers
+        // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-lock-at-start
+        // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-close-channel
+        // @cpt-begin:cpt-frontx-telemetry-state-tab-sync-channel:p1:inst-ch-locked-at-start
+        tabSync?.close();
+        // @cpt-end:cpt-frontx-telemetry-state-tab-sync-channel:p1:inst-ch-locked-at-start
+        // @cpt-end:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-close-channel
+        // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-lock-at-start
+        showLockNotice('incomplete-snapshot');
+        // @cpt-end:cpt-frontx-telemetry-flow-consent-source-missing:p1:inst-ms-start-markers
       }
+      // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-read
       // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-set-before-start
       // @cpt-end:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-read
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-start-client
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-start-pass
+      // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-run-start-pass
       startPassReached = true;
       gate.startPass(gateDeps);
+      // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-run-start-pass
       // @cpt-end:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-start-pass
       // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-start-client
       // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-start-pass
       // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-start-pass-threw
     } catch (error) {
       // What was asked for before the pass ended is dropped, and the same error reaches the caller.
-      if (!sourceUse.locked) {
-        tabSync?.postPending(true);
+      if (gate.accessor.lockCause() === undefined) {
+        postPending(true);
       }
       throw error;
     }
@@ -684,11 +719,20 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-destroyed-in-pass
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-start:p1:inst-stop-if-destroyed
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-check-destroyed-after-state
+    // The backup check starts once the start pass has run, so a start hook that throws later still
+    // leaves a client that checks. A locked gate starts nothing.
+    // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-backup
+    // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-backup
+    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-backup
+    consentAnswer?.startBackup();
+    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-backup
+    // @cpt-end:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-backup
+    // @cpt-end:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-backup
     // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-post-pending
     // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-go-on
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-skip-channel
-    if (!sourceUse.locked) {
-      tabSync?.postPending(false);
+    if (gate.accessor.lockCause() === undefined) {
+      postPending(false);
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-skip-channel
     // @cpt-end:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-go-on
@@ -787,6 +831,21 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     // @cpt-end:cpt-frontx-telemetry-flow-connector-delivery-connect-backend:p1:inst-start-client
   }
 
+  // The gate's page-hide pass, which never throws: a failure is logged and the flush still follows.
+  function runPageHidePass(closing: boolean, readOk?: boolean): void {
+    try {
+      gate.pageHidePass(gateDeps, { closing, readOk });
+    } catch (error) {
+      logger.logError('Telemetry: the page-hide pass failed inside the consent gate.', error);
+    }
+  }
+
+  // The page-hide pass, then dispatch's flush request, in the same task.
+  function passThenFlush(): void {
+    runPageHidePass(false);
+    dispatch.requestFlush();
+  }
+
   // Page-lifecycle flush: synchronous inside the event's handler, never followed by a shutdown.
   // The shipped forced collector drain on the page becoming hidden is a separate listener.
   function handlePageVisibility() {
@@ -800,7 +859,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     }
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-page-flush:p1:inst-check-page-hidden
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-page-flush:p1:inst-flush-on-hidden
-    dispatch.requestFlush();
+    passThenFlush();
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-page-flush:p1:inst-flush-on-hidden
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-page-flush:p1:inst-check-visibility-trigger
     // @cpt-end:cpt-frontx-telemetry-flow-connector-delivery-connect-backend:p1:inst-flush-on-page-hide
@@ -809,7 +868,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
   function handlePageHide() {
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-page-flush:p1:inst-check-pagehide-trigger
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-page-flush:p1:inst-flush-on-pagehide
-    dispatch.requestFlush();
+    passThenFlush();
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-page-flush:p1:inst-flush-on-pagehide
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-page-flush:p1:inst-check-pagehide-trigger
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-page-flush:p1:inst-return-page-flush
@@ -857,6 +916,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     // manager's own teardown has delivered it.
     // @cpt-begin:cpt-frontx-telemetry-algo-event-collection-destroy:p1:inst-set-destroyed
     // @cpt-begin:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-destroyed
+    const wasStarted = lifecycle === 'started';
     lifecycle = 'destroyed';
     // @cpt-end:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-destroyed
     // @cpt-end:cpt-frontx-telemetry-algo-event-collection-destroy:p1:inst-set-destroyed
@@ -900,6 +960,19 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-close
     tabSync?.close();
     // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-close
+    // The backup check stops right after the channel closes. One consent check that does not wait
+    // for an outstanding write runs as the check before the last page-hide pass, which runs before
+    // the connectors are flushed; the client counts as closing. A client that never started reads nothing.
+    consentAnswer?.stopBackup();
+    let destroyRead = true;
+    if (wasStarted && consentAnswer !== undefined) {
+      try {
+        destroyRead = consentAnswer.check({ waitForWrite: false, duringDestroy: true });
+      } catch (error) {
+        logger.logError('Telemetry: the consent check failed inside destroy.', error);
+      }
+    }
+    runPageHidePass(true, destroyRead);
     // A client that never started has dispatch WAITING, so these signals reach no connector.
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-destroy:p1:inst-destroy-flush
     dispatch.dispatchFlush();

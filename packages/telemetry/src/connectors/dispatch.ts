@@ -15,7 +15,8 @@ export type ConnectorDispatch = {
   getDepth: () => number;
   open: () => void;
   close: () => void;
-  dispatchRecord: (frozen: Readonly<TelemetryRecord>) => void;
+  /** `stillOpen` is asked after each record handler returns; false stops the record before the next connector. */
+  dispatchRecord: (frozen: Readonly<TelemetryRecord>, stillOpen?: () => boolean) => void;
   dispatchIdentityChange: (id: TelemetryUserId | undefined) => void;
   dispatchConsentChange: (state: TelemetryConsentState) => void;
   dispatchFlush: () => void;
@@ -62,7 +63,7 @@ export function createConnectorDispatch(connectors: readonly TelemetryConnector[
   }
 
   // @cpt-algo:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1
-  function dispatchRecord(frozen: Readonly<TelemetryRecord>): void {
+  function dispatchRecord(frozen: Readonly<TelemetryRecord>, stillOpen?: () => boolean): void {
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1:inst-each-connector-record
     for (const connector of connectors) {
       // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1:inst-check-open-record
@@ -81,6 +82,10 @@ export function createConnectorDispatch(connectors: readonly TelemetryConnector[
       // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1:inst-call-record-handler
       isolatedCall(() => handler.call(connector, frozen));
       // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1:inst-call-record-handler
+      // The caller says whether delivery is still open; when it is not, the record goes to no later connector.
+      if (stillOpen && !stillOpen()) {
+        return;
+      }
     }
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1:inst-each-connector-record
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1:inst-return-record-dispatched

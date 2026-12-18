@@ -2,25 +2,57 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-source-failing:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-source-reentry:p2
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-source-helpers:p2
+// @cpt-dod:cpt-frontx-telemetry-dod-consent-source-missing:p1
 
-// The consent source: the application's synchronous function that returns the consent answer it
+// The consent source: the application's synchronous function that returns the consent snapshot it
 // stored. This module decides at construction whether a client's gate is locked, and is the only
-// place the client calls the source. A read never throws into its caller.
-import type { TelemetryLoggerService } from '../utils/logger';
-import type { TelemetryConsentOptions, TelemetryConsentSource } from '../utils/types';
+// place the client calls the source. A read never throws into its caller and logs nothing.
+import type {
+  TelemetryConsentSnapshot,
+  TelemetryConsentSource,
+  TelemetryConsentOptions,
+  TelemetryConsentWriter,
+} from '../utils/types';
 import type { TelemetryConnector, TelemetryConsentState } from './types';
 
-/** What the client works from for its life: the source to read, or a locked gate. */
+/** Why a gate is locked: decided when the client is created, or at the read at start. */
+export type ConsentLockCause = 'no-source' | 'no-writer' | 'no-web-locks' | 'incomplete-snapshot';
+
+/** What the client works from for its life: the source and writer to use, or a locked gate. */
 export type ConsentSourceUse =
-  | { locked: false; source: TelemetryConsentSource | undefined }
-  | { locked: true; source: undefined };
+  | { locked: false; source: TelemetryConsentSource | undefined; writer: TelemetryConsentWriter | undefined }
+  | { locked: true; cause: ConsentLockCause; source: undefined; writer: undefined };
 
-// The lock notice the development build shows once at start in a locked client.
-export const LOCK_NOTICE =
-  'Application connectors are configured without consent.source, so the effective consent state is denied: connectors receive the denied state once at start, and after that no record, no identity change and no consent change. Supply consent.source, a function that returns the stored consent answer.';
+/** The result of one read: a snapshot, an incomplete snapshot, or a failed read. */
+export type ConsentRead =
+  | { kind: 'snapshot'; snapshot: TelemetryConsentSnapshot }
+  | { kind: 'incomplete'; state: TelemetryConsentState }
+  | { kind: 'failed' };
 
-// Decides once, at construction, whether the gate is locked. `source` is set only in a client
-// with application connectors whose consent options carry a function.
+const NOTICE_CAUSE: Record<ConsentLockCause, string> = {
+  'no-source': 'without consent.consentSource',
+  'no-writer': 'without consent.consentWriter',
+  'no-web-locks': 'in a browser without the Web Locks API',
+  'incomplete-snapshot': 'but the consent source returned a snapshot without both markers at start',
+};
+
+// The lock notice the development build shows once, naming the cause.
+export function lockNotice(cause: ConsentLockCause): string {
+  return `Application connectors are configured ${NOTICE_CAUSE[cause]}, so the effective consent state is denied: connectors receive the denied state once at start, and after that no record, no identity change and no consent change.`;
+}
+
+// The browser's Web Locks API is present when `navigator.locks` is an object with a `request` function.
+function hasWebLocks(): boolean {
+  if (typeof navigator === 'undefined') {
+    return false;
+  }
+  const locks: unknown = (navigator as { locks?: unknown }).locks;
+  return typeof locks === 'object' && locks !== null && typeof (locks as { request?: unknown }).request === 'function';
+}
+
+// Decides when the client is created whether the gate is locked. The first missing of the source,
+// the writer and the Web Locks API names the cause. A client without application connectors never
+// reads `navigator.locks`.
 // @cpt-algo:cpt-frontx-telemetry-algo-consent-source-lock:p1
 // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-create
 // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-missing:p1:inst-ms-create
@@ -30,18 +62,27 @@ export function consentSourceUse(
 ): ConsentSourceUse {
   // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-no-connectors
   if (connectors.length === 0) {
-    return { locked: false, source: undefined };
+    return { locked: false, source: undefined, writer: undefined };
   }
   // @cpt-end:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-no-connectors
   // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-has-source
-  const source = consent?.source;
-  if (typeof source === 'function') {
-    return { locked: false, source };
+  const source = consent?.consentSource;
+  const writer = consent?.consentWriter;
+  let cause: ConsentLockCause | undefined;
+  if (typeof source !== 'function') {
+    cause = 'no-source';
+  } else if (typeof writer !== 'function') {
+    cause = 'no-writer';
+  } else if (!hasWebLocks()) {
+    cause = 'no-web-locks';
+  }
+  if (cause === undefined) {
+    return { locked: false, source, writer };
   }
   // @cpt-end:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-has-source
   // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-return
   // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-missing:p1:inst-ms-return
-  return { locked: true, source: undefined };
+  return { locked: true, cause, source: undefined, writer: undefined };
   // @cpt-end:cpt-frontx-telemetry-flow-consent-source-missing:p1:inst-ms-return
   // @cpt-end:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-return
 }
@@ -60,14 +101,14 @@ function isThenable(value: unknown): value is { then: (onFulfilled: undefined, o
   );
 }
 
-// One read of the source: the state it returned, or denied for a failing read, or `undefined`
-// when the client was destroyed while the source ran. A consent call the source makes while it
-// runs has been applied by the time this returns, so the caller applies the result after it.
+// One read of the source: a snapshot, an incomplete snapshot, a failed read, or `undefined` when
+// the client was destroyed while the source ran. A consent call the source makes while it runs
+// has been applied by the time this returns, so the caller applies the result after it.
 // @cpt-algo:cpt-frontx-telemetry-algo-consent-source-read:p1
 export function readConsentSource(
   source: TelemetryConsentSource,
-  deps: { logger: Pick<TelemetryLoggerService, 'logError'>; isDestroyed: () => boolean },
-): TelemetryConsentState | undefined {
+  deps: { isDestroyed: () => boolean },
+): ConsentRead | undefined {
   let value: unknown;
   let threw = false;
   // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-read:p1:inst-rd-call
@@ -75,9 +116,8 @@ export function readConsentSource(
     value = source();
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-read:p1:inst-rd-call
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-read:p1:inst-rd-threw
-  } catch (error) {
+  } catch {
     threw = true;
-    deps.logger.logError('Telemetry: the consent source threw; consent counts as denied.', error);
   }
   // @cpt-end:cpt-frontx-telemetry-algo-consent-source-read:p1:inst-rd-threw
   // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-read:p1:inst-rd-promise
@@ -96,19 +136,22 @@ export function readConsentSource(
   }
   // @cpt-end:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-destroyed
   // @cpt-end:cpt-frontx-telemetry-algo-consent-source-read:p1:inst-rd-destroyed
-  // A throw was logged when it was caught; its result is denied.
-  // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-read:p1:inst-rd-threw
-  if (threw) {
-    return 'denied';
-  }
-  // @cpt-end:cpt-frontx-telemetry-algo-consent-source-read:p1:inst-rd-threw
   // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-read:p1:inst-rd-invalid
-  if (!isConsentState(value)) {
-    deps.logger.logError('Telemetry: the consent source returned an invalid value; consent counts as denied.', value);
-    return 'denied';
+  if (threw || typeof value !== 'object' || value === null || isThenable(value)) {
+    return { kind: 'failed' };
+  }
+  const state = (value as { state?: unknown }).state;
+  if (!isConsentState(state)) {
+    return { kind: 'failed' };
   }
   // @cpt-end:cpt-frontx-telemetry-algo-consent-source-read:p1:inst-rd-invalid
+  // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-read:p1:inst-rd-no-markers
+  const { revocation, reset } = value as { revocation?: unknown; reset?: unknown };
+  if (typeof revocation !== 'string' || typeof reset !== 'string') {
+    return { kind: 'incomplete', state };
+  }
+  // @cpt-end:cpt-frontx-telemetry-algo-consent-source-read:p1:inst-rd-no-markers
   // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-read:p1:inst-rd-return
-  return value;
+  return { kind: 'snapshot', snapshot: { state, revocation, reset } };
   // @cpt-end:cpt-frontx-telemetry-algo-consent-source-read:p1:inst-rd-return
 }

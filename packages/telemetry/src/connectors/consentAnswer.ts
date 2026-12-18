@@ -1,0 +1,640 @@
+// @cpt-dod:cpt-frontx-telemetry-dod-consent-source-start-read:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-consent-source-write:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-consent-source-failing:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-consent-source-reentry:p2
+// @cpt-dod:cpt-frontx-telemetry-dod-consent-source-other-tab:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-consent-source-markers:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-consent-source-e2e:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-consent-source-backup-check:p1
+
+// The client's consent answer: the markers it last applied, its baseline, the time of its last
+// consent check and the read at start. It is built only for a client with application connectors
+// whose gate was not locked when the client was created. It holds the write line and the unsaved
+// changes, the consent check and the entry for a message from another tab.
+import type { Inspector } from '../inspector/inspector';
+import type { TabMessageKind } from '../sync/tabSync';
+import type { TelemetryLoggerService } from '../utils/logger';
+import { pageTime } from '../utils/pageTime';
+import type { TelemetryConsentSnapshot, TelemetryConsentSource, TelemetryConsentWriter } from '../utils/types';
+import { getLocalStorageKey } from '../utils/utils';
+import { readConsentSource } from './consentSource';
+import type { ConsentChangeDeps, ConsentGate, ConsentGateAccessor, ConsentWriteRequest } from './consentGate';
+import type { TelemetryConsentState } from './types';
+
+// The consent check runs this often while the page runs.
+const BACKUP_INTERVAL_MS = 1000;
+
+const WRITE_FAILED_NOTICE =
+  'A consent change could not be stored through consent.consentWriter; it stays in effect in this tab and is stored again at the next successful consent check.';
+
+/** The two markers the client last took as applied. */
+export type AppliedMarkers = { revocation: string; reset: string };
+
+/** What a write did inside the lock: the markers it read and the snapshot it stored, or the failure. */
+type StoredWrite = { kind: 'stored'; read: AppliedMarkers; stored: TelemetryConsentSnapshot };
+type LockedWrite = StoredWrite | { kind: 'read-failed' | 'store-failed' | 'lock-failed'; error: unknown };
+
+/** What the read at start left: the gate locked, or start going on to its start pass. */
+export type StartReadResult = 'locked' | 'continue';
+
+/** How one consent check differs from the usual one; the backup check and the page-hide pass pass these. */
+export type CheckOptions = {
+  /** False for the check inside destroy and for the page-hide pass: they do not wait for an outstanding write. */
+  waitForWrite?: boolean;
+  /** True for the check destroy runs before its page-hide pass: it runs although the client is destroyed. */
+  duringDestroy?: boolean;
+};
+
+export type ConsentAnswer = {
+  /** Reads the source once at start and gives the gate its set state, the lock or the baseline. */
+  readAtStart: () => StartReadResult;
+  /** The applied markers, or undefined while there is no baseline. */
+  appliedMarkers: () => AppliedMarkers | undefined;
+  /** The time on the page's monotonic clock of the last consent check, or undefined before any. */
+  lastCheckTime: () => number | undefined;
+  /** Adds one change of this tab to the end of the write line; the write runs in a later task. */
+  requestWrite: (request: ConsentWriteRequest) => void;
+  /** Whether a consent write of this tab is outstanding: asked for and not yet finished. */
+  writeOutstanding: () => boolean;
+  /** The changes of this tab whose write has not succeeded, oldest first. */
+  unsavedChanges: () => readonly ConsentWriteRequest[];
+  /**
+   * The consent check: one read of the source compared with the applied markers. Gives true when
+   * a snapshot was read and applied, false when nothing was read (closed, locked, destroyed, waiting
+   * for a write, no result) or the read failed or was incomplete.
+   */
+  check: (options?: CheckOptions) => boolean;
+  /** Starts the backup check: a timer of 1000 ms and the two page listeners. Nothing in a locked gate. */
+  startBackup: () => void;
+  /** Stops the backup check's timer and removes both listeners. */
+  stopBackup: () => void;
+  /** The client's entry for a message from another tab, of either kind: it runs the consent check. */
+  messageRead: () => void;
+};
+
+export function createConsentAnswer(params: {
+  source: TelemetryConsentSource;
+  writer: TelemetryConsentWriter;
+  storagePrefix?: string;
+  logger: Pick<TelemetryLoggerService, 'logError'>;
+  inspector: Pick<Inspector, 'notice'>;
+  /** Tab sync's announce; it posts nothing for a change a connector handler asked for. */
+  announce: (kind: TabMessageKind, askedByHandler: boolean) => void;
+  gate: Pick<
+    ConsentGate,
+    | 'takeSourceState'
+    | 'lock'
+    | 'pause'
+    | 'endPause'
+    | 'isPaused'
+    | 'effectiveState'
+    | 'setConsent'
+    | 'settleHeldIdentity'
+    | 'requestRelease'
+  > & { accessor: Pick<ConsentGateAccessor, 'lockCause' | 'closed' | 'releaseState'> };
+  /** Applies a reset the check found as a reset from another tab: not written and not announced. */
+  resetFound: () => void;
+  /** What the gate's pause needs from the client; read when the read at start fails. */
+  gateDeps: () => ConsentChangeDeps;
+  isDestroyed: () => boolean;
+}): ConsentAnswer {
+  let applied: AppliedMarkers | undefined;
+  let lastCheck: number | undefined;
+  // The write line: the changes waiting for their turn, and whether one is running now.
+  const line: ConsentWriteRequest[] = [];
+  let running = false;
+  // The write that holds the lock request now, from its request until it finished.
+  let current: ConsentWriteRequest | undefined;
+  let outstanding = 0;
+  // The order in which the changes were asked for, so the check can tell those asked for while it applied from older ones.
+  let requested = 0;
+  const askedAt = new WeakMap<ConsentWriteRequest, number>();
+  // Set when a check found a write outstanding and returned; the write that ends the wait runs it.
+  let checkWaiting = false;
+  // Set by a failed write that asked for a release: the check that release makes does not put the
+  // unsaved change back on the line at once, or a write that keeps failing would loop through
+  // releases and checks. The next check does.
+  let skipRetryOnce = false;
+  const unsaved: ConsentWriteRequest[] = [];
+  const lockName = getLocalStorageKey('consent', params.storagePrefix);
+
+  // A write that could not read or store: logged, a development notice, and the change stays
+  // unsaved for a later try.
+  const failWrite = (request: ConsentWriteRequest, error: unknown): void => {
+    params.logger.logError('Telemetry: a consent change could not be stored.', error);
+    params.inspector.notice(WRITE_FAILED_NOTICE);
+    if (!unsaved.includes(request)) {
+      unsaved.push(request);
+    }
+  };
+
+  // An unsaved change the check drops: a missed reset replaces an unsaved reset, a missed denial
+  // discards an unsaved grant or unknown.
+  const discardUnsaved = (drop: (request: ConsentWriteRequest) => boolean): void => {
+    for (let index = unsaved.length - 1; index >= 0; index -= 1) {
+      if (drop(unsaved[index] as ConsentWriteRequest)) {
+        unsaved.splice(index, 1);
+      }
+    }
+  };
+
+  // Puts every unsaved change back on the write line, ahead of any write asked for later, oldest
+  // first. A change that is queued or running now is not put twice.
+  const rewriteUnsaved = (): void => {
+    const waiting = unsaved.filter((request) => request !== current && !line.includes(request));
+    if (waiting.length === 0 || params.isDestroyed()) {
+      return;
+    }
+    line.unshift(...waiting);
+    outstanding += waiting.length;
+    pump();
+  };
+
+  // Builds the snapshot a write stores from the one it read inside the lock.
+  const buildNext = (request: ConsentWriteRequest, read: TelemetryConsentSnapshot): TelemetryConsentSnapshot =>
+    request.kind === 'consent'
+      ? {
+          state: request.state,
+          reset: read.reset,
+          // A new revocation marker only when going into denied from a stored state that is not denied.
+          revocation: request.state === 'denied' && read.state !== 'denied' ? crypto.randomUUID() : read.revocation,
+        }
+      : { state: read.state, revocation: read.revocation, reset: request.marker ?? crypto.randomUUID() };
+
+  // A reset marker that differs from the applied one: this tab missed a reset. Applied once, as a
+  // reset from another tab, through the gate's identity reset; it is not written or announced, and
+  // an unsaved reset of this tab is replaced by it.
+  const applyMissedReset = (read: AppliedMarkers): void => {
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-check-reset
+    // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-apply:p1:inst-ap-check-reset
+    if (applied !== undefined && read.reset !== applied.reset) {
+      // @cpt-end:cpt-frontx-telemetry-algo-tab-sync-apply:p1:inst-ap-check-reset
+      // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-reset
+      // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-apply:p1:inst-ap-reset
+      // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-apply:p1:inst-ap-own-pair
+      // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-new-pair
+      // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-record
+      discardUnsaved((request) => request.kind === 'reset');
+      params.resetFound();
+      // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-record
+      // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-new-pair
+      // @cpt-end:cpt-frontx-telemetry-algo-tab-sync-apply:p1:inst-ap-own-pair
+      // @cpt-end:cpt-frontx-telemetry-algo-tab-sync-apply:p1:inst-ap-reset
+      // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-reset
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-check-reset
+  };
+
+  // A revocation marker that differs from the applied one while the effective state is not
+  // denied: this tab missed a denial and applies it, whatever state was read. An unsaved grant or
+  // unknown of this tab is discarded. Returns whether it applied one.
+  const applyMissedDenial = (read: AppliedMarkers): boolean => {
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-check-revocation
+    if (applied === undefined || read.revocation === applied.revocation || params.gate.effectiveState() === 'denied') {
+      return false;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-check-revocation
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-denial
+    discardUnsaved((request) => request.kind === 'consent' && request.state !== 'denied');
+    params.gate.setConsent('denied', params.gateDeps(), 'missed-denial');
+    return true;
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-denial
+  };
+
+  // The steps after the lock for a write that stored its change. The lock is released already.
+  const afterStored = (request: ConsentWriteRequest, outcome: StoredWrite): void => {
+    const index = unsaved.indexOf(request);
+    if (index >= 0) {
+      unsaved.splice(index, 1);
+    }
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-destroyed
+    if (params.isDestroyed()) {
+      return;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-destroyed
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-baseline
+    // @cpt-begin:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-write-baseline
+    if (applied === undefined) {
+      applied = outcome.read;
+    }
+    // @cpt-end:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-write-baseline
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-baseline
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-compare
+    else {
+      // A reset write needs nothing more for a changed reset marker: its own reset follows the one it missed.
+      if (request.kind === 'consent') {
+        applyMissedReset(outcome.read);
+      }
+      if (applyMissedDenial(outcome.read)) {
+        // The state applied last is the one this write stored; a consent change still waiting on
+        // the line asks for a later state, which then stays the set state.
+        const ahead = line.filter((queued) => queued.kind === 'consent').pop();
+        const last = ahead?.kind === 'consent' ? ahead.state : outcome.stored.state;
+        params.gate.setConsent(last, params.gateDeps(), 'source');
+      }
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-compare
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-take
+    applied = { revocation: outcome.stored.revocation, reset: outcome.stored.reset };
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-take
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-announce
+    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-announce
+    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-announce
+    // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-announce
+    params.announce(request.kind, request.askedByHandler);
+    // @cpt-end:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-announce
+    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-announce
+    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-announce
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-announce
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-run-check
+    runWaitingCheck();
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-run-check
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-schedule
+    if (!params.isDestroyed()) {
+      params.gate.requestRelease();
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-schedule
+  };
+
+  // The steps after the lock for a write that could not read or store, or whose lock request
+  // failed. The lock is released already. The destroyed client shows nothing and keeps nothing.
+  const afterFailed = (request: ConsentWriteRequest, error: unknown): void => {
+    if (params.isDestroyed()) {
+      return;
+    }
+    failWrite(request, error);
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-run-check
+    runWaitingCheck();
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-run-check
+    if (params.isDestroyed()) {
+      return;
+    }
+    params.gate.requestRelease();
+    skipRetryOnce = params.gate.accessor.releaseState() !== 'idle';
+  };
+
+  // The work inside the lock: read, build, store, and nothing else. It makes no network call, runs
+  // no connector handler and applies nothing; it returns what happened, and the steps after the
+  // lock act on that once the lock is released.
+  const insideLock = (request: ConsentWriteRequest): LockedWrite => {
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-read
+    // A write after destroy still reads: the read skips its destroyed step.
+    const read = readConsentSource(params.source, { isDestroyed: () => false });
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-read
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-read-failed
+    if (read?.kind !== 'snapshot') {
+      return {
+        kind: 'read-failed',
+        error: new Error(read?.kind === 'incomplete' ? 'the consent source returned an incomplete snapshot' : 'the consent source could not be read'),
+      };
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-read-failed
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-build
+    const next = buildNext(request, read.snapshot);
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-build
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store
+    try {
+      params.writer(next);
+      // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store
+      // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store-failed
+    } catch (error) {
+      return { kind: 'store-failed', error };
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store-failed
+    return { kind: 'stored', read: { revocation: read.snapshot.revocation, reset: read.snapshot.reset }, stored: next };
+  };
+
+  // One write, from its lock request to the end of the steps after the lock. The lock is held only
+  // while `insideLock` runs; the steps after it run once the lock request has settled, in the
+  // continuation of its promise. The next write on the line requests its lock after them.
+  // @cpt-algo:cpt-frontx-telemetry-algo-consent-source-write:p1
+  const startWrite = (request: ConsentWriteRequest): void => {
+    current = request;
+    const afterLock = (outcome: LockedWrite): void => {
+      try {
+        // The lock was released when the callback returned.
+        // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-release
+        current = undefined;
+        outstanding -= 1;
+        // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-release
+        if (outcome.kind === 'stored') {
+          afterStored(request, outcome);
+        } else {
+          afterFailed(request, outcome.error);
+        }
+        // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-return
+        return;
+        // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-return
+      } finally {
+        running = false;
+        pump();
+      }
+    };
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-lock
+    try {
+      void navigator.locks
+        .request(lockName, { mode: 'exclusive' }, (): LockedWrite => insideLock(request))
+        .then(afterLock, (error: unknown) => afterLock({ kind: 'lock-failed', error }))
+        .then(undefined, (error: unknown) => params.logger.logError('Telemetry: a step after a consent write failed.', error));
+    } catch (error) {
+      afterLock({ kind: 'lock-failed', error });
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-lock
+  };
+
+  // A consent check that found a write outstanding runs once no write is left outstanding.
+  const runWaitingCheck = (): void => {
+    if (checkWaiting && outstanding === 0) {
+      checkWaiting = false;
+      check();
+    }
+  };
+
+  // Starts the first write of the line when none is running.
+  const pump = (): void => {
+    if (running) {
+      return;
+    }
+    const next = line.shift();
+    if (next === undefined) {
+      return;
+    }
+    running = true;
+    startWrite(next);
+  };
+
+  // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-queue
+  const requestWrite = (request: ConsentWriteRequest): void => {
+    requested += 1;
+    askedAt.set(request, requested);
+    outstanding += 1;
+    line.push(request);
+    pump();
+  };
+  // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-queue
+
+  // The read at start, after the channel open and before the consent start pass. Nothing reaches a
+  // connector, the identifier store or tab sync here, and nothing is written or announced. A throw
+  // from the gate reaches the caller of `start()`; the read itself never throws.
+  // @cpt-algo:cpt-frontx-telemetry-algo-consent-source-start-read:p1
+  const readAtStart = (): StartReadResult => {
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-read
+    const result = readConsentSource(params.source, { isDestroyed: params.isDestroyed });
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-read
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-destroyed
+    if (result === undefined) {
+      return 'continue';
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-destroyed
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-note-time
+    lastCheck = pageTime();
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-note-time
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-check-no-markers
+    if (result.kind === 'incomplete') {
+      // @cpt-begin:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-locked-at-start
+      params.gate.lock('incomplete-snapshot');
+      // @cpt-end:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-locked-at-start
+      return 'locked';
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-check-no-markers
+    // A failed read starts the client paused: no baseline until the first successful read.
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-check-failed
+    // @cpt-begin:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-no-baseline
+    if (result.kind === 'failed') {
+      params.gate.pause(params.gateDeps());
+      return 'continue';
+    }
+    // @cpt-end:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-no-baseline
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-check-failed
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-give-gate
+    // @cpt-begin:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-read
+    params.gate.takeSourceState(result.snapshot.state);
+    // @cpt-end:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-read
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-give-gate
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-baseline
+    applied = { revocation: result.snapshot.revocation, reset: result.snapshot.reset };
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-baseline
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-return
+    return 'continue';
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-return
+  };
+
+  // The consent check: one read of the source and the comparison of its markers with the applied
+  // markers. It applies a missed reset, a missed denial and then the state read, takes the markers
+  // read as applied and never writes or announces what it applies. It never throws for a failed
+  // read; a throw from the gate reaches the caller.
+  // @cpt-algo:cpt-frontx-telemetry-algo-consent-source-check:p1
+  function check(options: CheckOptions = {}): boolean {
+    const deps = params.gateDeps();
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-check-closed
+    if (
+      params.gate.accessor.lockCause() !== undefined ||
+      params.gate.accessor.closed() ||
+      (params.isDestroyed() && options.duringDestroy !== true)
+    ) {
+      return false;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-check-closed
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-wait-write
+    if (options.waitForWrite !== false && outstanding > 0) {
+      checkWaiting = true;
+      return false;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-wait-write
+    checkWaiting = false;
+    const skipRetry = skipRetryOnce;
+    skipRetryOnce = false;
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-read
+    const result = readConsentSource(params.source, {
+      isDestroyed: options.duringDestroy === true ? () => false : params.isDestroyed,
+    });
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-read
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-note-time
+    lastCheck = pageTime();
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-note-time
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-destroyed
+    if (result === undefined) {
+      return false;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-destroyed
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-failed
+    // @cpt-begin:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-no-baseline-again
+    if (result.kind !== 'snapshot') {
+      params.gate.pause(deps);
+      return false;
+    }
+    // @cpt-end:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-no-baseline-again
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-failed
+    const read = result.snapshot;
+    // What a consent call the source made while it ran asked for is older than the read: the read is applied after it.
+    const askedBeforeRead = requested;
+    const markers: AppliedMarkers = { revocation: read.revocation, reset: read.reset };
+    const before = applied;
+    const unchanged = before === undefined || (before.revocation === markers.revocation && before.reset === markers.reset);
+    // The first successful read after a pause ends it; what was read is applied below as usual.
+    let kept: TelemetryConsentState | undefined;
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-end-pause
+    // @cpt-begin:cpt-frontx-telemetry-state-consent-gate-pause:p1:inst-pz-end
+    const wasPaused = params.gate.isPaused();
+    if (wasPaused) {
+      kept = params.gate.endPause(read.state);
+    }
+    // @cpt-end:cpt-frontx-telemetry-state-consent-gate-pause:p1:inst-pz-end
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-end-pause
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-first-baseline
+    // @cpt-begin:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-first-baseline
+    if (before === undefined) {
+      applied = markers;
+    }
+    // @cpt-end:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-first-baseline
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-first-baseline
+    else {
+      applyMissedReset(markers);
+      applyMissedDenial(markers);
+    }
+    // The state read is applied last. An unsaved change of this tab with unchanged markers, or an
+    // unsaved denial, is kept and written again ahead of later writes; it replaces the state read.
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-state
+    // @cpt-begin:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-message
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-pause:p1:inst-ps-end-apply
+    // A change a connector handler asked for while this check applied a reset or a denial is in
+    // flight and not stored yet: it counts as an unsaved change, so the state read does not replace it.
+    // A check that did not wait for an outstanding write counts every write still outstanding the
+    // same way: with the markers unchanged the tab-set state stands.
+    const inFlight = [...(current === undefined ? [] : [current]), ...line].filter(
+      (request) => options.waitForWrite === false || (askedAt.get(request) ?? 0) > askedBeforeRead,
+    );
+    const waiting = [...unsaved, ...inFlight];
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-keep-unsaved
+    if (waiting.length > 0 && unchanged) {
+      // The tab-set state a pause kept takes effect now.
+      if (kept !== undefined) {
+        params.gate.setConsent(kept, deps, 'source');
+      }
+      if (!skipRetry) {
+        rewriteUnsaved();
+      }
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-keep-unsaved
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-keep-unsaved-denial
+    else if (waiting.some((request) => request.kind === 'consent' && request.state === 'denied')) {
+      if (!skipRetry) {
+        rewriteUnsaved();
+      }
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-keep-unsaved-denial
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-read
+    else {
+      params.gate.setConsent(read.state, deps, 'source');
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-read
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-pause:p1:inst-ps-end-apply
+    // @cpt-end:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-message
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-state
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-pause-identity
+    if (wasPaused) {
+      params.gate.settleHeldIdentity(deps);
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-pause-identity
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-take-markers
+    applied = markers;
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-take-markers
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-return
+    return true;
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-return
+  }
+
+  // The client's entry for a message from another tab, of either kind: the kind makes no
+  // difference, the message sets no state and resets no identity by itself, and it only makes the
+  // tab run the consent check. Tab sync's receipt check already returns for a destroyed client.
+  // @cpt-algo:cpt-frontx-telemetry-algo-consent-source-message-read:p1
+  const messageRead = (): void => {
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-message-read:p1:inst-mr-read
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-message-read:p1:inst-mr-apply
+    // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-read
+    // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-read-source
+    check();
+    // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-read-source
+    // @cpt-end:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-read
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-message-read:p1:inst-mr-apply
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-message-read:p1:inst-mr-read
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-message-read:p1:inst-mr-destroyed
+    if (params.isDestroyed()) {
+      return;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-message-read:p1:inst-mr-destroyed
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-message-read:p1:inst-mr-return
+    // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-return
+    return;
+    // @cpt-end:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-return
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-message-read:p1:inst-mr-return
+  };
+
+  // The backup check's timer and listeners; undefined while it is not running.
+  let backup: { timer: ReturnType<typeof setInterval>; onVisibility: () => void; onPageShow: () => void } | undefined;
+
+  // One run of the consent check for the backup check; a throw from the gate is logged and ends nothing.
+  const backupRun = (): void => {
+    try {
+      check();
+    } catch (error) {
+      params.logger.logError('Telemetry: the backup consent check failed.', error);
+    }
+  };
+
+  // The backup check: the consent check once a second while the page runs, and when it runs again.
+  // @cpt-algo:cpt-frontx-telemetry-algo-consent-source-backup-check:p1
+  const startBackup = (): void => {
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-backup-check:p1:inst-bk-check-locked
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-no-write
+    if (backup !== undefined || params.gate.accessor.lockCause() !== undefined || params.isDestroyed()) {
+      return;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-lock:p1:inst-lk-no-write
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-backup-check:p1:inst-bk-check-locked
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-backup-check:p1:inst-bk-start
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-backup-check:p1:inst-bk-tick
+    const timer = setInterval(backupRun, BACKUP_INTERVAL_MS);
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-backup-check:p1:inst-bk-tick
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-backup-check:p1:inst-bk-start
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-backup-check:p1:inst-bk-resume
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'visible') {
+        backupRun();
+      }
+    };
+    const onPageShow = (): void => backupRun();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pageshow', onPageShow);
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-backup-check:p1:inst-bk-resume
+    backup = { timer, onVisibility, onPageShow };
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-backup-check:p1:inst-bk-return
+    return;
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-backup-check:p1:inst-bk-return
+  };
+
+  const stopBackup = (): void => {
+    if (backup === undefined) {
+      return;
+    }
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-backup-check:p1:inst-bk-stop
+    clearInterval(backup.timer);
+    document.removeEventListener('visibilitychange', backup.onVisibility);
+    window.removeEventListener('pageshow', backup.onPageShow);
+    backup = undefined;
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-backup-check:p1:inst-bk-stop
+  };
+
+  return {
+    check,
+    startBackup,
+    stopBackup,
+    messageRead,
+    readAtStart,
+    appliedMarkers: () => applied,
+    lastCheckTime: () => lastCheck,
+    requestWrite,
+    writeOutstanding: () => outstanding > 0,
+    unsavedChanges: () => [...unsaved],
+  };
+}

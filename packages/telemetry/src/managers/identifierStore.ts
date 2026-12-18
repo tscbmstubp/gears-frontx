@@ -45,6 +45,21 @@ export type IdentifierStore = {
   start: (effective: TelemetryConsentState) => void;
   /** The consent gate tells the effective state after every valid `setConsent`. */
   consentState: (effective: TelemetryConsentState) => void;
+  /**
+   * The consent gate's pause started: the store keeps its values in memory and neither reads,
+   * writes nor removes stored ones. A denial told to it during the pause applies as usual.
+   */
+  pause: () => void;
+  /**
+   * The pause ended; `effective` is the state the answer gives. A store that never started takes
+   * its first mode, else the mode the answer gives.
+   */
+  endPause: (effective: TelemetryConsentState) => void;
+  /**
+   * The consent check found a denial this tab missed: the store drops its in-memory pair and
+   * makes a new one, and switches to memory mode, without removing the stored keys.
+   */
+  missedDenial: () => void;
   /** Replaces the session and the device identifier. */
   resetIdentity: () => void;
   /** The consent gate's destroy drop closes the store. */
@@ -74,6 +89,10 @@ export function createIdentifierStore(params: {
   let resetTime: number | undefined;
   let sessionWriteFailed = false;
   let deviceStillToWrite = false;
+  // Set from the gate's pause until its end: nothing stored is read, written or removed.
+  let paused = false;
+  // A reset made during a pause in browser-storage mode: its pair is written when the pause ends.
+  let resetDuringPause = false;
   // The collector-only client reads the device identifier once, at the device plugin's setup.
   let shippedDeviceId: string | undefined;
 
@@ -81,6 +100,9 @@ export function createIdentifierStore(params: {
     followsConsent,
     start,
     consentState,
+    pause,
+    endPause,
+    missedDenial,
     resetIdentity,
     destroy,
     getSession,
@@ -223,6 +245,10 @@ export function createIdentifierStore(params: {
 
   // @cpt-algo:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1
   function consentState(effective: TelemetryConsentState) {
+    // During a pause only a denial applies; a grant or unknown waits for the end of the pause.
+    if (paused && effective !== 'denied') {
+      return;
+    }
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-check-closed
     if (mode === 'closed' || !followsConsent) {
       return;
@@ -273,6 +299,40 @@ export function createIdentifierStore(params: {
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-return
     return;
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-return
+  }
+
+  function pause() {
+    if (mode === 'closed' || !followsConsent) {
+      return;
+    }
+    paused = true;
+  }
+
+  // A denial another tab stored that this tab missed. The stored pair stays: it may be the pair
+  // of a grant another tab made after the denial. This page leaves it and makes a pair of its own.
+  function missedDenial() {
+    if (mode === 'closed' || mode === 'not-started' || !followsConsent) {
+      return;
+    }
+    mode = 'memory';
+    heldDeviceId = crypto.randomUUID();
+    heldSession = undefined;
+  }
+
+  function endPause(effective: TelemetryConsentState) {
+    if (!paused) {
+      return;
+    }
+    paused = false;
+    if (mode === 'not-started') {
+      start(effective);
+    } else {
+      consentState(effective);
+    }
+    if (resetDuringPause && mode === 'storage') {
+      write({ session: true, device: true });
+    }
+    resetDuringPause = false;
   }
 
   /** Returns false when a write it made failed. */
@@ -392,7 +452,7 @@ export function createIdentifierStore(params: {
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-read:p1:inst-sr-shipped
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-read:p1:inst-sr-memory
-    if (mode !== 'storage') {
+    if (mode !== 'storage' || paused) {
       return heldWithinWindow();
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-read:p1:inst-sr-memory
@@ -490,7 +550,7 @@ export function createIdentifierStore(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-check-started
     const now = Date.now();
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-check-memory
-    if (mode !== 'storage') {
+    if (mode !== 'storage' || paused) {
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-memory-continue
       const held = heldWithinWindow();
       // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-memory-continue
@@ -545,7 +605,7 @@ export function createIdentifierStore(params: {
   function write(asked: { session?: boolean; device?: boolean }): boolean {
     let written = true;
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-check-mode
-    if (mode !== 'storage') {
+    if (mode !== 'storage' || paused) {
       return written;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-check-mode
@@ -634,6 +694,11 @@ export function createIdentifierStore(params: {
     heldDeviceId = crypto.randomUUID();
     heldSession = makeSession(now);
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-make-pair
+    // During a pause nothing stored is read, written or removed; the new pair is written at its end.
+    if (paused) {
+      resetDuringPause = mode === 'storage';
+      return;
+    }
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-check-storage
     if (mode === 'storage') {
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write

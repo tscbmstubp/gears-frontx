@@ -7,7 +7,8 @@ import type { TelemetryFlowTracker } from '../flow/tracker';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import type { TelemetryConsentOptions } from '../utils/types';
-import { nothingStored } from './helpers/consentSource';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
+import { settle } from './helpers/settle';
 
 const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({}) });
 
@@ -56,7 +57,7 @@ function client(options: Options = {}) {
       autocapture: false,
       navigationCapture: false,
       url: 'https://collector.test/events',
-      consent: options.consent ?? { unsetCountsAsGranted: true, source: nothingStored },
+      consent: options.consent ?? consentOptions(sharedAnswer(), { unsetCountsAsGranted: true }),
       connectors: options.collectorOnly ? [] : [connector],
       verbose: options.verbose,
     } as never,
@@ -432,6 +433,8 @@ describe('attempts and sequence numbers', () => {
     expect(flows(records).map((r) => r.name)).toEqual(['frontx.flow_started', 'frontx.flow_step_completed']);
     tracker.start();
     tracker.complete();
+    // The records wait for the consent write of the reset.
+    settle();
     const got = flows(records);
     expect(got.slice(2).map((r) => [r.name, data(r).sequence_number])).toEqual([
       ['frontx.flow_started', 1],
@@ -464,6 +467,7 @@ describe('attempts and sequence numbers', () => {
     tracker.start();
     tracker.stepCompleted();
     tracker.complete();
+    settle();
     expect(flows(records).map((r) => data(r).sequence_number)).toEqual([1, 2, 3]);
   });
 
@@ -657,10 +661,11 @@ describe('the record path and the consent gate', () => {
 
   it('records are held while consent is unknown and reach the connector on a grant', () => {
     quietConsole();
-    const { telemetry, records } = client({ consent: { source: nothingStored } });
+    const { telemetry, records } = client({ consent: consentOptions(sharedAnswer()) });
     calls(telemetry.createFlowTracker({ flowId: 'checkout', steps: ['address'] }));
     expect(flows(records)).toEqual([]);
     telemetry.setConsent('granted');
+    settle();
     expect(flows(records).map((r) => r.name)).toEqual([
       'frontx.flow_started',
       'frontx.flow_step_viewed',
@@ -670,10 +675,11 @@ describe('the record path and the consent gate', () => {
 
   it('no record reaches the connector while consent is denied', () => {
     quietConsole();
-    const { telemetry, records } = client({ consent: { source: nothingStored } });
+    const { telemetry, records } = client({ consent: consentOptions(sharedAnswer()) });
     telemetry.setConsent('denied');
     calls(telemetry.createFlowTracker({ flowId: 'checkout', steps: ['address'] }));
     telemetry.setConsent('granted');
+    settle();
     expect(flows(records)).toEqual([]);
   });
 

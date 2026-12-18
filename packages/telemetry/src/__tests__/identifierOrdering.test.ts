@@ -10,7 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TelemetryConsentState } from '../connectors/types';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryService } from '../services/types';
-import { ownStoredAnswer } from './helpers/consentSource';
+import { consentOptions, sharedAnswer, type SharedAnswer } from './helpers/consentAnswer';
+import { installMessageChannel } from './helpers/messageChannel';
+import { settle } from './helpers/settle';
+import { installWebLocks } from './helpers/webLocks';
 import type { LogEvent, TelemetryPlugin } from '../utils/types';
 import { DEVICE_KEY, SESSION_KEY, storageStandIn, storedSession } from './helpers/storageStandIn';
 
@@ -42,6 +45,8 @@ type Scenario = { seeded: boolean; unsetCountsAsGranted: boolean };
 
 type ClientState = {
   telemetry: TelemetryService;
+  /** The answer this client's source reads and its consent writes store. */
+  answer: SharedAnswer;
   lifecycle: 'created' | 'started' | 'destroyed';
   consent: TelemetryConsentState;
   resetPending: boolean;
@@ -59,6 +64,9 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
       ? { [DEVICE_KEY]: 'seed-device', [SESSION_KEY]: storedSession('seed-session', T0 - 60 * SECOND) }
       : {},
   );
+  // Fresh stand-ins for every run: their call logs would grow over tens of thousands of runs.
+  installWebLocks();
+  installMessageChannel();
   vi.stubGlobal('localStorage', stand.storage);
   let now = T0;
   vi.setSystemTime(now);
@@ -97,23 +105,22 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
         logEvent = context.logEvent;
       },
     };
-    // Each client reads its own stored answer, which its consent calls write first.
-    const owned = ownStoredAnswer<TelemetryService>();
-    const telemetry = owned.follow(
-      createTelemetryWithBuildKind(
-        {
-          appName: 'app',
-          appVersion: '1',
-          autocapture: false,
-          navigationCapture: false,
-          connectors: [{}],
-          consent: { unsetCountsAsGranted: scenario.unsetCountsAsGranted, source: owned.source },
-        },
-        'production',
-      ).plugin(probe),
-    );
+    // Each client reads its own stored answer, which its consent writes store.
+    const owned = sharedAnswer();
+    const telemetry = createTelemetryWithBuildKind(
+      {
+        appName: 'app',
+        appVersion: '1',
+        autocapture: false,
+        navigationCapture: false,
+        connectors: [{}],
+        consent: consentOptions(owned, { unsetCountsAsGranted: scenario.unsetCountsAsGranted }),
+      },
+      'production',
+    ).plugin(probe);
     const client: ClientState = {
       telemetry,
+      answer: owned,
       lifecycle: 'created',
       consent: 'unknown',
       resetPending: false,
@@ -194,6 +201,11 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
       case 'denied':
       case 'unknown':
         client.telemetry.setConsent(event);
+        // A state set before start is replaced by the answer the source returns at start, so the
+        // answer an earlier visit left is stored for it; after start the consent write stores it.
+        if (client.lifecycle === 'created') {
+          client.answer.store({ ...client.answer.stored(), state: event });
+        }
         client.consent = event;
         break;
       case 'reset':
@@ -219,6 +231,7 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
         client.lifecycle = 'destroyed';
         break;
     }
+    settle();
     noteStorage();
     // The first promise: no key while a started client's effective state is not granted.
     if (client.lifecycle === 'started' && effective(client) !== 'granted' && stand.data.size > 0) {
@@ -237,6 +250,7 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
     for (const client of clients) {
       client.telemetry.destroy();
     }
+    settle();
     minted.mockRestore();
   }
   return { applicable };
