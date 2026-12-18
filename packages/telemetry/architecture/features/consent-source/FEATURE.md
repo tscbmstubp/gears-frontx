@@ -109,6 +109,8 @@ Limits, each with its consequence. They are stated here and not removed by this 
 - No `BroadcastChannel`. A change reaches the other tabs through their backup check only.
 - The source returns whatever the application stored. The client trusts it. A script that can write the application's stored answer can change the markers as it can change the answer.
 - Every tab reads the source once a second while its page runs.
+- The two markers carry no order. A reset of this tab whose write stays unsaved, because the writer keeps failing, is stored when the writer works again. The other tabs then apply it and clear a user they identified in the meantime, also when that user was identified after this tab's reset call. No record carries a wrong user; the application identifies the user again.
+- A reset that is still unsaved when the client is destroyed is not written, so the other tabs do not learn of it. A reset whose write is already on the write line is still stored.
 
 Out of scope, each owned by the feature or decision named:
 - The consent gate's rules: the pending list, the release, the pause, the start pass and the consent change. The consent-gate feature defines them; this feature gives the gate a state, the lock and the result of each check.
