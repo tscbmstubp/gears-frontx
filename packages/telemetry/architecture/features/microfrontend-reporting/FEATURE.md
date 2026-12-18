@@ -4,7 +4,7 @@ description: "Feature specification of microfrontend reporting: the reporter in 
 
 # Feature: Microfrontend Reporting
 
-- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-microfrontend-reporting`
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-microfrontend-reporting`
 
 <!-- toc -->
 
@@ -399,11 +399,11 @@ The client's internal record path for the receiver. No public client method offe
 
 ### Microfrontend Limit
 
-- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit`
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit`
 
 This attaches to `cpt-frontx-telemetry-algo-consent-gate-hold` and runs at its start, before step `inst-hold-check-full`. A copy without the mark skips this algorithm and goes on to that step, which counts only the shell's own records against the shell limit. Records the shell's own listeners make from a microfrontend's activity, for example through autocapture, carry no mark and count against the shell limit. The consent-gate feature's other rules apply to both limits as they are. A grant releases every held record, from both limits, in the order the records arrived at the gate (steps `inst-chg-snapshot` and `inst-chg-each-held`). A denial drops them all (`inst-chg-drop-held`). The destroy drop empties both (`inst-dd-drop-all`). With `holdWhileUnknown` off, step `inst-rules-check-drop` drops a marked record before it reaches the hold. Within the gate, a microfrontend record's reported time never orders, drops or releases anything. The receiver reads it once, before the record reaches the gate, at step `inst-rc-drop-denied-period` of `cpt-frontx-telemetry-algo-microfrontend-reporting-receipt`.
 
-**Input**: One frozen copy to hold, with the microfrontend mark
+**Input**: One frozen copy to hold, with the microfrontend mark and the generation the record carries
 
 **Output**: The copy at the end of the hold; at most 500 marked records held, the oldest marked record evicted first; no held shell record touched
 
@@ -412,7 +412,7 @@ This attaches to `cpt-frontx-telemetry-algo-consent-gate-hold` and runs at its s
    1. [x] - `p1` - Drop the oldest held marked record. Held shell records stay where they are - `inst-ml-evict-oldest`
    2. [x] - `p1` - **IF** the build is the development build and the notice state of `cpt-frontx-telemetry-state-microfrontend-reporting-limit-notice` allows it - `inst-ml-check-notice`
       1. [x] - `p1` - Show one development notice that the consent hold's microfrontend limit of 500 records is full and the oldest microfrontend records are being dropped - `inst-ml-notice`
-2. [x] - `p1` - Add the copy at the end of the hold, keeping one arrival order across both limits, with its mark kept inside the gate so the limit can count it - `inst-ml-add`
+2. [ ] - `p1` - Add the copy at the end of the hold, keeping one arrival order across both limits, with its mark kept inside the gate so the limit can count it, and with the generation the record carries kept beside it, as `cpt-frontx-telemetry-algo-consent-gate-record-generation` defines - `inst-ml-add`
 3. [x] - `p1` - **RETURN** nothing; the hold algorithm's shell steps are skipped for this copy, and the production build shows no notice - `inst-ml-return`
 
 ## 4. States (CDSL)

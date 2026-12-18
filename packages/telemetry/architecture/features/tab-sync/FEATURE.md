@@ -4,7 +4,7 @@ description: Feature specification of telemetry tab sync: the broadcast channel 
 
 # Feature: Tab Sync
 
-- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-tab-sync`
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-tab-sync`
 
 <!-- toc -->
 
@@ -82,12 +82,12 @@ Receipt is never re-entrant with this tab's own work. `start()`, `destroy()` and
 
 Why the channel opens before the consent gate's start pass. The client reads the consent source after the channel opens and before the start pass, in which the identifier store first reads browser storage. A change another tab stores before the channel opens is therefore visible in what start reads, and a change stored after it arrives as a message once start has returned, or on the backup check.
 
-What the tabs hold after a reset. A tab applies a reset when its consent check reads a changed reset marker. Every tab the reset reaches makes its own new pair; the message carries none. In browser-storage mode the last tab to write sets the stored session, which the other tabs take up on their next record, and the stored device identifier, which they take up at the next page load. The marker rule the identifier store applies to a stored pair belongs to the identifier-storage feature.
+What the tabs hold after a reset. A tab applies a reset when its consent check reads a changed reset marker. The tab's consent gate then starts a new generation, which empties its pending list, and passes a cleared identity change to its connectors whatever its consent state, as the consent-gate feature defines and as [ADR/0004](../../ADR/0004-record-generations.md) decides. Every tab the reset reaches makes its own new pair; the message carries none. In browser-storage mode the last tab to write sets the stored session, which the other tabs take up on their next record, and the stored device identifier, which they take up at the next page load. The marker rule the identifier store applies to a stored pair belongs to the identifier-storage feature.
 
 Limits, each with its consequence. They are stated here and not removed by this feature:
 - A locked gate. A client with application connectors and no consent source, no consent writer or no Web Locks API opens no channel, and a client whose read at start lacks the markers closes the channel it opened, as `cpt-frontx-telemetry-dod-consent-source-missing` defines. Neither its consent changes nor its identity resets reach another tab, and it hears none from them. While it is started its effective state is denied, so it removes the stored pair of a granted tab.
 - No `BroadcastChannel`, or a channel that cannot be opened. No message crosses in either direction. A consent change and an identity reset reach the other tabs through their backup check only, within one second while their page runs.
-- A change in flight. Between a change in one tab and the other tab's next check, a record the other tab makes carries its earlier consent treatment, its earlier identity and its earlier pair. In that gap the two tabs can overwrite each other's stored pair, until the other tab applies the reset. A granted tab can write the session back between a denial in another tab and its own next check, and the device identifier too when a reset reaches it in that gap; it removes both when its check reads the denial.
+- A change in flight. Between a change in one tab and the other tab's next check, a record the other tab makes carries its earlier consent treatment, its earlier identity and its earlier pair. One that passes at once in that gap reaches its connectors; one that still waits in its pending list when the check applies a denial or a reset is dropped there. In that gap the two tabs can overwrite each other's stored pair, until the other tab applies the reset. A granted tab can write the session back between a denial in another tab and its own next check, and the device identifier too when a reset reaches it in that gap; it removes both when its check reads the denial.
 - A reset reaching a tab without a grant, while tabs disagree on consent. A tab in memory removes both keys when it applies a reset, its own or another tab's. A granted tab writes its session again on its next refresh, but writes its device identifier again only after a failed write of it, so the stored device identifier is gone and that tab's device identifier is lost at its next page load. This happens only while tabs disagree on consent. The same removal is one of the ways a tab ends the exception in the second ordering promise.
 - A call a connector handler makes. It takes effect in its own tab and is stored, and it is not announced; the other tabs find it on their backup check.
 - A tab closed or destroyed before it applies a change. A tab closed before it applies a reset can leave in browser storage the pair it wrote last; that pair carries the earlier reset marker, so the next page load does not take it up. A granted tab closed before it applies a denial leaves both keys with the earlier revocation marker, so a client that starts later under a grant does not take them up, and one that starts without a grant removes them.
@@ -141,7 +141,7 @@ Tab sync never throws into the application's call and holds nothing in memory be
 
 - **PRD**: [PRD.md](../../PRD.md)
 - **Design**: [DESIGN.md](../../DESIGN.md), the tab sync component, the tab message in the domain model and the sequence `cpt-frontx-telemetry-seq-cross-tab-consent`
-- **ADR**: [ADR/0003-cross-tab-consent-markers.md](../../ADR/0003-cross-tab-consent-markers.md)
+- **ADR**: [ADR/0003-cross-tab-consent-markers.md](../../ADR/0003-cross-tab-consent-markers.md), [ADR/0004-record-generations.md](../../ADR/0004-record-generations.md)
 - **Dependencies**: The consent-source feature: its consent write asks tab sync to announce, its message entry takes every message, and its lock decides whether tab sync opens. The consent-gate feature: the consent check applies what it reads through it. The identifier-storage feature: its identity reset makes each tab's own new pair, and its session read-through is how the tabs end on one session. The connector-delivery feature: its start and destroy name the points where the channel opens, the step after the start pass runs and the channel closes. Sibling features are named rather than cited by identifier, because the identifier kind that would name a feature belongs to a DECOMPOSITION.
 
 ## 2. Actor Flows (CDSL)
@@ -181,14 +181,14 @@ Tab sync never throws into the application's call and holds nothing in memory be
 
 ### Application Resets The User In One Tab
 
-- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-tab-sync-reset`
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-tab-sync-reset`
 
 **Actor**: `cpt-frontx-telemetry-actor-application-developer`
 
 **Realizes**: `cpt-frontx-telemetry-seq-cross-tab-consent`
 
 **Success Scenarios**:
-- A user signs out in the first tab and the application calls `resetIdentity()`. The first tab clears its identity, replaces its pair, makes a new reset marker, stores it under the Web Lock, and posts one reset message. The second tab runs its consent check, reads the changed reset marker and applies the reset once: it clears its identity, makes its own new pair, and does not announce it.
+- A user signs out in the first tab and the application calls `resetIdentity()`. The first tab clears its identity, replaces its pair, makes a new reset marker, stores it under the Web Lock, and posts one reset message. The second tab runs its consent check, reads the changed reset marker and applies the reset once: it clears its identity, starts a new generation, which empties its pending list, passes a cleared identity change to its connectors whatever its consent state, makes its own new pair, and does not announce it.
 - Both tabs are granted. Each writes its own new pair, so browser storage holds the pair of the last tab to apply the reset. On its next record the other tab takes up that session. Each tab keeps its own device identifier in memory until its next page load.
 - The application calls `resetIdentity()` before start. The tab stores the reset marker after the consent gate's start pass and then posts one reset message.
 
@@ -552,11 +552,11 @@ A change the consent check applies **MUST NOT** be stored or announced. A call a
 
 ### Each Tab Applies A Reset It Missed Itself
 
-- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-received-reset`
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-received-reset`
 
-On a reset message, the client **MUST** run its consent check, and **MUST** apply the reset once, through the consent gate's identity reset and without announcing it, only when the check reads a changed reset marker. Each tab **MUST** make its own new pair. A throw from the gate while the check applies the reset **MUST** be caught and logged by tab sync. A tab whose page is running **MUST** apply the reset within one second of the moment the consent write stored it, also when no message arrives; a tab whose page the browser has suspended applies it when the browser next runs the page.
+On a reset message, the client **MUST** run its consent check, and **MUST** apply the reset once, through the consent gate's identity reset and without announcing it, only when the check reads a changed reset marker. The applied reset **MUST** start a new generation, so no record the tab made before it reaches its connectors after it, and **MUST** pass a cleared identity change to its connectors whatever its consent state. Each tab **MUST** make its own new pair. A throw from the gate while the check applies the reset **MUST** be caught and logged by tab sync. A tab whose page is running **MUST** apply the reset within one second of the moment the consent write stored it, also when no message arrives; a tab whose page the browser has suspended applies it when the browser next runs the page.
 
-**Verification**: The package's browser end-to-end test opens two pages in one browser context, so they share one `localStorage`, with `BroadcastChannel` stubbed in each page to drop every post and `Date.now()` as the clock both pages share, resets in the first and asserts that the second applies the reset within one second of the write and then stamps a new pair. Unit tests link two granted clients that have identified the user, hold delivery, reset in the first, let the write finish and deliver to the second. They assert that the second's next records carry no `context_user_id` and a pair that neither client stamped before the reset, and that its connector received a cleared identity change. A test delivers the same message twice and asserts the reset is applied once. A test drops every post and asserts the second client applies the reset on its next backup check tick. With the second client unknown, its connector receives no identity change until a grant passes a cleared one. With it denied, nothing is passed and both keys are removed. A test makes the receiving gate throw while the check applies the reset and asserts one logger call and no throw out of the stand-in's delivery.
+**Verification**: The package's browser end-to-end test opens two pages in one browser context, so they share one `localStorage`, with `BroadcastChannel` stubbed in each page to drop every post and `Date.now()` as the clock both pages share, resets in the first and asserts that the second applies the reset within one second of the write and then stamps a new pair. Unit tests link two granted clients that have identified the user, hold delivery, reset in the first, let the write finish and deliver to the second. They assert that the second's next records carry no `context_user_id` and a pair that neither client stamped before the reset, and that its connector received a cleared identity change. A test delivers the same message twice and asserts the reset is applied once. A test drops every post and asserts the second client applies the reset on its next backup check tick. With the second client unknown, it records an event that waits in its pending list before the delivery; its connector receives the cleared identity change inside the check, and after a later grant it receives the grant and never that record. With it denied, its connector receives the cleared identity change inside the check and both keys are removed. A test makes the receiving gate throw while the check applies the reset and asserts one logger call and no throw out of the stand-in's delivery.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-tab-sync-apply`
@@ -708,7 +708,7 @@ The package's tests **MUST** keep passing, and `cfs validate` **MUST** report no
 - [x] Every valid own `setConsent` call after start and every own `resetIdentity()` that no connector handler made is announced after the consent write has stored it; nothing is announced before start's step after the start pass or after destroy.
 - [x] A reset called before start is stored once and announced right after the start pass; a consent state set before start is neither stored nor announced; nothing called before start is stored when the start pass throws or the client is destroyed during start.
 - [x] A change the consent check applies is never stored or announced, and a call a connector handler makes is stored and not announced.
-- [x] A message of either kind makes the receiving tab run its consent check; a reset is applied once, only when the reset marker changed, and each tab makes its own new pair.
+- [ ] A message of either kind makes the receiving tab run its consent check; a reset is applied once, only when the reset marker changed, starts a new generation that drops the tab's pending records, passes a cleared identity change whatever the tab's consent state, and each tab makes its own new pair.
 - [x] A throw from the gate while a received message is applied is caught and logged by tab sync and does not reach the channel.
 - [x] A consent message is handed to the client, which reads the consent source as the consent-source feature defines.
 - [x] Anything on the channel that is not a tab message is ignored, and fields besides `kind` are never read.

@@ -4,7 +4,7 @@ description: Feature specification of the telemetry consent answer: the consent 
 
 # Feature: Consent Source
 
-- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-consent-source`
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-consent-source`
 
 <!-- toc -->
 
@@ -113,7 +113,7 @@ Limits, each with its consequence. They are stated here and not removed by this 
 Out of scope, each owned by the feature or decision named:
 - The consent gate's rules: the pending list, the release, the pause, the start pass and the consent change. The consent-gate feature defines them; this feature gives the gate a state, the lock and the result of each check.
 - Identifier storage modes, the identifier pair stored with its markers, and the new pair the store makes on every denial, which the identifier-storage feature owns.
-- Record generations: what a denial or a reset does to older records and to flow attempts, as [ADR/0004](../../ADR/0004-record-generations.md) decides.
+- Record generations. A missed denial and a missed reset the check or the consent write applies each start a new generation in the consent gate, which empties the pending list and drops every record made before it, as [ADR/0004](../../ADR/0004-record-generations.md) decides. The generation is owned by `cpt-frontx-telemetry-featstatus-consent-gate`, and what it does to a flow attempt by `cpt-frontx-telemetry-featstatus-flow-events`.
 - The `onIdentityCleared` callback after a denial or a reset that did not come from a call in this tab, which the client component of the DESIGN owns.
 - An `identify` with a user other than the one the client knows, which counts as a reset and is written as one, as the client component of the DESIGN states.
 - The tab channel itself: its name, opening, announcing, message check, receipt and close. The tab-sync feature defines them.
@@ -153,7 +153,7 @@ The read at start sits in the client's start after `inst-lc-open` and before `cp
 
 - **PRD**: [PRD.md](../../PRD.md)
 - **Design**: [DESIGN.md](../../DESIGN.md), the client component's start, consent check, consent write and identity reset, the consent gate's pause, the tab sync component, the consent options and the consent state in the domain model, and the sequence `cpt-frontx-telemetry-seq-cross-tab-consent`
-- **ADR**: [ADR/0003-cross-tab-consent-markers.md](../../ADR/0003-cross-tab-consent-markers.md), [ADR/0005-unreadable-consent-answer-pauses.md](../../ADR/0005-unreadable-consent-answer-pauses.md)
+- **ADR**: [ADR/0003-cross-tab-consent-markers.md](../../ADR/0003-cross-tab-consent-markers.md), [ADR/0004-record-generations.md](../../ADR/0004-record-generations.md), [ADR/0005-unreadable-consent-answer-pauses.md](../../ADR/0005-unreadable-consent-answer-pauses.md)
 - **Dependencies**: The consent-gate feature: its consent change applies a state the consent check reads, its pause takes every failed read, its start pass passes the state read at start, and it has the client run the consent check before each release portion, before the page-hide pass and before a record on the immediate path. This feature adds the lock, which its effective-state read and its start-pass hint follow. The tab-sync feature: its channel opens before the read at start, it hands every message to the client, and it announces a change after the consent write. The identifier-storage feature: its store follows the effective state the check sets. Sibling features are named rather than cited by identifier, because the identifier kind that would name a feature belongs to a DECOMPOSITION.
 
 ## 2. Actor Flows (CDSL)
@@ -199,18 +199,18 @@ The read at start sits in the client's start after `inst-lc-open` and before `cp
 
 ### Consent Changes In Another Tab
 
-- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-consent-source-other-tab`
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-consent-source-other-tab`
 
 **Actor**: `cpt-frontx-telemetry-actor-end-user`
 
 **Realizes**: `cpt-frontx-telemetry-seq-cross-tab-consent`
 
 **Success Scenarios**:
-- Two started tabs have clients with connectors, sources and writers over one stored answer. The end user denies consent in the first tab, and the application calls `setConsent('denied')`. The first tab applies the denial at once, stores denied with a new revocation marker under the Web Lock, and then announces a consent message. The second tab runs its consent check, finds the changed revocation marker and applies the denial: connectors receive the consent change, the pending list is emptied, and the identity is cleared. The second tab announces nothing.
+- Two started tabs have clients with connectors, sources and writers over one stored answer. The end user denies consent in the first tab, and the application calls `setConsent('denied')`. The first tab applies the denial at once, stores denied with a new revocation marker under the Web Lock, and then announces a consent message. The second tab runs its consent check, finds the changed revocation marker and applies the denial: a new generation starts, which empties the pending list, connectors receive the consent change, and the identity is cleared. A record the second tab made before the denial never reaches its connectors, also after a later grant. The second tab announces nothing.
 - The message is lost, or the environment has no `BroadcastChannel`. The second tab's backup check finds the changed marker within one second while its page runs.
 - The first tab denies and grants again at once. The second tab reads granted with a changed revocation marker. It applies the denial it missed first, and then the grant.
 - The end user grants in the first tab. The second tab reads granted with unchanged markers, applies it, and releases its pending records in portions.
-- The application resets the user in the first tab. The second tab finds the changed reset marker and applies the reset once, without announcing it.
+- The application resets the user in the first tab. The second tab finds the changed reset marker and applies the reset once, without announcing it: a new generation starts, which empties its pending list, and its connectors receive a cleared identity change whatever its consent state.
 - The second tab already has the effective state the snapshot gives and its markers are unchanged. It reads the source, its identifier store is told the state again only when that state is not granted, and its connectors receive nothing.
 
 **Error Scenarios**:
@@ -314,7 +314,7 @@ This is the client's entry for a message from another tab, which step `inst-ap-c
 
 ### The Consent Check
 
-- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-source-check`
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-source-check`
 
 The client runs this on every tab message, on each tick of the backup check, on `visibilitychange` to visible and on `pageshow`, before each release portion, before the page-hide pass, inside destroy before its page-hide pass, and before a record on the immediate path when the time of the last check is more than one second ago on the monotonic clock. A client without application connectors and a locked client never run it. A change the check applies is never stored or announced.
 
@@ -333,8 +333,8 @@ The client runs this on every tab message, on each tick of the backup check, on 
 8. [x] - `p1` - **IF** no baseline is set yet, because the read at start failed, take the markers read as the applied markers without replaying anything, and go on to step `inst-chk-apply-state` - `inst-chk-first-baseline`
 9. [x] - `p1` - **IF** the reset marker read differs from the applied reset marker, this tab missed a reset - `inst-chk-check-reset`
    1. [x] - `p1` - Apply the reset once, as a reset from another tab, through `cpt-frontx-telemetry-algo-consent-gate-identity-reset`, without announcing it. The identifier store makes this tab's own new pair. An unsaved reset of this tab is replaced by this one and is not written - `inst-chk-apply-reset`
-10. [x] - `p1` - **IF** the revocation marker read differs from the applied revocation marker and the effective state is not denied, this tab missed a denial - `inst-chk-check-revocation`
-    1. [x] - `p1` - Apply the denial it missed, whatever state was read: the consent gate closes delivery, empties the pending list, clears the identity and tells connectors denied, and the identifier store makes a new pair for the page without removing the stored pair for this reason. Every grant or unknown of this tab whose `setConsent` call was made before the tab learned of this denial is discarded, however long the call waited in the consent gate's queue, whether it is unsaved, waits on the write line or is the write waiting for its lock, which then stores nothing. A change a connector handler calls while the denial is applied is kept - `inst-chk-apply-denial`
+10. [ ] - `p1` - **IF** the revocation marker read differs from the applied revocation marker and the effective state is not denied, this tab missed a denial - `inst-chk-check-revocation`
+    1. [ ] - `p1` - Apply the denial it missed, whatever state was read: the consent gate closes delivery, starts a new generation, which empties the pending list, drops the held identity and the kept identity, raises the re-grant marker and tells connectors denied, as steps `inst-chg-new-generation` and `inst-chg-drop-held` of `cpt-frontx-telemetry-algo-consent-gate-consent-change` define, and the identifier store drops its in-memory pair and makes a new pair for the page without removing the stored pair for this reason. Every grant or unknown of this tab whose `setConsent` call was made before the tab learned of this denial is discarded, however long the call waited in the consent gate's queue, whether it is unsaved, waits on the write line or is the write waiting for its lock, which then stores nothing. A change a connector handler calls while the denial is applied is kept - `inst-chk-apply-denial`
 11. [x] - `p1` - Apply the state read - `inst-chk-apply-state`
     1. [x] - `p1` - **IF** an unsaved consent change of this tab is waiting, or, in a check that does not wait, a consent write of this tab is outstanding, and both markers are unchanged, keep the tab-set state, and have the consent write store the unsaved change again, ahead of any write asked for later, unless this is the first check after a failed write had a release scheduled at step `inst-wr-schedule`; the state read does not replace it - `inst-chk-keep-unsaved`
     2. [x] - `p1` - **ELSE IF** an unsaved denial of this tab is waiting, keep it. A change a later own change superseded counts as no change of this tab in this step and the one before it. Keep the denial, and have the consent write store it again, ahead of any write asked for later, unless this is the first check after a failed write had a release scheduled at step `inst-wr-schedule` - `inst-chk-keep-unsaved-denial`
