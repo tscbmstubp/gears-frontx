@@ -4,7 +4,7 @@ description: Feature specification of telemetry tab sync: the broadcast channel 
 
 # Feature: Tab Sync
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-tab-sync`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-tab-sync`
 
 <!-- toc -->
 
@@ -181,7 +181,7 @@ Tab sync never throws into the application's call and holds nothing in memory be
 
 ### Application Resets The User In One Tab
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-tab-sync-reset`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-tab-sync-reset`
 
 **Actor**: `cpt-frontx-telemetry-actor-application-developer`
 
@@ -552,7 +552,7 @@ A change the consent check applies **MUST NOT** be stored or announced. A call a
 
 ### Each Tab Applies A Reset It Missed Itself
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-received-reset`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-tab-sync-received-reset`
 
 On a reset message, the client **MUST** run its consent check, and **MUST** apply the reset once, through the consent gate's identity reset and without announcing it, only when the check reads a changed reset marker. The applied reset **MUST** start a new generation, so no record the tab made before it reaches its connectors after it, and **MUST** pass a cleared identity change to its connectors whatever its consent state. Each tab **MUST** make its own new pair. A throw from the gate while the check applies the reset **MUST** be caught and logged by tab sync. A tab whose page is running **MUST** apply the reset within one second of the moment the consent write stored it, also when no message arrives; a tab whose page the browser has suspended applies it when the browser next runs the page.
 
@@ -708,7 +708,7 @@ The package's tests **MUST** keep passing, and `cfs validate` **MUST** report no
 - [x] Every valid own `setConsent` call after start and every own `resetIdentity()` that no connector handler made is announced after the consent write has stored it; nothing is announced before start's step after the start pass or after destroy.
 - [x] A reset called before start is stored once and announced right after the start pass; a consent state set before start is neither stored nor announced; nothing called before start is stored when the start pass throws or the client is destroyed during start.
 - [x] A change the consent check applies is never stored or announced, and a call a connector handler makes is stored and not announced.
-- [ ] A message of either kind makes the receiving tab run its consent check; a reset is applied once, only when the reset marker changed, starts a new generation that drops the tab's pending records, passes a cleared identity change whatever the tab's consent state, and each tab makes its own new pair.
+- [x] A message of either kind makes the receiving tab run its consent check; a reset is applied once, only when the reset marker changed, starts a new generation that drops the tab's pending records, passes a cleared identity change whatever the tab's consent state, and each tab makes its own new pair.
 - [x] A throw from the gate while a received message is applied is caught and logged by tab sync and does not reach the channel.
 - [x] A consent message is handed to the client, which reads the consent source as the consent-source feature defines.
 - [x] Anything on the channel that is not a tab message is ignored, and fields besides `kind` are never read.

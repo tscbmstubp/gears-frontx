@@ -4,7 +4,7 @@ description: Feature specification of the telemetry state fixed at construction,
 
 # Feature: Connector Delivery And Telemetry States
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-connector-delivery`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-connector-delivery`
 
 <!-- toc -->
 
@@ -220,7 +220,7 @@ The shell then sets, from that value, the accepts-reports signal that microfront
 
 ### Record Hand-Off After Enrichment
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-connector-delivery-record-handoff`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-connector-delivery-record-handoff`
 
 **Input**: A record call on any recording surface: the shipped `logEvent`, a plugin's event logger, or a surface this design adds; plus the telemetry state, the collector switch, the build-kind constant, the dispatch state and the handler depth
 
@@ -238,13 +238,13 @@ The shell then sets, from that value, the accepts-reports signal that microfront
 5. [x] - `p1` - **ELSE** - `inst-shipped-surface`
    1. [x] - `p1` - Enrich it as in the shipped step `inst-call-event-hook`. A hook's error is rethrown to the caller there, before any step below, so the record goes no further, as shipped - `inst-enrich-as-shipped`
 6. [x] - `p1` - Recheck teardown once, as in the shipped step `inst-recheck-closed`, which drops the record if a hook tore the client down - `inst-recheck-teardown`
-7. [ ] - `p1` - **TRY** the steps this feature adds, on every recording surface, the shipped `logEvent` included - `inst-try-handoff`
+7. [x] - `p1` - **TRY** the steps this feature adds, on every recording surface, the shipped `logEvent` included - `inst-try-handoff`
    1. [x] - `p1` - **IF** the collector is on - `inst-check-collector-on-record`
       1. [x] - `p1` - Queue the record and schedule the drain as in the shipped steps `inst-enqueue` and `inst-schedule-drain`; the shipped delivery flag still decides only whether the drain posts - `inst-queue-for-collector`
    2. [x] - `p1` - **ELSE** - `inst-collector-off`
       1. [x] - `p1` - Leave the queue untouched, so nothing is queued, drained or posted, whether or not connectors exist - `inst-skip-collector`
-   3. [ ] - `p1` - **IF** dispatch is open - `inst-check-dispatch-open`
-      1. [ ] - `p1` - Hand the record to the consent gate's stage, using `cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through`, with the generation it carries beside it, as `cpt-frontx-telemetry-algo-consent-gate-record-generation` defines - `inst-hand-toward-connectors`
+   3. [x] - `p1` - **IF** dispatch is open - `inst-check-dispatch-open`
+      1. [x] - `p1` - Hand the record to the consent gate's stage, using `cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through`, with the generation it carries beside it, as `cpt-frontx-telemetry-algo-consent-gate-record-generation` defines - `inst-hand-toward-connectors`
    4. [x] - `p1` - **ELSE** - `inst-dispatch-not-open`
       1. [x] - `p1` - Leave connectors out: the client has not started yet, so the record is queued for the collector where the collector is on, as shipped, and does not go toward connectors - `inst-skip-connectors-before-start`
    5. [x] - `p1` - **IF** the build is the development build - `inst-check-dev-build-record`

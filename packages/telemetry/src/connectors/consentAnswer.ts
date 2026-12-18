@@ -44,7 +44,9 @@ type RefusedWrite = { kind: 'refused'; read: TelemetryConsentSnapshot };
 type LockedWrite =
   | StoredWrite
   | RefusedWrite
-  | { kind: 'read-failed' | 'store-failed' | 'lock-failed'; error: unknown; writerPromise?: boolean };
+  | { kind: 'read-failed' | 'lock-failed'; error: unknown; writerPromise?: boolean }
+  // The writer threw or returned a promise after the read inside the lock gave these markers.
+  | { kind: 'store-failed'; error: unknown; writerPromise?: boolean; read: AppliedMarkers };
 
 /** What the read at start left: the gate locked, or start going on to its start pass. */
 export type StartReadResult = 'locked' | 'continue';
@@ -303,10 +305,10 @@ export function createConsentAnswer(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-baseline
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-compare
     else {
-      // A reset write needs nothing more for a changed reset marker: its own reset follows the one it missed.
-      if (request.kind === 'consent') {
-        applyMissedReset(outcome.read);
-      }
+      // A write of either kind applies a reset it found: a user identified in this tab after its own
+      // reset call must not survive another tab's later reset. A reset write then keeps the marker
+      // it stored as the applied one.
+      applyMissedReset(outcome.read);
       // Another tab's denial wins: the tab applies it and discards its own older changes, then the
       // state this write stored, which a reset write read from the other tab; a consent write that
       // is not a denial never gets here with a changed marker, as it is refused inside the lock.
@@ -339,11 +341,46 @@ export function createConsentAnswer(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-schedule
   };
 
+  // A write whose writer threw or returned a promise after its read inside the lock: what it read is
+  // applied as the stored path applies it, a missed reset and a missed denial with the discard of the
+  // own changes asked before it, and the markers read are taken as applied; the state it tried to
+  // store is not applied. The failed change itself is not kept when those discards drop it.
+  const applyFailedWriteRead = (request: ConsentWriteRequest, read: AppliedMarkers): void => {
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store-failed
+    if (applied === undefined) {
+      applied = read;
+      return;
+    }
+    const resetMissed = read.reset !== applied.reset;
+    applyMissedReset(read);
+    learnRevocation(read);
+    if (applyMissedDenial(read)) {
+      discardAfterDenial();
+    }
+    const droppedByDenial =
+      request.kind === 'consent' &&
+      request.state !== 'denied' &&
+      (askedUnder.get(request) ?? learnedDenials) < learnedDenials;
+    if ((resetMissed && request.kind === 'reset') || droppedByDenial) {
+      superseded.add(request);
+    }
+    applied = read;
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store-failed
+  };
+
   // The steps after the lock for a write that could not read or store, or whose lock request
   // failed. The lock is released already. The destroyed client shows nothing and keeps nothing.
-  const afterFailed = (request: ConsentWriteRequest, error: unknown, writerPromise: boolean): void => {
+  const afterFailed = (
+    request: ConsentWriteRequest,
+    error: unknown,
+    writerPromise: boolean,
+    read?: AppliedMarkers,
+  ): void => {
     if (params.isDestroyed()) {
       return;
+    }
+    if (read !== undefined) {
+      applyFailedWriteRead(request, read);
     }
     failWrite(request, error, writerPromise);
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-run-check
@@ -408,7 +445,7 @@ export function createConsentAnswer(params: {
       // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store-failed
     } catch (error) {
-      return { kind: 'store-failed', error };
+      return { kind: 'store-failed', error, read: { revocation: read.snapshot.revocation, reset: read.snapshot.reset } };
     }
     // The writer stores synchronously: one that returns a promise counts as failed, and the
     // promise's rejection is handled so nothing is left unhandled.
@@ -422,6 +459,7 @@ export function createConsentAnswer(params: {
         kind: 'store-failed',
         error: new Error('consent.consentWriter returned a promise; it must store synchronously'),
         writerPromise: true,
+        read: { revocation: read.snapshot.revocation, reset: read.snapshot.reset },
       };
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store-failed
@@ -446,7 +484,12 @@ export function createConsentAnswer(params: {
         } else if (outcome.kind === 'refused') {
           afterRefused(request, outcome);
         } else {
-          afterFailed(request, outcome.error, outcome.writerPromise === true);
+          afterFailed(
+            request,
+            outcome.error,
+            outcome.writerPromise === true,
+            outcome.kind === 'store-failed' ? outcome.read : undefined,
+          );
         }
         // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-return
         return;

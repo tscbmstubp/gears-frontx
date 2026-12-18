@@ -49,6 +49,7 @@ export type EventsManager = {
 // @cpt-dod:cpt-frontx-telemetry-dod-event-collection-delivery-suppression:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-event-collection-envelope:p2
 // @cpt-algo:cpt-frontx-telemetry-algo-connector-delivery-record-handoff:p1
+// @cpt-algo:cpt-frontx-telemetry-algo-consent-gate-record-generation:p1
 export function createEventsManager({
   hooks,
   config,
@@ -57,6 +58,7 @@ export function createEventsManager({
   getTelemetryState,
   dispatch,
   gateStage,
+  generation: currentGeneration,
   inspector,
 }: TelemetryContext): EventsManager {
   const currentPageRecordId: TelemetryRecordId | null = null;
@@ -147,6 +149,11 @@ export function createEventsManager({
       // @cpt-end:cpt-frontx-telemetry-algo-event-collection-record-build:p1:inst-apply-identity-last
     };
     // @cpt-end:cpt-frontx-telemetry-algo-event-collection-record-build:p1:inst-build-record
+    // The generation the record is made in, kept beside it and never as a field: no hook, plugin,
+    // collector or inspector sees it, and none can set or change it.
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-record-generation:p1:inst-rgen-stamp
+    const generation = currentGeneration();
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-record-generation:p1:inst-rgen-stamp
 
     // Nothing would deliver a record queued now: the visibility listener is gone, and a new
     // timer would POST after the application asked for teardown.
@@ -245,7 +252,9 @@ export function createEventsManager({
         // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-record-handoff:p1:inst-hand-toward-connectors
         // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-deliver
         // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-carry-mark
-        gateStage(record, marked);
+        // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-record-generation:p1:inst-rgen-carry
+        gateStage(record, generation, marked);
+        // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-record-generation:p1:inst-rgen-carry
         // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-carry-mark
         // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-deliver
         // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-record-handoff:p1:inst-hand-toward-connectors
@@ -275,9 +284,12 @@ export function createEventsManager({
     }
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-record-handoff:p1:inst-catch-handoff
 
+    // The caller gets the record and nothing of the generation.
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-record-handoff:p1:inst-return-handed-off
     // @cpt-begin:cpt-frontx-telemetry-algo-event-collection-record-build:p1:inst-return-record
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-record-generation:p1:inst-rgen-return
     return record;
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-record-generation:p1:inst-rgen-return
     // @cpt-end:cpt-frontx-telemetry-algo-event-collection-record-build:p1:inst-return-record
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-record-handoff:p1:inst-return-handed-off
   }

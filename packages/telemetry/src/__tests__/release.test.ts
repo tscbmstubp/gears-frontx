@@ -82,7 +82,7 @@ function wire(
     logger,
     notice,
     stage,
-    record: (name: string) => stage({ name } as never),
+    record: (name: string) => stage({ name } as never, gate.accessor.generation()),
     setConsent: (state: TelemetryConsentState) => gate.setConsent(state, deps),
     identify: (id: string) => gate.identify(id as never, deps),
     reset: () => gate.resetIdentity(deps),
@@ -840,7 +840,8 @@ describe('release: the consent check inside destroy', () => {
     expect(log).toContain('consent:denied');
   });
 
-  it('applies a reset another tab stored: no pending record carries the earlier user', () => {
+  // The reset starts a new generation, so the record pending before it is dropped, not passed without its user.
+  it('applies a reset another tab stored: the record pending before it is not passed, and no record carries the earlier user', () => {
     const answer = sharedAnswer({ state: 'unknown', revocation: 'r0', reset: 'x0' });
     const log: Log = [];
     const telemetry = client(answer, log);
@@ -852,7 +853,7 @@ describe('release: the consent check inside destroy', () => {
     log.length = 0;
     telemetry.destroy();
     expect(log).toContain('id:undefined');
-    expect(log.filter((line) => line.startsWith('rec:p1'))).toEqual(['rec:p1:undefined']);
+    expect(log.filter((line) => line.startsWith('rec:p1'))).toEqual([]);
     expect(log.join(' ')).not.toContain('userA');
   });
 });

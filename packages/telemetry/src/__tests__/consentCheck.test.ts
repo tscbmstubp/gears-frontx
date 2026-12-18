@@ -298,13 +298,14 @@ describe('markers find a missed denial or reset', () => {
     b.telemetry.resetIdentity();
     p.deliver();
     p.deliver();
-    // The tab that wrote last made its own reset after the one it missed; the other applies it.
+    // Each tab applies the other's reset once: the tab that wrote last finds the first one inside its
+    // own reset write and applies it after the lock, and the other finds the last one on its check.
     const cleared = (c: TestClient) => c.onIdentityChange.mock.calls.filter(([id]) => id === undefined).length;
-    expect([cleared(a), cleared(b)]).toEqual([2, 1]);
+    expect([cleared(a), cleared(b)]).toEqual([2, 2]);
     expect(p.answer.writes.filter((write) => write.reset !== '')).toHaveLength(2);
     p.channel.deliverAll();
     settle();
-    expect([cleared(a), cleared(b)]).toEqual([2, 1]);
+    expect([cleared(a), cleared(b)]).toEqual([2, 2]);
   });
 
   it('no marker string appears in a record, a connector argument or a posted message', () => {

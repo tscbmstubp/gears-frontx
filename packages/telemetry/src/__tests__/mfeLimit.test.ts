@@ -20,7 +20,7 @@ function make(kind: BuildKind = 'development', consent?: { holdWhileUnknown?: bo
     isDispatchOpen: () => true,
   };
   const add = (name: string, marked: boolean, extra: object = {}) =>
-    gate.applyRules(rec(name, extra), deps, marked);
+    gate.applyRules(rec(name, extra), deps, gate.accessor.generation(), marked);
   const names = () => gate.testHooks.heldRecords().map((r) => (r as { name: string }).name);
   return { gate, notice, deps, dispatched, add, names };
 }

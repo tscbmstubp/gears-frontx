@@ -229,8 +229,14 @@ export type TelemetryContext = {
   getTelemetryState: () => DerivedTelemetryState;
   /** Connector dispatch: state, handler depth and the record/signal entries. */
   dispatch: ConnectorDispatch;
-  /** The consent gate's stage: hands a record to the consent rules, which drop, hold or pass a frozen copy. */
-  gateStage: (record: TelemetryRecord, marked?: boolean) => void;
+  /**
+   * The consent gate's stage: hands a record to the consent rules, which drop, hold or pass a frozen
+   * copy. `generation` is the one the record was made in and `marked` the
+   * microfrontend mark; both travel beside the record and are never fields of it.
+   */
+  gateStage: (record: TelemetryRecord, generation: number, marked?: boolean) => void;
+  /** The consent gate's current generation, read for each record the events manager builds. */
+  generation: () => number;
   /** The dev inspector; a no-op in the production build. */
   inspector: Inspector;
 };

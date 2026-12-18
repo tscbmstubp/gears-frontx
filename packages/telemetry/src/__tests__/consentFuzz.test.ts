@@ -13,12 +13,18 @@
 // - once destroy's consent check has read a denial another tab stored, no record reaches any
 //   connector, and once it has read another tab's reset, no record carries a user's identifier,
 //   judged from what the walk stored and the source returned, not from what connectors were told;
+// - no record made before a reset or an applied denial reaches a connector after it, judged from the
+//   harness side: a reset when the walk calls `resetIdentity()` or when the source returns a reset
+//   marker the other tab stored that it had not returned before; a denial when the walk calls
+//   `setConsent('denied')` while the state it tracks is not denied, or when the source returns a
+//   revocation marker the other tab stored that it had not returned before;
 // - no call throws.
 // Tab messages travel through the channel stand-in: the other tab posts after some of its writes.
 // Each walk is deterministic for its seed; a failure prints the seed and the steps that led to it.
 // cpt-frontx-telemetry-dod-consent-gate-no-delivery-before-grant
 // cpt-frontx-telemetry-dod-consent-gate-reset-identity
 // cpt-frontx-telemetry-dod-consent-source-other-tab
+// cpt-frontx-telemetry-dod-consent-gate-generation-walk
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
@@ -57,6 +63,34 @@ function random(seed: number): () => number {
 
 type Failure = { seed: number; unset: boolean; violations: string[]; steps: string[]; tail: string[] };
 
+// The generation oracle's trace, in the order the harness sees it: the walk making a record, a reset
+// or an applied denial the walk notes, and a connector receiving a record.
+type GenerationEvent =
+  | { kind: 'make'; name: string }
+  | { kind: 'break'; what: string }
+  | { kind: 'receive'; name: string; tag: string };
+
+// Every record a connector received that was made before a reset or a denial noted before it was
+// received. A record the walk did not make, such as one a plugin made at start, is not judged.
+function generationViolations(trace: readonly GenerationEvent[]): string[] {
+  const made = new Map<string, number>();
+  let lastBreak: { index: number; what: string } | undefined;
+  const found: string[] = [];
+  trace.forEach((event, index) => {
+    if (event.kind === 'make') {
+      made.set(event.name, index);
+    } else if (event.kind === 'break') {
+      lastBreak = { index, what: event.what };
+    } else {
+      const at = made.get(event.name);
+      if (at !== undefined && lastBreak !== undefined && at < lastBreak.index) {
+        found.push(`${event.tag} received ${event.name}, made before the ${lastBreak.what} noted after it`);
+      }
+    }
+  });
+  return found;
+}
+
 const STATES: TelemetryConsentState[] = ['unknown', 'granted', 'denied'];
 
 function walk(seed: number, unset: boolean): Failure | undefined {
@@ -84,6 +118,13 @@ function walk(seed: number, unset: boolean): Failure | undefined {
   const log: string[] = [];
   const steps: string[] = [];
   const violations: string[] = [];
+  // The generation oracle: its trace, the markers the other tab stored, the markers the source has
+  // returned, and the effective state the walk tracks from its own calls and the reads.
+  const trace: GenerationEvent[] = [];
+  const otherMarkers = new Set<string>();
+  const returnedMarkers = new Set<string>();
+  const effective = (state: TelemetryConsentState) => (unset && state === 'unknown' ? 'granted' : state);
+  let tracked: TelemetryConsentState = 'unknown';
   // Users identified before an own reset: none of them may reach a connector again.
   const gone = new Set<string>();
   let current: string | undefined;
@@ -109,11 +150,25 @@ function walk(seed: number, unset: boolean): Failure | undefined {
   const ownConsent = (state: TelemetryConsentState) => {
     if (state !== 'denied') {
       readWhenCalled = new Set(answer.reads.map((read) => read.revocation));
+    } else if (tracked !== 'denied') {
+      trace.push({ kind: 'break', what: 'own denial' });
     }
+    tracked = effective(state);
     telemetry.setConsent(state);
   };
   const consentSource = () => {
     const read = answer.consentSource();
+    if (otherMarkers.has(read.reset) && !returnedMarkers.has(read.reset)) {
+      trace.push({ kind: 'break', what: `other tab's reset ${read.reset}` });
+    }
+    if (otherMarkers.has(read.revocation) && !returnedMarkers.has(read.revocation)) {
+      trace.push({ kind: 'break', what: `other tab's denial ${read.revocation}` });
+      tracked = 'denied';
+    } else {
+      tracked = effective(read.state);
+    }
+    returnedMarkers.add(read.reset);
+    returnedMarkers.add(read.revocation);
     if (destroying && planted !== undefined) {
       const stored = answer.stored();
       if (planted.revocation !== undefined && stored.revocation === planted.revocation) {
@@ -144,6 +199,7 @@ function walk(seed: number, unset: boolean): Failure | undefined {
   const connectors: TelemetryConnector[] = [
     {
       onRecord: (record) => {
+        trace.push({ kind: 'receive', name: record.name, tag: 'A' });
         note(`A rec:${record.name}:${String((record as { context_user_id?: unknown }).context_user_id)}`);
         if (record.name.startsWith('h')) {
           handlerActions.shift()?.();
@@ -153,7 +209,10 @@ function walk(seed: number, unset: boolean): Failure | undefined {
       onIdentityChange: (id) => note(`A id:${String(id)}`),
     },
     {
-      onRecord: (record) => note(`B rec:${record.name}:${String((record as { context_user_id?: unknown }).context_user_id)}`),
+      onRecord: (record) => {
+        trace.push({ kind: 'receive', name: record.name, tag: 'B' });
+        note(`B rec:${record.name}:${String((record as { context_user_id?: unknown }).context_user_id)}`);
+      },
       onConsentChange: (state) => {
         note(`B consent:${state}`);
         if (state === 'denied' && regrants > 0) {
@@ -182,6 +241,7 @@ function walk(seed: number, unset: boolean): Failure | undefined {
       gone.add(current);
     }
     current = undefined;
+    trace.push({ kind: 'break', what: 'own reset' });
     telemetry.resetIdentity();
   };
   const identify = () => {
@@ -199,6 +259,11 @@ function walk(seed: number, unset: boolean): Failure | undefined {
           ? { ...stored, reset: `xx${counter}` }
           : { ...stored, state: kind === 'grant' ? 'granted' : 'unknown' };
     answer.store(written);
+    if (kind === 'deny') {
+      otherMarkers.add(written.revocation);
+    } else if (kind === 'reset') {
+      otherMarkers.add(written.reset);
+    }
     // The other tab announces some of its writes; the walk delivers them in a later step.
     if (next() < 0.5) {
       otherEnd.postMessage({ kind: kind === 'reset' ? 'reset' : 'consent' });
@@ -239,6 +304,13 @@ function walk(seed: number, unset: boolean): Failure | undefined {
     steps.push(name);
     run();
   };
+  const makeRecord = (name: string) => {
+    trace.push({ kind: 'make', name });
+    telemetry.logEvent(name);
+  };
+  const checkGenerations = () => {
+    violations.push(...generationViolations(trace));
+  };
 
   try {
     step('start', () => telemetry.start());
@@ -272,7 +344,7 @@ function walk(seed: number, unset: boolean): Failure | undefined {
       } else if (roll < 0.88) {
         counter += 1;
         const name = `e${counter}`;
-        step(`record ${name}`, () => telemetry.logEvent(name));
+        step(`record ${name}`, () => makeRecord(name));
       } else if (roll < 0.93) {
         const action = pick([
           'consent',
@@ -301,7 +373,7 @@ function walk(seed: number, unset: boolean): Failure | undefined {
             destroy();
           } else void otherTab(action === 'other-deny' ? 'deny' : 'reset');
         });
-        step(`record ${name}`, () => telemetry.logEvent(name));
+        step(`record ${name}`, () => makeRecord(name));
       } else if (roll < 0.965) {
         step('pagehide', () => window.dispatchEvent(new Event('pagehide')));
       } else {
@@ -312,6 +384,7 @@ function walk(seed: number, unset: boolean): Failure | undefined {
         });
       }
       checkDelivery();
+      checkGenerations();
     }
     if (violations.length === 0 && !destroyed) {
       // Quiescence: writes and reads succeed, every lock is granted and the backup check runs.
@@ -329,13 +402,14 @@ function walk(seed: number, unset: boolean): Failure | undefined {
       }
       handlerActions.length = 0;
       checkDelivery();
+      checkGenerations();
       const pending = currentWebLocks()?.pending() ?? 0;
       if (pending > 0) {
         violations.push(`${pending} lock requests still pending at quiescence`);
       }
       if (!destroyed) {
         const before = log.length;
-        telemetry.logEvent('final');
+        makeRecord('final');
         settle();
         const delivered = log.slice(before).some((line) => line.startsWith('A rec:final'));
         const state = answer.stored().state;
@@ -381,6 +455,44 @@ function walk(seed: number, unset: boolean): Failure | undefined {
   vi.unstubAllGlobals();
   return violations.length === 0 ? undefined : { seed, unset, violations, steps, tail: log.slice(-20) };
 }
+
+describe('the generation oracle', () => {
+  it('reports a record made before a reset that a connector receives after it', () => {
+    const trace: GenerationEvent[] = [
+      { kind: 'make', name: 'e1' },
+      { kind: 'break', what: 'own reset' },
+      { kind: 'make', name: 'e2' },
+      { kind: 'receive', name: 'e2', tag: 'A' },
+      { kind: 'receive', name: 'e1', tag: 'A' },
+    ];
+    expect(generationViolations(trace)).toEqual(['A received e1, made before the own reset noted after it']);
+  });
+
+  it('reports a record made before a denial that a connector receives after a later grant', () => {
+    const trace: GenerationEvent[] = [
+      { kind: 'make', name: 'e1' },
+      { kind: 'receive', name: 'e1', tag: 'A' },
+      { kind: 'make', name: 'e2' },
+      { kind: 'break', what: "other tab's denial rr3" },
+      { kind: 'make', name: 'e4' },
+      { kind: 'receive', name: 'e4', tag: 'B' },
+      { kind: 'receive', name: 'e2', tag: 'B' },
+    ];
+    expect(generationViolations(trace)).toEqual(["B received e2, made before the other tab's denial rr3 noted after it"]);
+  });
+
+  it('reports nothing for a record received before the break, or made after it', () => {
+    const trace: GenerationEvent[] = [
+      { kind: 'make', name: 'e1' },
+      { kind: 'receive', name: 'e1', tag: 'A' },
+      { kind: 'break', what: 'own denial' },
+      { kind: 'make', name: 'e2' },
+      { kind: 'receive', name: 'e2', tag: 'A' },
+      { kind: 'receive', name: 'session_start', tag: 'A' },
+    ];
+    expect(generationViolations(trace)).toEqual([]);
+  });
+});
 
 describe('a seeded random walk of one client and another tab', () => {
   it.each([[false], [true]])(

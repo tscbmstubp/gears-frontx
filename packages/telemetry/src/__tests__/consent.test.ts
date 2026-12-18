@@ -414,7 +414,7 @@ describe('destroy drop (gate level)', () => {
     const d = deps(open, { value: false }, calls);
     gate.identify('kept', d);
     open.value = true;
-    gate.applyRules({ name: 'held' } as TelemetryRecord, d);
+    gate.applyRules({ name: 'held' } as TelemetryRecord, d, gate.accessor.generation());
     gate.testHooks.holdIdentity({ id: 'held' });
     gate.runBusy(() => {
       gate.setConsent('granted', d);

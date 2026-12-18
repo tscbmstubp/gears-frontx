@@ -418,15 +418,22 @@ describe('own resets', () => {
     expect(shared.log.at(-1)).toBe('channel:post');
   });
 
-  it.each(['unknown', 'denied'] as const)('remove both keys, then post after the write, with no identity change while %s', (consent) => {
+  // A reset carries no identity: the cleared identity reaches the connector inside the call whatever
+  // the consent state.
+  it.each(['unknown', 'denied'] as const)('remove both keys and pass the cleared identity inside the call, then post after the write, while %s', (consent) => {
     const p = page();
     const c = started(p, 'a', consent, 'u');
     shared.log.length = 0;
     c.telemetry.resetIdentity();
-    expect(shared.log).toEqual([`storage:remove:${SESSION_KEY}`, `storage:remove:${DEVICE_KEY}`]);
+    expect(shared.log).toEqual([`storage:remove:${SESSION_KEY}`, `storage:remove:${DEVICE_KEY}`, 'a:identity:cleared']);
     settle();
-    expect(shared.log).toEqual([`storage:remove:${SESSION_KEY}`, `storage:remove:${DEVICE_KEY}`, 'channel:post']);
-    expect(c.onIdentityChange).not.toHaveBeenCalled();
+    expect(shared.log).toEqual([
+      `storage:remove:${SESSION_KEY}`,
+      `storage:remove:${DEVICE_KEY}`,
+      'a:identity:cleared',
+      'channel:post',
+    ]);
+    expect(c.onIdentityChange.mock.calls).toEqual([[undefined]]);
   });
 });
 
@@ -627,20 +634,32 @@ describe('a received reset', () => {
     expect(sessions[0]).toBe(p.stored().session);
   });
 
-  it('holds the cleared identity in an unknown tab until a grant passes it', () => {
+  it('passes the cleared identity inside the check in an unknown tab, whose record pending before it never passes', () => {
     const p = page();
     // The stored answer is unknown: the first tab counts it as granted, the second does not.
     const a = started(p, 'a', 'unknown', 'u', { consent: { unsetCountsAsGranted: true } });
     const b = started(p, 'b', 'unknown', 'u');
     p.deliver();
+    b.telemetry.logEvent('made-before-reset');
     a.telemetry.resetIdentity();
-    p.deliver();
+    settle();
     expect(b.onIdentityChange).not.toHaveBeenCalled();
-    b.telemetry.setConsent('granted');
+    // The message makes the second tab run its check, which applies the reset in the same task.
+    b.source.mockClear();
+    p.channel.deliverAll();
+    expect(b.source).toHaveBeenCalledTimes(1);
     expect(b.onIdentityChange.mock.calls).toEqual([[undefined]]);
+    b.telemetry.setConsent('granted');
+    settle();
+    vi.advanceTimersByTime(10);
+    settle();
+    expect(b.onConsentChange.mock.calls.at(-1)).toEqual(['granted']);
+    expect(b.onIdentityChange.mock.calls).toEqual([[undefined]]);
+    const names = b.onRecord.mock.calls.map(([record]) => (record as { name: string }).name);
+    expect(names).not.toContain('made-before-reset');
   });
 
-  it('passes nothing in a denied tab, which removes both keys', () => {
+  it('passes the cleared identity inside the check in a denied tab, which removes both keys', () => {
     const p = page();
     const a = started(p, 'a', 'granted', 'u');
     const b = started(p, 'b', 'denied', 'u');
@@ -652,7 +671,7 @@ describe('a received reset', () => {
     while (p.channel.deliverNext(bInstance)) {
       // Delivers the reset to the second tab only.
     }
-    expect(b.onIdentityChange).not.toHaveBeenCalled();
+    expect(b.onIdentityChange.mock.calls).toEqual([[undefined]]);
     expect(p.stored()).toEqual({ device: undefined, session: undefined });
     // The granted tab's next refresh writes its session again, and no device identifier.
     window.dispatchEvent(new Event('click'));
@@ -719,6 +738,7 @@ describe('a message a script posts', () => {
     // The stored reset marker changes as another tab's write would: a forged message now finds it.
     p.answer.store({ ...p.answer.stored(), reset: 'another-tab-reset' });
     a.onIdentityChange.mockClear();
+    b.onIdentityChange.mockClear();
     script.postMessage({ kind: 'reset' });
     p.deliver();
     clients.forEach((c, index) => {
@@ -727,8 +747,9 @@ describe('a message a script posts', () => {
       expect(made?.session).not.toBe(before[index]?.session);
       expect(made?.device).not.toBe(before[index]?.device);
     });
+    // A reset passes the cleared identity whatever the consent state, so the unknown tab is told too.
     expect(a.onIdentityChange.mock.calls).toEqual([[undefined]]);
-    expect(b.onIdentityChange).not.toHaveBeenCalled();
+    expect(b.onIdentityChange.mock.calls).toEqual([[undefined]]);
     expect(p.channel.posts().filter((call) => call.instance !== script)).toEqual([]);
     // The same marker read again applies nothing.
     const again = clients.map((c) => c.record());
@@ -739,6 +760,7 @@ describe('a message a script posts', () => {
     expect(afterAgain[0]?.device).toBe(again[0]?.device);
     expect(afterAgain[0]?.user).toBe(again[0]?.user);
     expect(a.onIdentityChange).toHaveBeenCalledTimes(1);
+    expect(b.onIdentityChange).toHaveBeenCalledTimes(1);
   });
 
   // cpt-frontx-telemetry-dod-tab-sync-forged: tabs that agree on consent keep the whole pair.
