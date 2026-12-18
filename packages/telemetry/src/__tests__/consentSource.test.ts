@@ -7,7 +7,7 @@
 // The type half of the option is in consent.types.test.ts, the ordering half in tabSyncOrdering.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BuildKind } from '../build/kind';
-import { lockNotice, type ConsentLockCause } from '../connectors/consentSource';
+import { lockNotice, readConsentSource, type ConsentLockCause } from '../connectors/consentSource';
 import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryUserId } from '../utils/eventTypes';
@@ -853,5 +853,23 @@ describe('a change in one tab takes effect in the others', () => {
     expect(first.revocation).not.toBe('');
     expect(second).toEqual(first);
     expect(b.onConsentChange.mock.calls.map(([state]) => state)).toEqual(['unknown', 'denied', 'granted']);
+  });
+});
+
+describe('one read of the source', () => {
+  // cpt-frontx-telemetry-dod-consent-source-failing
+  const throwing = (key: string) => {
+    const value = { state: 'granted', revocation: 'r0', reset: 'x0' } as Record<string, unknown>;
+    Object.defineProperty(value, key, {
+      get: () => {
+        throw new Error(`${key} getter failed`);
+      },
+    });
+    return value;
+  };
+
+  it.each([['state'], ['revocation'], ['reset'], ['then']])('a %s getter that throws is a failed read, not a throw', (key) => {
+    const source = () => throwing(key) as never;
+    expect(readConsentSource(source, { isDestroyed: () => false })).toEqual({ kind: 'failed' });
   });
 });

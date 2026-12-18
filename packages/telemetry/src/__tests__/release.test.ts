@@ -284,7 +284,7 @@ describe('release: the queue drain is capped', () => {
     expect(notices.filter((line) => line.includes('queued calls were dropped'))).toHaveLength(1);
   });
 
-  it('more than 100 identifies, then a reset and a grant: the reset is applied and no dropped identify reaches a connector', () => {
+  it('more than 100 identifies, then a reset and a grant: the reset is applied and no identify reaches a connector', () => {
     const log: Log = [];
     let first = true;
     const w = wire([
@@ -302,10 +302,11 @@ describe('release: the queue drain is capped', () => {
       },
     ]);
     w.setConsent('granted');
+    // The first 100 identifies run while the reset waits behind them, so each identity stays held
+    // and the reset drops it; the identifies past the limit are dropped.
     const identities = log.filter((line) => line.startsWith('id:'));
-    expect(identities).toContain('id:undefined');
-    expect(identities.filter((line) => line !== 'id:undefined')).toHaveLength(100);
-    expect(identities).not.toContain('id:i100');
+    expect(identities).toEqual(['id:undefined']);
+    expect(w.gate.accessor.heldIdentity()).toBeUndefined();
     expect(w.gate.accessor.queueSize()).toBe(0);
   });
 
@@ -799,5 +800,119 @@ describe('release: the page-hide pass', () => {
     w.destroy();
     w.gate.pageHidePass(w.deps, { closing: true });
     expect(log).toEqual(['consent:granted', 'rec:a', 'consent:denied']);
+  });
+});
+
+describe('release: the consent check inside destroy', () => {
+  // A client over a stored answer whose connector logs each record with its user field.
+  const client = (answer: ReturnType<typeof sharedAnswer>, log: Log) =>
+    createTelemetryWithBuildKind(
+      {
+        appName: 'app',
+        appVersion: '1',
+        autocapture: false,
+        navigationCapture: false,
+        connectors: [
+          {
+            onRecord: (r) => void log.push(`rec:${r.name}:${String((r as { context_user_id?: unknown }).context_user_id)}`),
+            onConsentChange: (s) => void log.push(`consent:${s}`),
+            onIdentityChange: (id) => void log.push(`id:${String(id)}`),
+          },
+        ],
+        consent: consentOptions(answer),
+      } as TelemetryConfig,
+      'production',
+    );
+
+  it('applies a denial another tab stored: no pending record is passed and connectors are told denied', () => {
+    const answer = sharedAnswer({ state: 'unknown', revocation: 'r0', reset: 'x0' });
+    const log: Log = [];
+    const telemetry = client(answer, log);
+    telemetry.start();
+    telemetry.logEvent('p1');
+    telemetry.logEvent('p2');
+    // The grant's write stays outstanding, so the records stay pending.
+    telemetry.setConsent('granted');
+    answer.store({ state: 'denied', revocation: 'r1', reset: 'x0' });
+    log.length = 0;
+    telemetry.destroy();
+    expect(log.filter((line) => line.startsWith('rec:'))).toEqual([]);
+    expect(log).toContain('consent:denied');
+  });
+
+  it('applies a reset another tab stored: no pending record carries the earlier user', () => {
+    const answer = sharedAnswer({ state: 'unknown', revocation: 'r0', reset: 'x0' });
+    const log: Log = [];
+    const telemetry = client(answer, log);
+    telemetry.start();
+    telemetry.identify('userA');
+    telemetry.logEvent('p1');
+    telemetry.setConsent('granted');
+    answer.store({ state: 'granted', revocation: 'r0', reset: 'x1' });
+    log.length = 0;
+    telemetry.destroy();
+    expect(log).toContain('id:undefined');
+    expect(log.filter((line) => line.startsWith('rec:p1'))).toEqual(['rec:p1:undefined']);
+    expect(log.join(' ')).not.toContain('userA');
+  });
+});
+
+describe('release: a record made by a destroy hook', () => {
+  it('reaches every connector', () => {
+    const answer = sharedAnswer({ state: 'granted', revocation: 'r0', reset: 'x0' });
+    const log: Log = [];
+    const telemetry = createTelemetryWithBuildKind(
+      {
+        appName: 'app',
+        appVersion: '1',
+        autocapture: false,
+        navigationCapture: false,
+        connectors: [
+          { onRecord: (r) => void log.push(`1:${r.name}`) },
+          { onRecord: (r) => void log.push(`2:${r.name}`) },
+        ],
+        consent: consentOptions(answer),
+      } as TelemetryConfig,
+      'production',
+    ).plugin({
+      name: 'parting',
+      setup: (context) => {
+        context.addHook('destroy', () => {
+          context.logEvent('parting');
+        });
+      },
+    });
+    telemetry.start();
+    log.length = 0;
+    telemetry.destroy();
+    expect(log).toEqual(['1:parting', '2:parting']);
+  });
+});
+
+describe('release: without MessageChannel', () => {
+  it('a portion runs in a later task from a timer', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('MessageChannel', undefined);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    });
+    let rounds = 0;
+    const run = vi.fn(() => (++rounds < 2 ? ('more' as const) : ('done' as const)));
+    const release = createRelease({ run });
+    release.schedule();
+    expect(release.state()).toBe('scheduled');
+    expect(run).not.toHaveBeenCalled();
+    vi.runOnlyPendingTimers();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(release.state()).toBe('scheduled');
+    vi.runOnlyPendingTimers();
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(release.state()).toBe('idle');
+    // A cancelled portion runs nothing when its timer fires.
+    release.schedule();
+    release.cancel();
+    vi.runOnlyPendingTimers();
+    expect(run).toHaveBeenCalledTimes(2);
   });
 });

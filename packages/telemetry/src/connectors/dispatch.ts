@@ -17,7 +17,8 @@ export type ConnectorDispatch = {
   close: () => void;
   /** `stillOpen` is asked after each record handler returns; false stops the record before the next connector. */
   dispatchRecord: (frozen: Readonly<TelemetryRecord>, stillOpen?: () => boolean) => void;
-  dispatchIdentityChange: (id: TelemetryUserId | undefined) => void;
+  /** `stillOpen` is asked before each further connector; false stops the identity change there. */
+  dispatchIdentityChange: (id: TelemetryUserId | undefined, stillOpen?: () => boolean) => void;
   dispatchConsentChange: (state: TelemetryConsentState) => void;
   dispatchFlush: () => void;
   dispatchShutdown: () => void;
@@ -94,7 +95,8 @@ export function createConnectorDispatch(connectors: readonly TelemetryConnector[
   }
 
   // @cpt-algo:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1
-  function dispatchSignal(name: SignalHandlerName, value?: unknown): void {
+  function dispatchSignal(name: SignalHandlerName, value?: unknown, stillOpen?: () => boolean): void {
+    let called = false;
     // The handler name is picked by the entry that called this; onMeasurement is never a SignalHandlerName.
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1:inst-each-connector-signal
     for (const connector of connectors) {
@@ -111,6 +113,11 @@ export function createConnectorDispatch(connectors: readonly TelemetryConnector[
       const handler = connector[name] as ((v?: unknown) => unknown) | undefined;
       if (!handler) continue;
       // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1:inst-skip-no-signal-handler
+      // The caller says whether the signal still goes on; when it does not, it reaches no later connector.
+      if (called && stillOpen && !stillOpen()) {
+        return;
+      }
+      called = true;
       // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1:inst-call-signal-handler
       isolatedCall(() => handler.call(connector, value));
       // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1:inst-call-signal-handler
@@ -149,7 +156,7 @@ export function createConnectorDispatch(connectors: readonly TelemetryConnector[
     dispatchRecord,
     // Each signal entry picks the matching handler; no entry picks the measurement handler.
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1:inst-pick-handler
-    dispatchIdentityChange: (id) => dispatchSignal('onIdentityChange', id),
+    dispatchIdentityChange: (id, stillOpen) => dispatchSignal('onIdentityChange', id, stillOpen),
     dispatchConsentChange: (s) => dispatchSignal('onConsentChange', s),
     dispatchFlush: () => dispatchSignal('onFlush'),
     dispatchShutdown: () => dispatchSignal('onShutdown'),

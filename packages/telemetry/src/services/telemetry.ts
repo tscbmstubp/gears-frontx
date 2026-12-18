@@ -168,13 +168,14 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     hasRecordHandler: config.connectors.some((connector) => !!connector.onRecord),
     lockCause: sourceUse.locked ? sourceUse.cause : undefined,
     // The consent check before each release portion and in the page-hide pass. A throw from the
-    // gate while it applies what it read is logged here; the release goes on by its state.
+    // gate while it applies what it read is logged here and counts as a failed read: the portion or
+    // the pass passes nothing.
     checkConsent: (options) => {
       try {
         return consentAnswer?.check(options) ?? true;
       } catch (error) {
         logger.logError('Telemetry: the consent check failed inside the consent gate.', error);
-        return true;
+        return false;
       }
     },
     writeOutstanding: () => consentAnswer?.writeOutstanding() ?? false,
@@ -231,7 +232,8 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
   const mfeAllowance = createErrorAllowance();
   // Exactly when the events manager's record path drops a record: after its teardown closed it,
   // or while a connector handler runs. Destroy hooks run before that teardown, so a record they make
-  // is still delivered and passes the allowance. An error event or entry dropped here uses none.
+  // is still delivered, to every connector, and passes the allowance. An error event or entry
+  // dropped here uses none.
   const recordWillBeDropped = () => eventsManager.isClosed() || dispatch.getDepth() > 0;
   // One set of receiver check state per client: the claims and the once-per-key notice lists.
   const receiveReportChecked = createReceiver({
@@ -707,6 +709,14 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
       if (gate.accessor.lockCause() === undefined) {
         postPending(true);
       }
+      // Once the start pass was reached, dispatch is open and the gate passes records by its state,
+      // so the client still delivers: it gets its backup check and its page-lifecycle listeners, as
+      // after a start hook that throws. A throw before that point, in the read at start, leaves a
+      // client whose records never reach the gate, so it gets neither.
+      if (startPassReached && !destroyedDuringStart()) {
+        consentAnswer?.startBackup();
+        installPageListeners();
+      }
       throw error;
     }
     // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-start-pass-threw
@@ -739,10 +749,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-post-pending
 
     // Installed before the shipped start steps, so a start hook that throws still leaves them.
-    // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-start:p1:inst-install-page-listeners
-    document.addEventListener('visibilitychange', handlePageVisibility);
-    window.addEventListener('pagehide', handlePageHide);
-    // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-start:p1:inst-install-page-listeners
+    installPageListeners();
     // @cpt-begin:cpt-frontx-telemetry-flow-interaction-error-events-uncaught-error:p1:inst-ue-install
     errorListeners.install();
     // @cpt-end:cpt-frontx-telemetry-flow-interaction-error-events-uncaught-error:p1:inst-ue-install
@@ -829,6 +836,14 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     // @cpt-end:cpt-frontx-telemetry-algo-event-collection-start:p1:inst-return-started
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-start:p1:inst-return-started-client
     // @cpt-end:cpt-frontx-telemetry-flow-connector-delivery-connect-backend:p1:inst-start-client
+  }
+
+  // The page-lifecycle listeners of the flush; added once per started client and removed by destroy.
+  function installPageListeners(): void {
+    // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-start:p1:inst-install-page-listeners
+    document.addEventListener('visibilitychange', handlePageVisibility);
+    window.addEventListener('pagehide', handlePageHide);
+    // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-start:p1:inst-install-page-listeners
   }
 
   // The gate's page-hide pass, which never throws: a failure is logged and the flush still follows.
@@ -962,17 +977,22 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-lifecycle:p1:inst-lc-close
     // The backup check stops right after the channel closes. One consent check that does not wait
     // for an outstanding write runs as the check before the last page-hide pass, which runs before
-    // the connectors are flushed; the client counts as closing. A client that never started reads nothing.
+    // the connectors are flushed. The client counts as closing from before that check until the pass
+    // has ended, so a denial or a reset the check finds is applied. A check that throws counts as a
+    // failed read, and the pass then passes nothing. A client that never started reads nothing.
     consentAnswer?.stopBackup();
-    let destroyRead = true;
-    if (wasStarted && consentAnswer !== undefined) {
-      try {
-        destroyRead = consentAnswer.check({ waitForWrite: false, duringDestroy: true });
-      } catch (error) {
-        logger.logError('Telemetry: the consent check failed inside destroy.', error);
+    gate.whileClosing(() => {
+      let destroyRead = true;
+      if (wasStarted && consentAnswer !== undefined) {
+        try {
+          destroyRead = consentAnswer.check({ waitForWrite: false, duringDestroy: true });
+        } catch (error) {
+          logger.logError('Telemetry: the consent check failed inside destroy.', error);
+          destroyRead = false;
+        }
       }
-    }
-    runPageHidePass(true, destroyRead);
+      runPageHidePass(true, destroyRead);
+    });
     // A client that never started has dispatch WAITING, so these signals reach no connector.
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-destroy:p1:inst-destroy-flush
     dispatch.dispatchFlush();

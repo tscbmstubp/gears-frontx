@@ -579,7 +579,7 @@ describe('consent gate: identity and reset', () => {
     expect(w.log.at(-1)).toBe('rec:e');
   });
 
-  it('identify and reset from a connector handler are queued; the stamp is not', () => {
+  it('identify and reset from a connector handler are queued; the stamp is not, and the identity waits for the reset', () => {
     const { gate } = make('development', { unsetCountsAsGranted: true });
     const order: string[] = [];
     const userInfo = { identify: (id: unknown) => void order.push(`stamp:${String(id)}`), clear: () => void order.push('clear') };
@@ -599,7 +599,9 @@ describe('consent gate: identity and reset', () => {
       gate.resetIdentity(deps);
       order.push('outer:end');
     });
-    expect(order).toEqual(['stamp:A', 'clear', 'outer:end', 'id:A', 'id:undefined']);
+    // The identify runs while the reset waits behind it, so its identity is held and the reset drops it.
+    expect(order).toEqual(['stamp:A', 'clear', 'outer:end', 'id:undefined']);
+    expect(gate.accessor.heldIdentity()).toBeUndefined();
   });
 });
 
@@ -997,5 +999,184 @@ describe('consent gate: a reset removes the user fields from held records', () =
     gate.applyRules(rec(1, userFields), d as never);
     gate.resetIdentity(d as never);
     expect(gate.testHooks.heldRecords()).toEqual([{ name: 'r1' }]);
+  });
+});
+
+describe('consent gate: an identity and a call a handler queues', () => {
+  type Log = string[];
+  // What a connector handler calls on the gate, with the deps the test made.
+  type Calls = { setConsent: (state: TelemetryConsentState) => void; identify: (id: string) => void };
+  // Two connectors over one gate; `first` overrides the first connector's handlers.
+  function wire(first: (calls: Calls) => Partial<TelemetryConnector>, opts?: { unsetCountsAsGranted?: boolean }) {
+    const log: Log = [];
+    const { gate } = make('development', opts);
+    const tagged = (tag: string): TelemetryConnector => ({
+      onRecord: (r) => void log.push(`${tag}rec:${(r as { name: string }).name}`),
+      onConsentChange: (s) => void log.push(`${tag}consent:${s}`),
+      onIdentityChange: (id) => void log.push(`${tag}id:${String(id)}`),
+    });
+    const calls: Calls = {
+      setConsent: (state) => gate.setConsent(state, deps),
+      identify: (id) => gate.identify(id as never, deps),
+    };
+    const dispatch = createConnectorDispatch([{ ...tagged('1:'), ...first(calls) }, tagged('2:')]);
+    let known: string | undefined;
+    const deps = {
+      dispatchRecord: dispatch.dispatchRecord,
+      dispatchConsentChange: dispatch.dispatchConsentChange,
+      dispatchIdentityChange: dispatch.dispatchIdentityChange,
+      isDispatchOpen: () => dispatch.getState() === 'OPEN',
+      logger: { logError: vi.fn() },
+      isDestroyed: () => false,
+      userInfo: {
+        identify: (id: unknown) => void (known = String(id)),
+        clear: () => void (known = undefined),
+        current: () => known as never,
+      },
+    };
+    const ids = () => log.filter((line) => line.includes(':id:'));
+    return { gate, deps, dispatch, log, ids };
+  }
+
+  it('a grant whose consent handler asks for denied passes no held identity to any connector', () => {
+    const w = wire((calls) => ({
+      onConsentChange: (s) => {
+        if (s === 'granted') calls.setConsent('denied');
+      },
+    }));
+    w.dispatch.open();
+    w.gate.testHooks.holdIdentity({ id: 'A' as never });
+    w.gate.setConsent('granted', w.deps);
+    expect(w.ids()).toEqual([]);
+    expect(w.log.filter((line) => line.startsWith('2:consent'))).toEqual(['2:consent:granted', '2:consent:denied']);
+    expect(w.gate.accessor.heldIdentity()).toBeUndefined();
+  });
+
+  it('a grant whose consent handler asks for unknown keeps the identity held for the next grant', () => {
+    let asked = false;
+    const w = wire((calls) => ({
+      onConsentChange: (s) => {
+        if (s === 'granted' && !asked) {
+          asked = true;
+          calls.setConsent('unknown');
+        }
+      },
+    }));
+    w.dispatch.open();
+    w.gate.testHooks.holdIdentity({ id: 'A' as never });
+    w.gate.setConsent('granted', w.deps);
+    expect(w.ids()).toEqual([]);
+    expect(w.gate.accessor.heldIdentity()).toEqual({ id: 'A' });
+    w.gate.setConsent('granted', w.deps);
+    expect(w.ids()).toEqual(['1:id:A', '2:id:A']);
+  });
+
+  it('an identity handler that asks for denied stops the identity before the next connector', () => {
+    const w = wire((calls) => ({
+      onIdentityChange: (id) => {
+        w.log.push(`1:id:${String(id)}`);
+        calls.setConsent('denied');
+      },
+    }));
+    w.dispatch.open();
+    w.gate.testHooks.holdIdentity({ id: 'A' as never });
+    w.gate.setConsent('granted', w.deps);
+    expect(w.ids()).toEqual(['1:id:A']);
+    expect(w.log.at(-1)).toBe('2:consent:denied');
+  });
+
+  it('an identify queued with a denial behind it reaches no connector', () => {
+    const w = wire((calls) => ({
+      onConsentChange: (s) => {
+        if (s === 'granted') {
+          calls.identify('B');
+          calls.setConsent('denied');
+        }
+      },
+    }));
+    w.dispatch.open();
+    w.gate.setConsent('granted', w.deps);
+    expect(w.ids()).toEqual([]);
+    expect(w.gate.accessor.heldIdentity()).toBeUndefined();
+  });
+
+  it('the start pass passes no kept identity when a consent handler asks for denied', () => {
+    const w = wire(
+      (calls) => ({
+        onConsentChange: (s) => {
+          if (s === 'granted') calls.setConsent('denied');
+        },
+      }),
+      { unsetCountsAsGranted: true },
+    );
+    // Before start the identity is kept for the start pass.
+    w.gate.identify('A' as never, w.deps);
+    w.dispatch.open();
+    w.gate.startPass(w.deps);
+    expect(w.ids()).toEqual([]);
+    expect(w.log.filter((line) => line.startsWith('2:consent'))).toEqual(['2:consent:granted', '2:consent:denied']);
+  });
+});
+
+describe('consent gate: the reset marker', () => {
+  const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  function wire() {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const requestWrite = vi.fn();
+    const identifierStore = {
+      start: vi.fn(),
+      consentState: vi.fn(),
+      missedDenial: vi.fn(),
+      resetIdentity: vi.fn(),
+      destroy: vi.fn(),
+      pause: vi.fn(),
+      endPause: vi.fn(),
+    };
+    const gate = createConsentGate({ inspector: createInspector('development'), requestWrite, identifierStore });
+    const dispatch = createConnectorDispatch([{ onIdentityChange: () => undefined }]);
+    dispatch.open();
+    const deps = {
+      dispatchRecord: dispatch.dispatchRecord,
+      dispatchConsentChange: dispatch.dispatchConsentChange,
+      dispatchIdentityChange: dispatch.dispatchIdentityChange,
+      isDispatchOpen: () => true,
+      logger: { logError: vi.fn() },
+      isDestroyed: () => false,
+      userInfo: { identify: () => undefined, clear: () => undefined },
+    };
+    return { gate, deps, requestWrite, identifierStore };
+  }
+
+  it('is a version 4 UUID from crypto.getRandomValues where crypto.randomUUID is missing', () => {
+    const w = wire();
+    w.gate.testHooks.holdIdentity({ id: 'A' as never });
+    const real = globalThis.crypto;
+    vi.stubGlobal('crypto', { getRandomValues: (bytes: Uint8Array) => real.getRandomValues(bytes) });
+    try {
+      w.gate.resetIdentity(w.deps);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(w.requestWrite).toHaveBeenCalledTimes(1);
+    expect(w.requestWrite.mock.calls[0][0].marker).toMatch(UUID_V4);
+    expect(w.gate.accessor.heldIdentity()).toEqual({ id: undefined });
+  });
+
+  it('is made before the reset changes anything, so a failure to make it leaves the gate as it was', () => {
+    const w = wire();
+    w.gate.testHooks.holdIdentity({ id: 'A' as never });
+    vi.stubGlobal('crypto', {
+      getRandomValues: () => {
+        throw new Error('no randomness');
+      },
+    });
+    try {
+      expect(() => w.gate.resetIdentity(w.deps)).toThrow('no randomness');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(w.identifierStore.resetIdentity).not.toHaveBeenCalled();
+    expect(w.requestWrite).not.toHaveBeenCalled();
+    expect(w.gate.accessor.heldIdentity()).toEqual({ id: 'A' });
   });
 });

@@ -17,22 +17,34 @@ import type { TelemetryLoggerService } from '../utils/logger';
 import { pageTime } from '../utils/pageTime';
 import type { TelemetryConsentSnapshot, TelemetryConsentSource, TelemetryConsentWriter } from '../utils/types';
 import { getLocalStorageKey } from '../utils/utils';
-import { readConsentSource } from './consentSource';
+import { newMarker } from '../utils/marker';
+import { isThenable, readConsentSource } from './consentSource';
 import type { ConsentChangeDeps, ConsentGate, ConsentGateAccessor, ConsentWriteRequest } from './consentGate';
 import type { TelemetryConsentState } from './types';
 
 // The consent check runs this often while the page runs.
 const BACKUP_INTERVAL_MS = 1000;
 
+// The least time between two failure logs and notices of one streak of failed writes, on the page's monotonic clock.
+const WRITE_FAILED_INTERVAL_MS = 60_000;
+
 const WRITE_FAILED_NOTICE =
-  'A consent change could not be stored through consent.consentWriter; it stays in effect in this tab and is stored again at the next successful consent check.';
+  'A consent change could not be stored through consent.consentWriter; it stays in effect in this tab and is stored again at a later successful consent check.';
+
+const WRITER_PROMISE_NOTICE =
+  'consent.consentWriter returned a promise: the writer must store the snapshot synchronously, so a write that returns a promise counts as failed.';
 
 /** The two markers the client last took as applied. */
 export type AppliedMarkers = { revocation: string; reset: string };
 
 /** What a write did inside the lock: the markers it read and the snapshot it stored, or the failure. */
 type StoredWrite = { kind: 'stored'; read: AppliedMarkers; stored: TelemetryConsentSnapshot };
-type LockedWrite = StoredWrite | { kind: 'read-failed' | 'store-failed' | 'lock-failed'; error: unknown };
+// A write refused inside the lock: it would store a state that is not denied over another tab's denial.
+type RefusedWrite = { kind: 'refused'; read: TelemetryConsentSnapshot };
+type LockedWrite =
+  | StoredWrite
+  | RefusedWrite
+  | { kind: 'read-failed' | 'store-failed' | 'lock-failed'; error: unknown; writerPromise?: boolean };
 
 /** What the read at start left: the gate locked, or start going on to its start pass. */
 export type StartReadResult = 'locked' | 'continue';
@@ -52,7 +64,10 @@ export type ConsentAnswer = {
   appliedMarkers: () => AppliedMarkers | undefined;
   /** The time on the page's monotonic clock of the last consent check, or undefined before any. */
   lastCheckTime: () => number | undefined;
-  /** Adds one change of this tab to the end of the write line; the write runs in a later task. */
+  /**
+   * Adds one change of this tab to the end of the write line, superseding every earlier change of its
+   * kind that is unsaved or has not started; the write runs in a later task.
+   */
   requestWrite: (request: ConsentWriteRequest) => void;
   /** Whether a consent write of this tab is outstanding: asked for and not yet finished. */
   writeOutstanding: () => boolean;
@@ -116,14 +131,26 @@ export function createConsentAnswer(params: {
   // releases and checks. The next check does.
   let skipRetryOnce = false;
   const unsaved: ConsentWriteRequest[] = [];
+  // The changes a later own change of the same kind superseded: a failed one is not kept for another try.
+  const superseded = new WeakSet<ConsentWriteRequest>();
+  // The time of the last failure log and notice of the running streak of failed writes; undefined while none runs.
+  let failNoticeAt: number | undefined;
   const lockName = getLocalStorageKey('consent', params.storagePrefix);
 
-  // A write that could not read or store: logged, a development notice, and the change stays
-  // unsaved for a later try.
-  const failWrite = (request: ConsentWriteRequest, error: unknown): void => {
-    params.logger.logError('Telemetry: a consent change could not be stored.', error);
-    params.inspector.notice(WRITE_FAILED_NOTICE);
-    if (!unsaved.includes(request)) {
+  // A write that could not read or store: logged with a development notice at the first failure of
+  // a streak and then at most once a minute while it lasts, and the change stays unsaved for a later
+  // try unless a later own change of its kind superseded it.
+  const failWrite = (request: ConsentWriteRequest, error: unknown, writerPromise: boolean): void => {
+    const now = pageTime();
+    if (failNoticeAt === undefined || now - failNoticeAt >= WRITE_FAILED_INTERVAL_MS) {
+      failNoticeAt = now;
+      params.logger.logError('Telemetry: a consent change could not be stored.', error);
+      params.inspector.notice(WRITE_FAILED_NOTICE);
+      if (writerPromise) {
+        params.inspector.notice(WRITER_PROMISE_NOTICE);
+      }
+    }
+    if (!unsaved.includes(request) && !superseded.has(request)) {
       unsaved.push(request);
     }
   };
@@ -156,10 +183,21 @@ export function createConsentAnswer(params: {
       ? {
           state: request.state,
           reset: read.reset,
-          // A new revocation marker only when going into denied from a stored state that is not denied.
-          revocation: request.state === 'denied' && read.state !== 'denied' ? crypto.randomUUID() : read.revocation,
+          // A new revocation marker only when going into denied from a stored state that is not denied,
+          // or for a change that superseded an unwritten denial of this tab, over such a state.
+          revocation:
+            (request.state === 'denied' || request.revoke === true) && read.state !== 'denied' ? newMarker() : read.revocation,
         }
-      : { state: read.state, revocation: read.revocation, reset: request.marker ?? crypto.randomUUID() };
+      : { state: read.state, revocation: read.revocation, reset: request.marker ?? newMarker() };
+
+  // Another tab's denial wins over a write of this tab: a state that is not denied is not stored over
+  // a stored denial whose revocation marker differs from the one this tab applied.
+  const overOtherDenial = (request: ConsentWriteRequest, read: TelemetryConsentSnapshot): boolean =>
+    request.kind === 'consent' &&
+    request.state !== 'denied' &&
+    read.state === 'denied' &&
+    applied !== undefined &&
+    read.revocation !== applied.revocation;
 
   // A reset marker that differs from the applied one: this tab missed a reset. Applied once, as a
   // reset from another tab, through the gate's identity reset; it is not written or announced, and
@@ -201,12 +239,30 @@ export function createConsentAnswer(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-denial
   };
 
+  // A missed denial a write found after its lock: every own consent change that is not a denial and
+  // is unsaved, or waits on the line and has not started, is discarded, as the consent check discards
+  // an unsaved grant or unknown, so none of them is stored over that denial.
+  const discardWaitingAfterDenial = (): void => {
+    const drop = (request: ConsentWriteRequest | undefined): boolean =>
+      request?.kind === 'consent' && request.state !== 'denied';
+    for (let index = line.length - 1; index >= 0; index -= 1) {
+      const queued = line[index];
+      if (drop(queued)) {
+        superseded.add(queued as ConsentWriteRequest);
+        line.splice(index, 1);
+        outstanding -= 1;
+      }
+    }
+    discardUnsaved(drop);
+  };
+
   // The steps after the lock for a write that stored its change. The lock is released already.
   const afterStored = (request: ConsentWriteRequest, outcome: StoredWrite): void => {
     const index = unsaved.indexOf(request);
     if (index >= 0) {
       unsaved.splice(index, 1);
     }
+    failNoticeAt = undefined;
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-destroyed
     if (params.isDestroyed()) {
       return;
@@ -225,12 +281,11 @@ export function createConsentAnswer(params: {
       if (request.kind === 'consent') {
         applyMissedReset(outcome.read);
       }
+      // Another tab's denial wins: the tab stays denied until the user acts again, and the state this
+      // write stored applies, which is that denial for a reset write.
       if (applyMissedDenial(outcome.read)) {
-        // The state applied last is the one this write stored; a consent change still waiting on
-        // the line asks for a later state, which then stays the set state.
-        const ahead = line.filter((queued) => queued.kind === 'consent').pop();
-        const last = ahead?.kind === 'consent' ? ahead.state : outcome.stored.state;
-        params.gate.setConsent(last, params.gateDeps(), 'source');
+        discardWaitingAfterDenial();
+        params.gate.setConsent(outcome.stored.state, params.gateDeps(), 'source');
       }
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-compare
@@ -258,11 +313,11 @@ export function createConsentAnswer(params: {
 
   // The steps after the lock for a write that could not read or store, or whose lock request
   // failed. The lock is released already. The destroyed client shows nothing and keeps nothing.
-  const afterFailed = (request: ConsentWriteRequest, error: unknown): void => {
+  const afterFailed = (request: ConsentWriteRequest, error: unknown, writerPromise: boolean): void => {
     if (params.isDestroyed()) {
       return;
     }
-    failWrite(request, error);
+    failWrite(request, error, writerPromise);
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-run-check
     runWaitingCheck();
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-run-check
@@ -271,6 +326,26 @@ export function createConsentAnswer(params: {
     }
     params.gate.requestRelease();
     skipRetryOnce = params.gate.accessor.releaseState() !== 'idle';
+  };
+
+  // The steps after the lock for a write refused over another tab's denial. Nothing was stored, so
+  // nothing is announced; the change is dropped, and the tab applies the reset and the denial it
+  // missed as the consent check does and takes the markers read as applied.
+  const afterRefused = (request: ConsentWriteRequest, outcome: RefusedWrite): void => {
+    const index = unsaved.indexOf(request);
+    if (index >= 0) {
+      unsaved.splice(index, 1);
+    }
+    if (params.isDestroyed()) {
+      return;
+    }
+    const read: AppliedMarkers = { revocation: outcome.read.revocation, reset: outcome.read.reset };
+    applyMissedReset(read);
+    if (applyMissedDenial(read)) {
+      discardWaitingAfterDenial();
+    }
+    applied = read;
+    runWaitingCheck();
   };
 
   // The work inside the lock: read, build, store, and nothing else. It makes no network call, runs
@@ -290,15 +365,33 @@ export function createConsentAnswer(params: {
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-read-failed
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-build
+    if (overOtherDenial(request, read.snapshot)) {
+      return { kind: 'refused', read: read.snapshot };
+    }
     const next = buildNext(request, read.snapshot);
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-build
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store
+    let returned: unknown;
     try {
-      params.writer(next);
+      returned = params.writer(next);
       // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store-failed
     } catch (error) {
       return { kind: 'store-failed', error };
+    }
+    // The writer stores synchronously: one that returns a promise counts as failed, and the
+    // promise's rejection is handled so nothing is left unhandled.
+    if (isThenable(returned)) {
+      try {
+        returned.then(undefined, () => undefined);
+      } catch {
+        // A thenable whose `then` throws has no rejection to handle.
+      }
+      return {
+        kind: 'store-failed',
+        error: new Error('consent.consentWriter returned a promise; it must store synchronously'),
+        writerPromise: true,
+      };
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store-failed
     return { kind: 'stored', read: { revocation: read.snapshot.revocation, reset: read.snapshot.reset }, stored: next };
@@ -319,8 +412,10 @@ export function createConsentAnswer(params: {
         // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-release
         if (outcome.kind === 'stored') {
           afterStored(request, outcome);
+        } else if (outcome.kind === 'refused') {
+          afterRefused(request, outcome);
         } else {
-          afterFailed(request, outcome.error);
+          afterFailed(request, outcome.error, outcome.writerPromise === true);
         }
         // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-return
         return;
@@ -363,8 +458,41 @@ export function createConsentAnswer(params: {
     startWrite(next);
   };
 
+  // A later own change supersedes every earlier own change of its kind that is unsaved, or on the
+  // line and not yet started: none of them is written. A write that has started runs to its end, and
+  // if it fails it is not kept for another try. A consent change that supersedes an unwritten
+  // denial carries its new revocation marker, so the other tabs still find the denial.
+  const supersede = (request: ConsentWriteRequest): ConsentWriteRequest => {
+    let revoke = false;
+    const mark = (earlier: ConsentWriteRequest | undefined): boolean => {
+      if (earlier?.kind !== request.kind) {
+        return false;
+      }
+      if (earlier.kind === 'consent' && (earlier.state === 'denied' || earlier.revoke === true)) {
+        revoke = true;
+      }
+      superseded.add(earlier);
+      return true;
+    };
+    // The running write is not stopped; marked, it is not kept for another try when it fails.
+    mark(current);
+    for (let index = line.length - 1; index >= 0; index -= 1) {
+      if (mark(line[index])) {
+        line.splice(index, 1);
+        outstanding -= 1;
+      }
+    }
+    for (let index = unsaved.length - 1; index >= 0; index -= 1) {
+      if (mark(unsaved[index])) {
+        unsaved.splice(index, 1);
+      }
+    }
+    return revoke && request.kind === 'consent' && request.state !== 'denied' ? { ...request, revoke: true } : request;
+  };
+
   // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-queue
-  const requestWrite = (request: ConsentWriteRequest): void => {
+  const requestWrite = (asked: ConsentWriteRequest): void => {
+    const request = supersede(asked);
     requested += 1;
     askedAt.set(request, requested);
     outstanding += 1;
@@ -492,19 +620,21 @@ export function createConsentAnswer(params: {
       applyMissedReset(markers);
       applyMissedDenial(markers);
     }
-    // The state read is applied last. An unsaved change of this tab with unchanged markers, or an
-    // unsaved denial, is kept and written again ahead of later writes; it replaces the state read.
+    // The state read is applied last. An unsaved consent change of this tab with unchanged markers,
+    // or an unsaved denial, is kept and written again ahead of later writes; it replaces the state
+    // read. A reset of this tab that is unsaved or outstanding hides no state: with only resets
+    // waiting the state read is applied, and an unsaved reset is written again.
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-state
     // @cpt-begin:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-message
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-pause:p1:inst-ps-end-apply
-    // A change a connector handler asked for while this check applied a reset or a denial is in
-    // flight and not stored yet: it counts as an unsaved change, so the state read does not replace it.
-    // A check that did not wait for an outstanding write counts every write still outstanding the
-    // same way: with the markers unchanged the tab-set state stands.
+    // A consent change a connector handler asked for while this check applied a reset or a denial is
+    // in flight and not stored yet: it counts as an unsaved change, so the state read does not replace
+    // it. A check that did not wait for an outstanding write counts every consent write still
+    // outstanding the same way: with the markers unchanged the tab-set state stands.
     const inFlight = [...(current === undefined ? [] : [current]), ...line].filter(
       (request) => options.waitForWrite === false || (askedAt.get(request) ?? 0) > askedBeforeRead,
     );
-    const waiting = [...unsaved, ...inFlight];
+    const waiting = [...unsaved, ...inFlight].filter((request) => request.kind === 'consent');
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-keep-unsaved
     if (waiting.length > 0 && unchanged) {
       // The tab-set state a pause kept takes effect now.
@@ -526,6 +656,9 @@ export function createConsentAnswer(params: {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-read
     else {
       params.gate.setConsent(read.state, deps, 'source');
+      if (unchanged && unsaved.length > 0 && !skipRetry) {
+        rewriteUnsaved();
+      }
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-read
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-pause:p1:inst-ps-end-apply
@@ -538,6 +671,12 @@ export function createConsentAnswer(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-pause-identity
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-take-markers
     applied = markers;
+    // Records a portion left pending after a check that failed or threw are released once a check
+    // succeeds; the gate schedules nothing unless records are pending, consent is effectively granted,
+    // the gate is not paused and no write of this tab is outstanding.
+    if (!params.isDestroyed()) {
+      params.gate.requestRelease();
+    }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-take-markers
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-return
     return true;

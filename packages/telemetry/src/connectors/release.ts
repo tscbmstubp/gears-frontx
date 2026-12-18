@@ -1,9 +1,9 @@
 // @cpt-state:cpt-frontx-telemetry-state-consent-gate-release:p1
 
 // The release state machine of the consent gate: idle, scheduled or running, and the
-// `MessageChannel` a portion is posted on. At most one portion is scheduled or running. The body of
-// a portion and the conditions that decide whether one runs stay with the gate, which this module
-// calls through `run`.
+// `MessageChannel` a portion is posted on, or a timer of 0 ms where `MessageChannel` is missing. At
+// most one portion is scheduled or running. The body of a portion and the conditions that decide
+// whether one runs stay with the gate, which this module calls through `run`.
 
 export type ReleaseState = 'idle' | 'scheduled' | 'running';
 
@@ -29,13 +29,19 @@ export function createRelease(params: { run: () => PortionResult }): Release {
   // Each post carries its own ticket; a message that arrives with an older one is a cancelled portion.
   let ticket = 0;
 
+  // Posts the portion's message; without `MessageChannel`, a timer of 0 ms runs it in a later task instead.
   const post = (): void => {
     open();
-    if (channel === undefined) {
+    if (closed) {
       state = 'idle';
       return;
     }
     ticket += 1;
+    if (channel === undefined) {
+      const posted = ticket;
+      setTimeout(() => arrive(posted), 0);
+      return;
+    }
     channel.port2.postMessage(ticket);
   };
 

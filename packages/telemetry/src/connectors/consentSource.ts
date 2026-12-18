@@ -93,12 +93,16 @@ function isConsentState(value: unknown): value is TelemetryConsentState {
   return value === 'unknown' || value === 'granted' || value === 'denied';
 }
 
-function isThenable(value: unknown): value is { then: (onFulfilled: undefined, onRejected: () => void) => unknown } {
-  return (
-    (typeof value === 'object' || typeof value === 'function') &&
-    value !== null &&
-    typeof (value as { then?: unknown }).then === 'function'
-  );
+// A `then` getter that throws counts as a thenable, so a caller takes the value as a failed read or write.
+export function isThenable(value: unknown): value is { then: (onFulfilled: undefined, onRejected: () => void) => unknown } {
+  if ((typeof value !== 'object' && typeof value !== 'function') || value === null) {
+    return false;
+  }
+  try {
+    return typeof (value as { then?: unknown }).then === 'function';
+  } catch {
+    return true;
+  }
 }
 
 // One read of the source: a snapshot, an incomplete snapshot, a failed read, or `undefined` when
@@ -140,13 +144,20 @@ export function readConsentSource(
   if (threw || typeof value !== 'object' || value === null || isThenable(value)) {
     return { kind: 'failed' };
   }
-  const state = (value as { state?: unknown }).state;
+  // Every property is read once here: a getter that throws makes a failed read, never a throw.
+  let state: unknown;
+  let revocation: unknown;
+  let reset: unknown;
+  try {
+    ({ state, revocation, reset } = value as { state?: unknown; revocation?: unknown; reset?: unknown });
+  } catch {
+    return { kind: 'failed' };
+  }
   if (!isConsentState(state)) {
     return { kind: 'failed' };
   }
   // @cpt-end:cpt-frontx-telemetry-algo-consent-source-read:p1:inst-rd-invalid
   // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-read:p1:inst-rd-no-markers
-  const { revocation, reset } = value as { revocation?: unknown; reset?: unknown };
   if (typeof revocation !== 'string' || typeof reset !== 'string') {
     return { kind: 'incomplete', state };
   }

@@ -461,13 +461,17 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
         checkRecord(tab, record);
         break;
       }
-      case 'destroy':
-        if (tab.lifecycle === 'started' && granted(tab)) {
+      case 'destroy': {
+        const wasGranted = tab.lifecycle === 'started' && granted(tab);
+        tab.telemetry.destroy();
+        // The consent check inside destroy applies what it reads, so a tab can end granted there
+        // and leave its pair as a tab destroyed while granted does.
+        if (wasGranted || (tab.lifecycle === 'started' && granted(tab))) {
           leftBehind = true;
         }
-        tab.telemetry.destroy();
         tab.lifecycle = 'destroyed';
         break;
+      }
       case 'deliver':
         deliver(tab);
         break;

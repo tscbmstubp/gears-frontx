@@ -55,7 +55,7 @@ The feature-entry identifier the kit's template places here is deliberately abse
 
 ### 1.1 Overview
 
-Covers how a consent change and an identity reset that the application makes in one tab reach the application's other open tabs in the same browser sooner than their backup check. In a client with application connectors whose gate is not locked, tab sync opens one broadcast channel at start. After the client's consent write has stored a change, tab sync posts a message that says only which kind of change happened. It hands each message from another tab to the client, which runs its consent check: it reads the stored answer and compares the two markers with the ones it last applied, as the consent-source feature defines. A message of either kind only makes the tab compare markers. It never sets a state or resets the identity by itself, so a forged message has no effect unless a marker changed. Messages make a change arrive sooner and are not relied on: the backup check finds every change within one second while the page runs.
+Covers how a consent change and an identity reset that the application makes in one tab reach the application's other open tabs in the same browser sooner than their backup check. In a client with application connectors whose gate is not locked, tab sync opens one broadcast channel at start. After the client's consent write has stored a change, tab sync posts a message that says only which kind of change happened. It hands each message from another tab to the client, which runs its consent check: it reads the stored answer and compares the two markers with the ones it last applied, as the consent-source feature defines. A message of either kind only makes the tab compare markers. It never sets a state or resets the identity by itself, so a forged message applies nothing the tab's next backup check would not apply, and with the stored snapshot unchanged it changes no consent state, identity or device identifier. Messages make a change arrive sooner and are not relied on: the backup check finds every change within one second while the page runs.
 
 A few terms used throughout:
 - A tab is one page of the application with its own client. Any page or frame of the same origin that opens a channel of the same name is another tab to it. A started tab is a tab whose client's `start()` has run and whose client is not destroyed.
@@ -134,7 +134,7 @@ Tab sync never throws into the application's call and holds nothing in memory be
 | `cpt-frontx-telemetry-actor-application-developer` | Supplies connectors, a consent source and a consent writer, and changes consent or resets the user in one tab |
 | `cpt-frontx-telemetry-actor-end-user` | Has several tabs of the application open, and answers consent or signs out in one of them |
 | `cpt-frontx-telemetry-actor-shell` | Owns the only client of each tab, so the only tab sync of each tab |
-| `cpt-frontx-telemetry-actor-microfrontend` | Runs script on the same origin, which can post on the channel; a forged message changes nothing unless a marker changed |
+| `cpt-frontx-telemetry-actor-microfrontend` | Runs script on the same origin, which can post on the channel; a forged message only makes a tab run its consent check, which applies the stored snapshot as the tab's next backup check would |
 | `cpt-frontx-telemetry-actor-analytics-backend` | Receives records from every tab under that tab's consent state, identity and pair |
 
 ### 1.4 References
@@ -236,7 +236,7 @@ Tab sync never throws into the application's call and holds nothing in memory be
    1. [x] - `p1` - In a client that is not locked, run the read at start of the consent source, `cpt-frontx-telemetry-algo-consent-source-start-read`, whose read never throws but whose hand-over of the result to the consent gate can - `inst-lc-read`
    2. [x] - `p1` - **IF** the read at start locked the gate, tab sync closes the channel at once, using `cpt-frontx-telemetry-algo-tab-sync-close`, as `inst-lk-close-channel` of `cpt-frontx-telemetry-algo-consent-source-lock` defines - `inst-lc-lock-at-start`
    3. [x] - `p1` - Run `cpt-frontx-telemetry-algo-consent-gate-start-pass`, in which the identifier store takes its first mode - `inst-lc-run-start-pass`
-5. [x] - `p1` - **CATCH** an error from that part: remember it, run `cpt-frontx-telemetry-algo-tab-sync-post-pending` with the start pass marked as thrown, which stores and announces nothing, then rethrow the same error unchanged; start ends there - `inst-lc-start-pass-threw`
+5. [x] - `p1` - **CATCH** an error from that part: remember it, run `cpt-frontx-telemetry-algo-tab-sync-post-pending` with the start pass marked as thrown, which stores and announces nothing, then, when the start pass was reached and the client was not destroyed, start the backup check and install the page-lifecycle listeners, because the client still delivers records, and rethrow the same error unchanged; start ends there - `inst-lc-start-pass-threw`
 6. [x] - `p1` - **IF** the client was destroyed during that part, start returns at once and does not run the step after the start pass; nothing called before start is stored or announced - `inst-lc-destroyed-in-pass`
 7. [x] - `p1` - **ELSE IF** the gate is not locked, run the step after the start pass, using `cpt-frontx-telemetry-algo-tab-sync-post-pending`. A locked client skips this step - `inst-lc-post-pending`
 8. [x] - `p1` - Developer destroys the client; after the shipped teardown, tab sync closes the channel, using `cpt-frontx-telemetry-algo-tab-sync-close` - `inst-lc-close`
@@ -250,10 +250,10 @@ Tab sync never throws into the application's call and holds nothing in memory be
 
 **Success Scenarios**:
 - A script on the origin posts a value that is not a tab message. Every tab ignores it: nothing is applied, logged or shown.
-- A script posts a consent message or a reset message. Each tab hands it to its client, which runs the consent check and reads the application's own answer and markers. With no marker changed and the same state, nothing changes: no consent state, no identity and no pair.
+- A script posts a consent message or a reset message. Each tab hands it to its client, which runs the consent check and reads the application's own answer and markers. With the stored snapshot unchanged since the tab's last check, no connector is called and no consent state, identity or device identifier changes, and tabs under the same effective consent state keep their whole pair.
 
 **Error Scenarios**:
-- A script posts messages again and again: each one makes each tab read the source once, and none changes anything unless a marker changed.
+- A script posts messages again and again: each one makes each tab read the source once and apply the stored snapshot, as its next backup check would; with the stored snapshot unchanged, none calls a connector or changes a consent state, an identity or a device identifier.
 
 **Steps**:
 1. [x] - `p1` - A script opens a channel of the same name and posts a value - `inst-fg-post`
@@ -318,7 +318,7 @@ The client's start calls this at `inst-lc-post-pending` of `cpt-frontx-telemetry
 2. [x] - `p1` - Read the client's flag that a reset was called before start, and clear it, so the resets called before start are stored once, however many there were - `inst-pp-take`
 3. [x] - `p1` - **IF** the start pass threw, drop what was taken and **RETURN** nothing; nothing called before start is stored or announced, and the client then rethrows the start pass's error unchanged - `inst-pp-check-threw`
 4. [x] - `p1` - **IF** the flag was set - `inst-pp-each`
-   1. [x] - `p1` - Have the client store a reset through the consent write, using `cpt-frontx-telemetry-algo-consent-source-write`, with one reset marker made with `crypto.randomUUID` when that write runs. The write announces a reset message after it has finished, as `cpt-frontx-telemetry-algo-tab-sync-announce` defines, also when the channel is unavailable, where the announcement posts nothing - `inst-pp-post`
+   1. [x] - `p1` - Have the client store a reset through the consent write, using `cpt-frontx-telemetry-algo-consent-source-write`, with one reset marker made with `crypto.randomUUID()` where the browser has it, and otherwise as a version 4 UUID from `crypto.getRandomValues` when that write runs. The write announces a reset message after it has finished, as `cpt-frontx-telemetry-algo-tab-sync-announce` defines, also when the channel is unavailable, where the announcement posts nothing - `inst-pp-post`
 5. [x] - `p1` - **RETURN** nothing; start goes on to install the page-lifecycle listeners - `inst-pp-return`
 
 ### Message Receipt
@@ -653,7 +653,7 @@ Destroy **MUST** close the channel after the shipped teardown, including the eve
 Tab sync, the consent check and the tabs' identifier stores **MUST** keep three promises in every ordering of the tabs' events, within the limits of section 1.1 named here: a change in flight, a tab closed or destroyed before it applies a change, and a reset reaching a tab without a grant.
 - Once a started tab has applied a reset, its own or one its consent check found, that tab never again stamps a device identifier or a session identifier that existed when the reset was made, within the session-start rule the identifier-storage feature defines.
 - While at least one tab is started and every started tab's effective state is not granted, browser storage holds neither key. The exception is a pair left behind: by a tab destroyed while its effective state was granted, or, with storage seeded, by an earlier page load. The exception lasts until a started tab removes both keys, which it does when it starts not granted, when it calls `setConsent` and its effective state is not granted afterwards, when its consent check applies a state and its effective state is not granted afterwards, and when it applies a reset, its own or one its check found, while not granted. The promise is checked after every event, whether or not a message is pending. Every tab in this test has a consent source and a consent writer over one shared stored snapshot, as `cpt-frontx-telemetry-dod-consent-source-ordering` defines.
-- A forged or malformed message never changes a tab's effective consent state, identity or pair unless a marker in the shared snapshot changed. A malformed message leads to no connector call and no browser-storage call.
+- A forged or malformed message only makes a tab run its consent check, which applies the stored snapshot as the tab's next backup check would. With the stored snapshot unchanged, it never calls a connector or changes a tab's effective consent state, identity or device identifier, and tabs under the same effective consent state keep their whole pair. A malformed message leads to no connector call and no browser-storage call.
 
 **Verification**: The test drives real clients, each tab a client on one browser-storage stand-in, one channel stand-in with held delivery and one Web Locks stand-in with held grants, under fake timers. Each test client has one connector whose `onRecord`, `onConsentChange` and `onIdentityChange` handlers are spies, so what reaches connectors is observable.
 

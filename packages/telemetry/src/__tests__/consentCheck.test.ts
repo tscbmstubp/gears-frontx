@@ -18,6 +18,27 @@ import { settle } from './helpers/settle';
 import { DEVICE_KEY, SESSION_KEY, storageStandIn } from './helpers/storageStandIn';
 import { currentWebLocks } from './helpers/webLocks';
 
+// Lets a test make the client's consent check throw, as a throw from the gate while it applies a read would.
+const shared = vi.hoisted(() => ({ failCheck: false }));
+
+vi.mock('../connectors/consentAnswer', async (importActual) => {
+  const actual = await importActual<typeof import('../connectors/consentAnswer')>();
+  return {
+    ...actual,
+    createConsentAnswer: (...args: Parameters<typeof actual.createConsentAnswer>) => {
+      const answer = actual.createConsentAnswer(...args);
+      const check = answer.check;
+      answer.check = (options) => {
+        if (shared.failCheck) {
+          throw new Error('consent check failure');
+        }
+        return check(options);
+      };
+      return answer;
+    },
+  };
+});
+
 const baseConfig: TelemetryConfig = {
   appName: 'app',
   appVersion: '1',
@@ -29,6 +50,7 @@ const baseConfig: TelemetryConfig = {
 const built: { destroy: () => void }[] = [];
 
 beforeEach(() => {
+  shared.failCheck = false;
   for (const method of ['info', 'groupCollapsed', 'log', 'groupEnd', 'error'] as const) {
     vi.spyOn(console, method).mockImplementation(() => {});
   }
@@ -469,6 +491,135 @@ describe('a write that is outstanding', () => {
     settle();
     order.push(...writes.slice(before).map((write) => write.state));
     expect(order).toEqual(['unknown', 'granted']);
+  });
+});
+
+describe('a reset write of this tab does not hide another tab\'s state', () => {
+  // cpt-frontx-telemetry-dod-consent-source-write
+  it('the page-hide pass applies the state read while a reset write is outstanding', () => {
+    const p = page({ state: 'granted', revocation: 'r0', reset: 'x0' });
+    const b = start(p, p.client('b'));
+    b.telemetry.resetIdentity();
+    // The reset write waits for its lock, so this record waits behind it.
+    b.record('held');
+    p.answer.store({ state: 'unknown', revocation: 'r0', reset: 'x0' });
+    window.dispatchEvent(new Event('pagehide'));
+    expect(b.names()).toEqual([]);
+    expect(b.states().at(-1)).toBe('unknown');
+  });
+
+  it('a check applies the state read while a reset is unsaved, and writes the reset again', () => {
+    const p = page({ state: 'granted', revocation: 'r0', reset: 'x0' });
+    const b = start(p, p.client('b'));
+    p.answer.failWrites(true);
+    b.telemetry.resetIdentity();
+    settle();
+    expect(p.answer.stored().reset).toBe('x0');
+    p.answer.failWrites(false);
+    p.answer.store({ state: 'unknown', revocation: 'r0', reset: 'x0' });
+    const script = new p.channel.BroadcastChannel('telemetry_tab_sync');
+    script.postMessage({ kind: 'consent' });
+    p.deliver();
+    expect(b.states().at(-1)).toBe('unknown');
+    expect(p.answer.stored().state).toBe('unknown');
+    expect(p.answer.stored().reset).not.toBe('x0');
+    b.record('later');
+    settle();
+    expect(b.names()).toEqual([]);
+  });
+});
+
+describe('a consent check that throws counts as a failed read', () => {
+  it('the release portion passes nothing', () => {
+    const p = page({ state: 'granted' });
+    const b = start(p, p.client('b'));
+    b.telemetry.setConsent('granted');
+    b.record('pending');
+    currentWebLocks()?.grantAll();
+    expect(currentMessageChannel()?.pending()).toBe(1);
+    shared.failCheck = true;
+    currentMessageChannel()?.deliverAll();
+    expect(b.names()).toEqual([]);
+  });
+
+  it('the page-hide pass passes nothing and the flush still follows', () => {
+    const p = page({ state: 'granted' });
+    const onFlush = vi.fn();
+    const b = start(p, p.client('b', { connector: { onFlush } }));
+    b.telemetry.setConsent('granted');
+    b.record('pending');
+    shared.failCheck = true;
+    window.dispatchEvent(new Event('pagehide'));
+    expect(b.names()).toEqual([]);
+    expect(onFlush).toHaveBeenCalledTimes(1);
+  });
+
+  it('the pass inside destroy passes nothing', () => {
+    const p = page({ state: 'granted' });
+    const b = start(p, p.client('b'));
+    b.telemetry.setConsent('granted');
+    b.record('pending');
+    shared.failCheck = true;
+    b.telemetry.destroy();
+    expect(b.names()).toEqual([]);
+  });
+});
+
+describe('the stale check before a record on the immediate path', () => {
+  // Moves the page's monotonic clock past the one-second rule without running any timer.
+  const later = () => {
+    const now = performance.now();
+    vi.spyOn(performance, 'now').mockReturnValue(now + 5000);
+  };
+
+  it('a check that throws keeps the record off the immediate path; it waits for a check that succeeds', () => {
+    const p = page({ state: 'granted' });
+    const b = start(p, p.client('b'));
+    later();
+    shared.failCheck = true;
+    b.record('after-throw');
+    expect(b.names()).toEqual([]);
+    currentMessageChannel()?.deliverAll();
+    expect(b.names()).toEqual([]);
+    shared.failCheck = false;
+    currentMessageChannel()?.deliverAll();
+    const script = new p.channel.BroadcastChannel('telemetry_tab_sync');
+    script.postMessage({ kind: 'consent' });
+    p.deliver();
+    expect(b.names()).toEqual(['after-throw']);
+  });
+
+  it('a check whose read fails drops the record by the pause rule', () => {
+    const p = page({ state: 'granted' });
+    const b = start(p, p.client('b'));
+    later();
+    p.answer.failReads('throw');
+    b.record('after-failed-read');
+    currentMessageChannel()?.deliverAll();
+    expect(b.names()).toEqual([]);
+    expect(b.states().at(-1)).toBe('unknown');
+  });
+});
+
+describe('a release after a check before a portion that threw', () => {
+  it('the next successful check schedules it, and the pending records are released', () => {
+    vi.useFakeTimers();
+    try {
+      const p = page({ state: 'granted' });
+      const b = start(p, p.client('b'));
+      b.telemetry.setConsent('granted');
+      b.record('pending');
+      currentWebLocks()?.grantAll();
+      shared.failCheck = true;
+      currentMessageChannel()?.deliverAll();
+      expect(b.names()).toEqual([]);
+      shared.failCheck = false;
+      vi.advanceTimersByTime(1000);
+      currentMessageChannel()?.deliverAll();
+      expect(b.names()).toEqual(['pending']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
