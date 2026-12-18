@@ -981,3 +981,43 @@ describe('release: destroy called from a connector handler during a portion', ()
     expect(log).toContain('1:id:undefined');
   });
 });
+
+describe('release: a consent call a handler made before destroy', () => {
+  it('a grant asked for before destroy found another tab\'s denial is not stored', () => {
+    const answer = sharedAnswer({ state: 'unknown', revocation: 'r0', reset: 'x0' });
+    const log: Log = [];
+    const ref: { telemetry?: ReturnType<typeof createTelemetryWithBuildKind> } = {};
+    ref.telemetry = createTelemetryWithBuildKind(
+      {
+        appName: 'app',
+        appVersion: '1',
+        autocapture: false,
+        navigationCapture: false,
+        connectors: [
+          {
+            onRecord: (r) => {
+              log.push(`rec:${r.name}`);
+              if (r.name === 'p1') {
+                answer.store({ state: 'denied', revocation: 'r9', reset: 'x0' });
+                // Queued behind the running portion; it runs only once destroy's check has read the denial.
+                ref.telemetry?.setConsent('granted');
+                ref.telemetry?.destroy();
+              }
+            },
+            onConsentChange: (s) => void log.push(`consent:${s}`),
+          },
+        ],
+        consent: consentOptions(answer),
+      } as TelemetryConfig,
+      'production',
+    );
+    const telemetry = ref.telemetry;
+    telemetry.start();
+    for (const name of ['p1', 'p2']) telemetry.logEvent(name);
+    telemetry.setConsent('granted');
+    currentWebLocks()?.grantAll();
+    settle();
+    expect(answer.stored()).toEqual({ state: 'denied', revocation: 'r9', reset: 'x0' });
+    expect(log.filter((line) => line.startsWith('rec:p'))).toEqual(['rec:p1']);
+  });
+});

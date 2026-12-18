@@ -529,7 +529,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
       // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-call
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-before-start
       // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-store-then-call
-      gate.setConsent(state, gateDeps, 'own', dispatch.getDepth() > 0);
+      gate.setConsent(state, gateDeps, 'own', dispatch.getDepth() > 0, consentAnswer?.learnedCount());
       // @cpt-end:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-store-then-call
       // @cpt-end:cpt-frontx-telemetry-flow-consent-source-start:p1:inst-st-before-start
       // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-call

@@ -69,6 +69,12 @@ export type ConsentAnswer = {
    * kind that is unsaved or has not started; the write runs in a later task.
    */
   requestWrite: (request: ConsentWriteRequest) => void;
+  /**
+   * The count of other tabs' revocation markers this tab has learned. `setConsent` reads it when it
+   * is called, and its write carries it, so a call made before the tab read a denial counts as made
+   * before it, however long it waited in the gate's queue.
+   */
+  learnedCount: () => number;
   /** Whether a consent write of this tab is outstanding: asked for and not yet finished. */
   writeOutstanding: () => boolean;
   /** The changes of this tab whose write has not succeeded, oldest first. */
@@ -252,13 +258,16 @@ export function createConsentAnswer(params: {
   };
 
   // A missed denial a check or a write applied: every own consent change that is not a denial and
-  // was asked for before it (`before`, the count of changes asked then) is discarded, whether it is
-  // unsaved, waits on the line, or is the write that waits for its lock now, which then stores
-  // nothing. None of them saw the denial. A discarded change that carried a superseded denial's
-  // marker obligation loses nothing: the denial found has changed the revocation marker already.
-  const discardAfterDenial = (before = requested): void => {
+  // was called before the tab learned of that denial is discarded, whether it is unsaved, waits on
+  // the line, or is the write that waits for its lock now, which then stores nothing. None of them
+  // saw the denial. The counter was raised before the denial was applied, so a change a handler
+  // calls while it is applied is kept, on every path. A discarded change that carried a superseded
+  // denial's marker obligation loses nothing: the denial found has changed the revocation marker already.
+  const discardAfterDenial = (): void => {
     const drop = (request: ConsentWriteRequest | undefined): request is ConsentWriteRequest =>
-      request?.kind === 'consent' && request.state !== 'denied' && (askedAt.get(request) ?? 0) <= before;
+      request?.kind === 'consent' &&
+      request.state !== 'denied' &&
+      (askedUnder.get(request) ?? learnedDenials) < learnedDenials;
     if (drop(current)) {
       superseded.add(current);
     }
@@ -529,7 +538,7 @@ export function createConsentAnswer(params: {
     const request = supersede(asked);
     requested += 1;
     askedAt.set(request, requested);
-    askedUnder.set(request, learnedDenials);
+    askedUnder.set(request, (request.kind === 'consent' ? request.askedUnder : undefined) ?? learnedDenials);
     outstanding += 1;
     line.push(request);
     pump();
@@ -655,7 +664,7 @@ export function createConsentAnswer(params: {
       applyMissedReset(markers);
       learnRevocation(markers);
       if (applyMissedDenial(markers)) {
-        discardAfterDenial(askedBeforeRead);
+        discardAfterDenial();
       }
     }
     // The state read is applied last. An unsaved consent change of this tab with unchanged markers,
@@ -812,6 +821,7 @@ export function createConsentAnswer(params: {
     appliedMarkers: () => applied,
     lastCheckTime: () => lastCheck,
     requestWrite,
+    learnedCount: () => learnedDenials,
     writeOutstanding: () => outstanding > 0,
     unsavedChanges: () => [...unsaved],
   };

@@ -1180,3 +1180,37 @@ describe('consent gate: the reset marker', () => {
     expect(w.gate.accessor.heldIdentity()).toEqual({ id: 'A' });
   });
 });
+
+describe('consent gate: the calls destroy runs from the queue', () => {
+  it('a call that throws does not stop a denial queued behind it', () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const log: string[] = [];
+    const gate = createConsentGate({ inspector: createInspector('development') });
+    const dispatch = createConnectorDispatch([{ onConsentChange: (s) => void log.push(`consent:${s}`) }]);
+    dispatch.open();
+    const deps = {
+      dispatchRecord: dispatch.dispatchRecord,
+      dispatchConsentChange: dispatch.dispatchConsentChange,
+      dispatchIdentityChange: dispatch.dispatchIdentityChange,
+      isDispatchOpen: () => true,
+      logger: { logError: vi.fn() },
+      isDestroyed: () => false,
+    };
+    gate.setConsent('granted', deps);
+    let seenInside: string[] = [];
+    expect(() =>
+      gate.runBusy(() => {
+        gate.testHooks.runQueued(() => {
+          throw new Error('queued call failure');
+        }, 'granted');
+        gate.setConsent('denied', deps);
+        try {
+          gate.drainQueued();
+        } finally {
+          seenInside = [...log];
+        }
+      }),
+    ).toThrow('queued call failure');
+    expect(seenInside).toEqual(['consent:granted', 'consent:denied']);
+  });
+});

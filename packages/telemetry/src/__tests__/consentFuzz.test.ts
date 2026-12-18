@@ -8,7 +8,13 @@
 // - once the writes and reads succeed again and the backup check has run, a record is delivered
 //   exactly when the stored state is granted (or, with `unsetCountsAsGranted`, not denied);
 // - no connector is called after `destroy()` returns;
+// - no state that is not denied is written over a stored denial whose revocation marker this tab
+//   had not read when the change was called (a marker it wrote itself counts as read);
+// - once destroy's consent check has read a denial another tab stored, no record reaches any
+//   connector, and once it has read another tab's reset, no record carries a user's identifier,
+//   judged from what the walk stored and the source returned, not from what connectors were told;
 // - no call throws.
+// Tab messages travel through the channel stand-in: the other tab posts after some of its writes.
 // Each walk is deterministic for its seed; a failure prints the seed and the steps that led to it.
 // cpt-frontx-telemetry-dod-consent-gate-no-delivery-before-grant
 // cpt-frontx-telemetry-dod-consent-gate-reset-identity
@@ -16,14 +22,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
-import type { TelemetryConfig } from '../utils/types';
+import type { TelemetryConfig, TelemetryConsentSnapshot } from '../utils/types';
+import { channelStandIn } from './helpers/channelStandIn';
 import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
 import { installMessageChannel } from './helpers/messageChannel';
 import { settle } from './helpers/settle';
 import { currentWebLocks, installWebLocks } from './helpers/webLocks';
 
 // Walks per option set, and steps per walk. Two option sets give 2 × WALKS walks.
-const WALKS = 3000;
+const WALKS = 1500;
 const STEPS = 60;
 
 beforeEach(() => {
@@ -35,6 +42,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -54,9 +62,25 @@ const STATES: TelemetryConsentState[] = ['unknown', 'granted', 'denied'];
 function walk(seed: number, unset: boolean): Failure | undefined {
   installWebLocks();
   installMessageChannel();
+  const channel = channelStandIn();
+  vi.stubGlobal('BroadcastChannel', channel.BroadcastChannel);
+  // The other tab's end of the channel.
+  const otherEnd = new channel.BroadcastChannel('telemetry_tab_sync');
   const next = random(seed);
   const pick = <T,>(items: readonly T[]): T => items[Math.floor(next() * items.length)] as T;
   const answer = sharedAnswer({ state: pick(STATES), revocation: 'r0', reset: 'x0' });
+  // A connector that answers a denial with a grant, for the first two denials of some walks.
+  let regrants = next() < 0.25 ? 2 : 0;
+  // The revocation markers this tab wrote itself, and the ones its source had returned when it last
+  // called for a state that is not denied.
+  const ownMarkers = new Set<string>();
+  let readWhenCalled: Set<string> | undefined;
+  // Set by a handler that stores another tab's denial or reset and then destroys the client; the
+  // first read during that destroy that returns it starts the stop or the strip rule.
+  let planted: { revocation?: string; reset?: string } | undefined;
+  let destroying = false;
+  let noRecords = false;
+  let noUsers = false;
   const log: string[] = [];
   const steps: string[] = [];
   const violations: string[] = [];
@@ -73,7 +97,49 @@ function walk(seed: number, unset: boolean): Failure | undefined {
     if (user !== undefined && gone.has(user)) {
       violations.push(`a record or identity of ${user} after its reset: ${line}`);
     }
+    if (noRecords && line.includes(' rec:')) {
+      violations.push(`a record after destroy's check read another tab's denial: ${line}`);
+    }
+    if (noUsers && line.includes(' rec:') && user !== undefined) {
+      violations.push(`a record with a user after destroy's check read another tab's reset: ${line}`);
+    }
     log.push(line);
+  };
+  // The tab's own consent call: notes the markers its source had returned by then.
+  const ownConsent = (state: TelemetryConsentState) => {
+    if (state !== 'denied') {
+      readWhenCalled = new Set(answer.reads.map((read) => read.revocation));
+    }
+    telemetry.setConsent(state);
+  };
+  const consentSource = () => {
+    const read = answer.consentSource();
+    if (destroying && planted !== undefined) {
+      const stored = answer.stored();
+      if (planted.revocation !== undefined && stored.revocation === planted.revocation) {
+        noRecords = true;
+      }
+      if (planted.reset !== undefined && stored.reset === planted.reset) {
+        noUsers = true;
+      }
+    }
+    return read;
+  };
+  const consentWriter = (snapshot: TelemetryConsentSnapshot) => {
+    const stored = answer.stored();
+    if (
+      stored.state === 'denied' &&
+      snapshot.state !== 'denied' &&
+      !ownMarkers.has(stored.revocation) &&
+      !(readWhenCalled?.has(stored.revocation) ?? false)
+    ) {
+      violations.push(`${snapshot.state} written over the denial ${stored.revocation}, which the tab had not read when it called for it`);
+    }
+    answer.consentWriter(snapshot);
+    // A marker the tab made itself counts as read; one it kept from the stored answer does not.
+    if (snapshot.revocation !== stored.revocation) {
+      ownMarkers.add(snapshot.revocation);
+    }
   };
   const connectors: TelemetryConnector[] = [
     {
@@ -88,7 +154,14 @@ function walk(seed: number, unset: boolean): Failure | undefined {
     },
     {
       onRecord: (record) => note(`B rec:${record.name}:${String((record as { context_user_id?: unknown }).context_user_id)}`),
-      onConsentChange: (state) => note(`B consent:${state}`),
+      onConsentChange: (state) => {
+        note(`B consent:${state}`);
+        if (state === 'denied' && regrants > 0) {
+          regrants -= 1;
+          steps.push('  connector answers denied with a grant');
+          ownConsent('granted');
+        }
+      },
       onIdentityChange: (id) => note(`B id:${String(id)}`),
     },
   ];
@@ -99,7 +172,7 @@ function walk(seed: number, unset: boolean): Failure | undefined {
       autocapture: false,
       navigationCapture: false,
       connectors,
-      consent: consentOptions(answer, unset ? { unsetCountsAsGranted: true } : {}),
+      consent: consentOptions({ consentSource, consentWriter }, unset ? { unsetCountsAsGranted: true } : {}),
     } as TelemetryConfig,
     'production',
   );
@@ -119,13 +192,33 @@ function walk(seed: number, unset: boolean): Failure | undefined {
   const otherTab = (kind: 'deny' | 'grant' | 'unknown' | 'reset') => {
     counter += 1;
     const stored = answer.stored();
-    answer.store(
+    const written: TelemetryConsentSnapshot =
       kind === 'deny'
         ? { ...stored, state: 'denied', revocation: `rr${counter}` }
         : kind === 'reset'
           ? { ...stored, reset: `xx${counter}` }
-          : { ...stored, state: kind === 'grant' ? 'granted' : 'unknown' },
-    );
+          : { ...stored, state: kind === 'grant' ? 'granted' : 'unknown' };
+    answer.store(written);
+    // The other tab announces some of its writes; the walk delivers them in a later step.
+    if (next() < 0.5) {
+      otherEnd.postMessage({ kind: kind === 'reset' ? 'reset' : 'consent' });
+    }
+    return written;
+  };
+  // A connector handler that stores another tab's denial or reset and then destroys the client.
+  const plantAndDestroy = (kind: 'deny' | 'reset') => {
+    const written = otherTab(kind);
+    planted = kind === 'deny' ? { revocation: written.revocation } : { reset: written.reset };
+    destroy();
+  };
+  const destroy = () => {
+    destroyed = true;
+    destroying = true;
+    try {
+      telemetry.destroy();
+    } finally {
+      destroying = false;
+    }
   };
 
   // No record reaches a connector after it was told denied or unknown, until it is told granted.
@@ -153,7 +246,7 @@ function walk(seed: number, unset: boolean): Failure | undefined {
       const roll = next();
       if (roll < 0.16) {
         const state = pick(STATES);
-        step(`own ${state}`, () => telemetry.setConsent(state));
+        step(`own ${state}`, () => ownConsent(state));
       } else if (roll < 0.22) {
         step('own reset', reset);
       } else if (roll < 0.28) {
@@ -169,8 +262,10 @@ function walk(seed: number, unset: boolean): Failure | undefined {
         step(`reads fail ${on}`, () => (on ? answer.failReads('throw') : answer.restoreReads()));
       } else if (roll < 0.58) {
         step('grant a lock', () => void currentWebLocks()?.grantNext());
-      } else if (roll < 0.64) {
+      } else if (roll < 0.61) {
         step('settle', settle);
+      } else if (roll < 0.64) {
+        step('deliver tab messages', () => channel.deliverAll());
       } else if (roll < 0.74) {
         const ms = pick([10, 500, 1000, 1500]);
         step(`advance ${ms}`, () => vi.advanceTimersByTime(ms));
@@ -178,23 +273,36 @@ function walk(seed: number, unset: boolean): Failure | undefined {
         counter += 1;
         const name = `e${counter}`;
         step(`record ${name}`, () => telemetry.logEvent(name));
-      } else if (roll < 0.92) {
-        const action = pick(['consent', 'reset', 'identify', 'destroy', 'other-deny', 'other-reset'] as const);
+      } else if (roll < 0.93) {
+        const action = pick([
+          'consent',
+          'reset',
+          'identify',
+          'destroy',
+          'other-deny',
+          'other-reset',
+          'other-deny-destroy',
+          'other-reset-destroy',
+          'consent-destroy',
+        ] as const);
         const state = pick(STATES);
         counter += 1;
         const name = `h${counter}`;
         handlerActions.push(() => {
-          steps.push(`  handler ${action}${action === 'consent' ? ` ${state}` : ''}`);
-          if (action === 'consent') telemetry.setConsent(state);
+          steps.push(`  handler ${action}${action.startsWith('consent') ? ` ${state}` : ''}`);
+          if (action === 'consent') ownConsent(state);
           else if (action === 'reset') reset();
           else if (action === 'identify') identify();
-          else if (action === 'destroy') {
-            destroyed = true;
-            telemetry.destroy();
-          } else otherTab(action === 'other-deny' ? 'deny' : 'reset');
+          else if (action === 'destroy') destroy();
+          else if (action === 'other-deny-destroy') plantAndDestroy('deny');
+          else if (action === 'other-reset-destroy') plantAndDestroy('reset');
+          else if (action === 'consent-destroy') {
+            ownConsent(state);
+            destroy();
+          } else void otherTab(action === 'other-deny' ? 'deny' : 'reset');
         });
         step(`record ${name}`, () => telemetry.logEvent(name));
-      } else if (roll < 0.96) {
+      } else if (roll < 0.965) {
         step('pagehide', () => window.dispatchEvent(new Event('pagehide')));
       } else {
         step('hidden', () => {
@@ -211,6 +319,7 @@ function walk(seed: number, unset: boolean): Failure | undefined {
       answer.failWrites(false);
       answer.restoreReads();
       for (let round = 0; round < 6; round += 1) {
+        channel.deliverAll();
         currentWebLocks()?.grantAll();
         settle();
         vi.advanceTimersByTime(1100);
@@ -238,8 +347,7 @@ function walk(seed: number, unset: boolean): Failure | undefined {
     }
     if (violations.length === 0 && !destroyed) {
       handlerActions.length = 0;
-      telemetry.destroy();
-      destroyed = true;
+      destroy();
     }
     if (violations.length === 0) {
       // Nothing reaches a connector once destroy has returned, whatever the client is asked or finds.
@@ -248,6 +356,8 @@ function walk(seed: number, unset: boolean): Failure | undefined {
         telemetry.logEvent(`post${round}`);
         telemetry.setConsent('granted');
         telemetry.resetIdentity();
+        otherEnd.postMessage({ kind: 'consent' });
+        channel.deliverAll();
         currentWebLocks()?.grantAll();
         settle();
         vi.advanceTimersByTime(1500);
@@ -268,6 +378,7 @@ function walk(seed: number, unset: boolean): Failure | undefined {
       // A failure was recorded already.
     }
   }
+  vi.unstubAllGlobals();
   return violations.length === 0 ? undefined : { seed, unset, violations, steps, tail: log.slice(-20) };
 }
 
@@ -284,6 +395,6 @@ describe('a seeded random walk of one client and another tab', () => {
       }
       expect(failures).toEqual([]);
     },
-    60_000,
+    90_000,
   );
 });

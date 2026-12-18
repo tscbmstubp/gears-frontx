@@ -141,10 +141,11 @@ export type ConsentOrigin = 'own' | 'source' | 'missed-denial';
  * carries its marker; a reset called before start has none, and the one write that follows the
  * start pass makes it. `askedByHandler` is whether a connector handler made the call. `revoke` is
  * set on a consent change that superseded a denial of this tab that was not written: its write makes
- * a new revocation marker as that denial's would have.
+ * a new revocation marker as that denial's would have. `askedUnder` is the count of other tabs'
+ * revocation markers the client had learned when the call was made, however long it then waited.
  */
 export type ConsentWriteRequest =
-  | { kind: 'consent'; state: TelemetryConsentState; askedByHandler: boolean; revoke?: boolean }
+  | { kind: 'consent'; state: TelemetryConsentState; askedByHandler: boolean; revoke?: boolean; askedUnder?: number }
   | { kind: 'reset'; marker: string | undefined; askedByHandler: boolean };
 const USER_FIELDS = [
   'context_user_id',
@@ -193,6 +194,8 @@ export type ConsentGate = {
     deps: ConsentChangeDeps,
     origin?: ConsentOrigin,
     askedByHandler?: boolean,
+    /** The count of other tabs' revocation markers the client had learned when the call was made. */
+    askedUnder?: number,
   ) => void;
   /**
    * Takes the consent source's answer at start as the set state. Nothing reaches a connector, the
@@ -750,9 +753,10 @@ export function createConsentGate(params: {
     deps: ConsentChangeDeps,
     origin: ConsentOrigin,
     askedByHandler: boolean,
+    askedUnder: number | undefined,
   ): void => {
     if (origin === 'own' && !isLocked() && deps.isDispatchOpen()) {
-      params.requestWrite?.({ kind: 'consent', state: next, askedByHandler });
+      params.requestWrite?.({ kind: 'consent', state: next, askedByHandler, askedUnder });
     }
   };
 
@@ -764,6 +768,7 @@ export function createConsentGate(params: {
     deps: ConsentChangeDeps,
     origin: ConsentOrigin,
     askedByHandler: boolean,
+    askedUnder?: number,
   ): void => {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-check-destroyed
     if (gone(deps) || state.closed) {
@@ -782,7 +787,7 @@ export function createConsentGate(params: {
     // @cpt-begin:cpt-frontx-telemetry-state-consent-gate-pause:p1:inst-pz-denial
     if (state.paused && next !== 'denied') {
       state.tabSet = next;
-      askConsentWrite(next, deps, origin, askedByHandler);
+      askConsentWrite(next, deps, origin, askedByHandler, askedUnder);
       return;
     }
     // @cpt-end:cpt-frontx-telemetry-state-consent-gate-pause:p1:inst-pz-denial
@@ -812,7 +817,7 @@ export function createConsentGate(params: {
     // the same is written too. A state read from the consent source is not written.
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-announce
     // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-write
-    askConsentWrite(next, deps, origin, askedByHandler);
+    askConsentWrite(next, deps, origin, askedByHandler, askedUnder);
     // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-write
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-announce
     // A locked gate stays denied, so a call there passes nothing to connectors.
@@ -1201,7 +1206,9 @@ export function createConsentGate(params: {
     deps: ConsentChangeDeps,
     origin: ConsentOrigin = 'own',
     askedByHandler = false,
-  ): void => enqueueOrRun(() => consentChange(next, deps, origin, askedByHandler), { kind: 'consent', consent: next });
+    askedUnder?: number,
+  ): void =>
+    enqueueOrRun(() => consentChange(next, deps, origin, askedByHandler, askedUnder), { kind: 'consent', consent: next });
 
   // The identity kept during a pause, handled under the effective state after the pause ended.
   const settleHeldIdentity = (deps: ConsentChangeDeps): void => {
@@ -1505,9 +1512,19 @@ export function createConsentGate(params: {
     destroyDrop,
     requestRelease: scheduleRelease,
     pageHidePass,
+    // Each call runs as `runBusy` runs a queued call: one that throws does not stop the rest, and the
+    // first error reaches the caller once the queue is empty.
     drainQueued: () => {
+      let firstError: { error: unknown } | undefined;
       for (let ran = 0; state.queue.length > 0 && ran < QUEUE_DRAIN_LIMIT; ran += 1) {
-        (state.queue.shift() as QueuedCall).run();
+        try {
+          (state.queue.shift() as QueuedCall).run();
+        } catch (error) {
+          firstError ??= { error };
+        }
+      }
+      if (firstError) {
+        throw firstError.error;
       }
     },
     whileClosing: (run) => {

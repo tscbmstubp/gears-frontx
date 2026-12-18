@@ -1077,3 +1077,39 @@ describe('an own change asked before a denial this tab applied', () => {
     expect(p.posts()).toEqual([{ kind: 'consent' }, { kind: 'consent' }]);
   });
 });
+
+describe('a change a handler asks for while the tab applies a missed denial', () => {
+  // cpt-frontx-telemetry-dod-consent-source-write
+  it.each([['a write'], ['a check']])('is kept and stored when %s found the denial', (path) => {
+    const p = page({ state: 'granted', revocation: 'r0', reset: 'x0' });
+    let armed = false;
+    const states: TelemetryConsentState[] = [];
+    const ref: { telemetry?: { setConsent: (state: TelemetryConsentState) => void } } = {};
+    const c = p.client({
+      connector: {
+        onConsentChange: (state) => {
+          states.push(state);
+          if (state === 'denied' && armed) {
+            armed = false;
+            ref.telemetry?.setConsent('granted');
+          }
+        },
+      },
+    });
+    ref.telemetry = c.telemetry;
+    c.telemetry.start();
+    if (path === 'a write') {
+      c.telemetry.resetIdentity();
+    }
+    armed = true;
+    p.answer.store({ state: 'denied', revocation: 'r9', reset: 'x0' });
+    if (path === 'a check') {
+      checkNow(p);
+    }
+    settle();
+    checkNow(p);
+    expect(states.slice(-2)).toEqual(['denied', 'granted']);
+    expect(p.answer.stored().state).toBe('granted');
+    expect(p.answer.stored().revocation).toBe('r9');
+  });
+});
