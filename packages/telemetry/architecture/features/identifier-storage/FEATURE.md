@@ -4,7 +4,7 @@ description: Feature specification of the telemetry identifier store: where the 
 
 # Feature: Identifier Storage
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-identifier-storage`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-identifier-storage`
 
 <!-- toc -->
 
@@ -80,9 +80,9 @@ A few terms used throughout:
 - A session record has an identifier, a start time and a last-activity time. A session is within the inactivity window while its last activity is less than the configured session duration ago. A stored session record is valid when it has all three fields, both times are timestamps, and it is within the window. This is the shipped read rule. A stored value that cannot be parsed is not a valid record, and finding one is not a failed read.
 - The current markers are the revocation marker and the reset marker the client gives the store as the ones it treats as current. The store never reads the consent source. The client gives them at the moments `cpt-frontx-telemetry-algo-identifier-storage-markers` lists.
 - The marker rule decides whether the store takes up a stored pair. A stored pair is accepted when its recorded markers equal the current markers, or when the store adopts it. A stored pair that is not accepted counts as absent: the store takes up neither identifier from it, whichever tab wrote it. Nothing stored under the session key and the device key is nothing stored, which is not an absent pair.
-- Adoption is the one case in which the store accepts a stored pair with no recorded markers. It adopts it only at its start, when the consent answer read at that start is granted, both current markers are empty, and the store is not unsettled. Both markers stay empty until a denial or a reset has been stored. The store then takes the pair up as a returning user's and records the current markers beside it. An answer that counts as granted only through `unsetCountsAsGranted`, a non-empty marker, an unsettled store, any other start and any time after start each leave such a pair absent.
+- Adoption is the one case in which the store accepts a stored pair with no recorded markers. It adopts it only at its start, when the consent answer read at that start is granted, both current markers are empty, and the store is not unsettled. Both markers stay empty until a denial or a reset has been stored. The store then takes the pair up as a returning user's and records the current markers beside it. The adoption is complete once those markers are written: while their write has not succeeded the store keeps the adopted pair, removes nothing because of the failure, writes the markers again with its next write of the pair, and adopts the same unmarked pair again on a read under the same conditions. An answer that counts as granted only through `unsetCountsAsGranted`, a non-empty marker, an unsettled store, any other start and any time after start, outside such an incomplete adoption, each leave such a pair absent.
 - An own change is a `setConsent` call of this tab, of any state, made after start by the application or by a connector handler in this tab, and the client's own `resetIdentity()`, also one called before start. Every own change is stored through the consent write. A state set before start is replaced by the read at start and never written, so it is no own change. An own denial is an own change that is a denial, and an own reset is an own change that is a reset. A denial and a reset found from another tab, through a changed marker, are not own, and neither is a state read from the consent source.
-- The store is unsettled from any own change until no own change of this tab is outstanding or unsaved and the client has taken as applied the markers of its last own stored write. It also settles when the client applies a revocation marker from another tab that it learned after an own denial whose marker no write of this tab stored, because a later own change that carried it was discarded for that other tab's denial: that marker makes every pair from before it absent, which is what the own denial's marker was needed for. It then settles under the markers the client takes as applied. An own reset is always written, since only a later own reset supersedes it, so it settles by its own write or by that later reset's write. While unsettled the store accepts no stored pair and writes nothing to browser storage; its removals happen as outside it. It settles when the client says so, as `cpt-frontx-telemetry-algo-identifier-storage-settle` defines. A locked gate stores nothing, so an own change there is never written and its store, which stays in memory, stays unsettled for the client's life.
+- The store is unsettled from any own change until no own change of this tab is outstanding or unsaved and the client has taken as applied the markers of its last own stored write. It also settles when the client applies a revocation marker from another tab that it learned after an own denial whose marker no write of this tab stored, because a later own change that carried it was discarded for that other tab's denial: that marker makes every pair from before it absent, which is what the own denial's marker was needed for. It then settles under the markers the client takes as applied. An own reset is always written, since only a later own reset supersedes it, so it settles by its own write or by that later reset's write. While unsettled the store accepts no stored pair and writes nothing to browser storage; its removals happen as outside it. It settles when the client says so, as `cpt-frontx-telemetry-algo-identifier-storage-settle` defines, and only at a handover of both markers made after everything the read or the write found has been applied: at the end of a consent check, at the end of a refused or failed consent write, and when the client takes the markers of its own stored write. A single marker handed over before a missed reset or a missed denial is applied never settles it. A locked gate stores nothing, so an own change there is never written and its store, which stays in memory, stays unsettled for the client's life.
 - The mode is where the store keeps the pair: browser storage or memory. The store is paused from the consent gate's pause to its end; the mode stays as it was during a pause. A store that gave up browser storage for the page stays in memory until the page unloads, whatever the effective state.
 - The held session and the held device identifier are the values the store keeps in memory. It keeps them in both modes.
 - A denial is a change of the effective state to denied that the consent gate applies, and the gate tells the store whether a call is one; the store does not infer it. It is direct when a call in this tab sets it or the consent check reads it, and missed when the consent check or a consent write finds a changed revocation marker while the effective state is not denied. A denied state set or read again while the effective state is already denied is not a denial: read again it has the store remove the stored pair again, and set again by this tab it removes nothing.
@@ -166,7 +166,7 @@ The consent gate calls the store from five of the consent-gate feature's algorit
 
 ### Application Sets Consent And The Identifiers Follow
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-identifier-storage-follow-consent`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-identifier-storage-follow-consent`
 
 **Actor**: `cpt-frontx-telemetry-actor-application-developer`
 
@@ -190,20 +190,20 @@ The consent gate calls the store from five of the consent-gate feature's algorit
 **Steps**:
 1. [x] - `p1` - Developer creates the client with at least one application connector; the client builds the identifier store, which reads and writes nothing yet - `inst-fc-create`
 2. [x] - `p1` - Developer may call `setConsent` before start; the gate keeps the state until the read at start of the consent source replaces it, and the store does nothing - `inst-fc-consent-before-start`
-3. [ ] - `p1` - Developer starts the client; the client gives the store the markers read at start, and the gate's start pass gives the store its first mode, using `cpt-frontx-telemetry-algo-identifier-storage-start` - `inst-fc-start`
+3. [x] - `p1` - Developer starts the client; the client gives the store the markers read at start, and the gate's start pass gives the store its first mode, using `cpt-frontx-telemetry-algo-identifier-storage-start` - `inst-fc-start`
 4. [x] - `p1` - Application records events; the session plugin takes the session through `cpt-frontx-telemetry-algo-identifier-storage-session-read` and the device plugin takes the device identifier through `cpt-frontx-telemetry-algo-identifier-storage-device-identifier` - `inst-fc-record`
 5. [x] - `p1` - Application calls `setConsent(state)`, or the consent check applies a state it read; the gate's consent change tells the store the effective state, using `cpt-frontx-telemetry-algo-identifier-storage-consent-state`, before it passes anything to connectors - `inst-fc-set-consent`
 6. [x] - `p1` - **IF** the effective state is granted and the store is in memory, the store switches to browser storage, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage` - `inst-fc-granted`
-7. [ ] - `p1` - **ELSE IF** the effective state is not granted, the store makes a new pair when the gate says the call is a denial, removes the stored pair and its markers for a denial, a state read or an own change from granted, and is in memory, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory`. An own call is unsettled in either branch until it is stored - `inst-fc-not-granted`
+7. [x] - `p1` - **ELSE IF** the effective state is not granted, the store makes a new pair when the gate says the call is a denial, removes the stored pair and its markers for a denial, a state read or an own change from granted, and is in memory, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory`. An own call is unsettled in either branch until it is stored - `inst-fc-not-granted`
 8. [x] - `p1` - **IF** the consent check finds a denial this tab missed, the gate tells the store before it applies the state read, using `cpt-frontx-telemetry-algo-identifier-storage-missed-denial`; the state applied next sets the mode, as step `inst-fc-set-consent` says - `inst-fc-missed-denial`
 9. [x] - `p1` - **IF** a read of the consent source fails, the gate tells the store it is paused, using `cpt-frontx-telemetry-algo-identifier-storage-pause`, and the first successful read ends the pause, using `cpt-frontx-telemetry-algo-identifier-storage-end-pause` - `inst-fc-pause`
-10. [ ] - `p1` - **IF** no own change is outstanding or unsaved when the client takes markers as applied, the client tells the store, using `cpt-frontx-telemetry-algo-identifier-storage-settle` - `inst-fc-settle`
+10. [x] - `p1` - **IF** no own change is outstanding or unsaved when the client takes markers as applied, the client tells the store, using `cpt-frontx-telemetry-algo-identifier-storage-settle` - `inst-fc-settle`
 11. [x] - `p1` - Developer destroys the client; the gate's destroy drop closes the store, using `cpt-frontx-telemetry-algo-identifier-storage-destroy` - `inst-fc-destroy`
 12. [x] - `p1` - **RETURN** nothing to the application; every call above returns as the consent-gate feature says - `inst-fc-return`
 
 ### Returning User With A Stored Grant
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-identifier-storage-returning-user`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-identifier-storage-returning-user`
 
 **Actor**: `cpt-frontx-telemetry-actor-end-user`
 
@@ -225,14 +225,14 @@ The consent gate calls the store from five of the consent-gate feature's algorit
 1. [x] - `p1` - End user returns, having granted consent on an earlier visit - `inst-ru-user-returns`
 2. [x] - `p1` - At start the client reads the answer the application stored through the consent source, after any `setConsent` call before start, whose state the read replaces - `inst-ru-set-before-start`
 3. [x] - `p1` - Application starts the client; the store starts in browser storage, using `cpt-frontx-telemetry-algo-identifier-storage-start` - `inst-ru-start`
-4. [ ] - `p1` - The store takes over the stored device identifier and a valid stored session when the marker rule accepts the stored pair, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage` - `inst-ru-take-over`
-5. [ ] - `p1` - **IF** the stored pair has no markers beside it, the store adopts it only as `cpt-frontx-telemetry-algo-identifier-storage-accept` allows, and records the current markers beside it - `inst-ru-adopt`
+4. [x] - `p1` - The store takes over the stored device identifier and a valid stored session when the marker rule accepts the stored pair, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage` - `inst-ru-take-over`
+5. [x] - `p1` - **IF** the stored pair has no markers beside it, the store adopts it only as `cpt-frontx-telemetry-algo-identifier-storage-accept` allows, and records the current markers beside it - `inst-ru-adopt`
 6. [x] - `p1` - The session plugin finds the taken-over session at setup and records no session-start event; with no valid stored session the first refresh makes one and the event is recorded - `inst-ru-session-start`
-7. [ ] - `p1` - **RETURN** records that carry the device identifier from the earlier page load, when the marker rule accepted or adopted the stored pair - `inst-ru-return`
+7. [x] - `p1` - **RETURN** records that carry the device identifier from the earlier page load, when the marker rule accepted or adopted the stored pair - `inst-ru-return`
 
 ### Application Resets The User
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-identifier-storage-reset`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-identifier-storage-reset`
 
 **Actor**: `cpt-frontx-telemetry-actor-application-developer`
 
@@ -254,7 +254,7 @@ The consent gate calls the store from five of the consent-gate feature's algorit
 **Steps**:
 1. [x] - `p1` - Application calls `resetIdentity()`; the gate's identity reset reaches the store, using `cpt-frontx-telemetry-algo-identifier-storage-identity-reset`. A reset another tab made reaches it the same way, as the tab-sync feature defines - `inst-rs-call`
 2. [x] - `p1` - **IF** the client has not started, the store remembers the reset and applies it at start, before it reads anything, using `cpt-frontx-telemetry-algo-identifier-storage-start` - `inst-rs-before-start`
-3. [ ] - `p1` - **ELSE** the store makes a new pair; for an own reset it becomes unsettled and removes the stored pair and its markers, and for a reset from another tab it writes the new pair with the reset marker read or removes the stored pair, as its mode requires - `inst-rs-after-start`
+3. [x] - `p1` - **ELSE** the store makes a new pair; for an own reset it becomes unsettled and removes the stored pair and its markers, and for a reset from another tab it writes the new pair with the reset marker read or removes the stored pair, as its mode requires - `inst-rs-after-start`
 4. [x] - `p1` - Application records events; they carry the new pair. For a reset applied after start the session plugin records no session-start event for the new session. For a reset applied at start the first refresh makes the session, and the event is recorded as on a first visit - `inst-rs-record`
 5. [x] - `p1` - **RETURN** nothing awaitable, as `resetIdentity()` does - `inst-rs-return`
 
@@ -262,7 +262,7 @@ The consent gate calls the store from five of the consent-gate feature's algorit
 
 ### Store Start
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-start`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-start`
 
 The consent gate's start pass calls this in a client with application connectors, after it reads the effective state and before it passes that state to connectors. The client has given the store the markers read at start before then. The start pass runs before the plugins are set up and before the first session refresh, so the store has its mode and its device identifier before anything reads them. A client whose read at start fails starts paused, and the store's start runs at the end of that pause instead, using `cpt-frontx-telemetry-algo-identifier-storage-end-pause`, which gives it the answer and the markers read. A client whose gate is locked starts it with denied. A client without application connectors does not call it: its store is in browser storage from construction and behaves as shipped.
 
@@ -272,10 +272,10 @@ The consent gate's start pass calls this in a client with application connectors
 
 **Steps**:
 1. [x] - `p1` - **IF** the store is closed, **RETURN** nothing; nothing is read, written or removed - `inst-st-check-closed`
-2. [ ] - `p1` - **IF** a reset was called before start, apply it now, before anything is read from browser storage: remove the stored pair and its markers without reading them, as at any own reset, make a new device identifier, hold no session, and become unsettled, unless the client has already told the store that the reset's write was stored. While unsettled the stored pair counts as absent and nothing is written; the settle writes the new pair. A reset applied at start makes no session itself: the first refresh makes one, and the session-start event is recorded as on a first visit - `inst-st-pending-reset`
+2. [x] - `p1` - **IF** a reset was called before start, apply it now, before anything is read from browser storage: remove the stored pair and its markers without reading them, as at any own reset, make a new device identifier, hold no session, and become unsettled, unless the client has already told the store that the reset's write was stored. While unsettled the stored pair counts as absent and nothing is written; the settle writes the new pair. A reset applied at start makes no session itself: the first refresh makes one, and the session-start event is recorded as on a first visit - `inst-st-pending-reset`
 3. [x] - `p1` - **IF** the effective state is granted - `inst-st-check-granted`
    1. [x] - `p1` - Switch to browser storage, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage`; the store holds no session yet, so it writes none and leaves the session to the first refresh - `inst-st-start-storage`
-   2. [ ] - `p1` - **IF** a write in that switch failed, the write has handled it as `cpt-frontx-telemetry-algo-identifier-storage-write` defines, so browser storage keeps no stale stored session beside the current markers - `inst-st-reset-write-failed`
+   2. [x] - `p1` - **IF** a write in that switch failed, the write has handled it as `cpt-frontx-telemetry-algo-identifier-storage-write` defines, so browser storage keeps no stale stored session beside the current markers - `inst-st-reset-write-failed`
 4. [x] - `p1` - **ELSE** the effective state is unknown or denied - `inst-st-check-not-granted`
    1. [x] - `p1` - Remove the stored pair without reading it, including one an earlier run of the application wrote, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory` - `inst-st-remove-keys`
    2. [x] - `p1` - Make a new device identifier in memory for the page load - `inst-st-make-device`
@@ -285,7 +285,7 @@ The consent gate's start pass calls this in a client with application connectors
 
 ### Effective State From The Gate
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-consent-state`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-consent-state`
 
 The consent gate's consent change calls this in a client with application connectors after it updates the set state and before it compares the effective state or passes anything to connectors: for every own `setConsent` call, also during a pause and for a granted state set again, and for every state read from the consent source that it applies when the effective state changes or is not granted. For a denial the consent check found this tab missed, the gate calls `cpt-frontx-telemetry-algo-identifier-storage-missed-denial` instead, and then this for the state the check applies.
 
@@ -295,21 +295,21 @@ The consent gate's consent change calls this in a client with application connec
 
 **Steps**:
 1. [x] - `p1` - **IF** the store is closed, **RETURN** nothing - `inst-cs-check-closed`
-2. [ ] - `p1` - **IF** the call is an own change, become unsettled before anything below, so a switch to browser storage takes up and writes nothing until the change is stored - `inst-cs-own`
-3. [ ] - `p1` - **IF** the store has not started, **RETURN** nothing; the start, or the end of the pause a client started in, gives it the state the gate has then - `inst-cs-check-started`
+2. [x] - `p1` - **IF** the call is an own change, become unsettled before anything below, so a switch to browser storage takes up and writes nothing until the change is stored - `inst-cs-own`
+3. [x] - `p1` - **IF** the store has not started, **RETURN** nothing; the start, or the end of the pause a client started in, gives it the state the gate has then - `inst-cs-check-started`
 4. [x] - `p1` - **IF** the store is paused and the effective state is not denied, **RETURN** nothing; the end of the pause applies the state the pause ends in, using `cpt-frontx-telemetry-algo-identifier-storage-end-pause`. A denial goes on during a pause as outside it - `inst-cs-check-paused`
 5. [x] - `p1` - **IF** the effective state is granted - `inst-cs-check-granted`
    1. [x] - `p1` - **IF** the store is in memory, switch to browser storage, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage` - `inst-cs-to-storage`
    2. [x] - `p1` - **ELSE** the store is already in browser storage and nothing changes - `inst-cs-stay-storage`
-   3. [ ] - `p1` - **IF** the store gave up browser storage for the page, it stays in memory and the switch above does not run - `inst-cs-given-up`
-6. [ ] - `p1` - **ELSE** the effective state is unknown or denied - `inst-cs-check-not-granted`
-   1. [ ] - `p1` - **IF** the gate says the call is a denial, drop the held pair: make a new device identifier and hold no session, so the next record makes a new session and records no session-start event for it. **ELSE** keep the held values, so a later grant stores them - `inst-cs-new-pair`
-   2. [ ] - `p1` - Switch to memory, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory`, with the removal when the state was read from the consent source, the call is a denial, or it is an own change that moves the effective state from granted to unknown, also in memory already and when this client never had a grant. An own change that leaves the effective state as it is switches nothing and removes nothing; the store is unsettled after every own change, so nothing is written back until it is stored - `inst-cs-to-memory`
+   3. [x] - `p1` - **IF** the store gave up browser storage for the page, it stays in memory and the switch above does not run - `inst-cs-given-up`
+6. [x] - `p1` - **ELSE** the effective state is unknown or denied - `inst-cs-check-not-granted`
+   1. [x] - `p1` - **IF** the gate says the call is a denial, drop the held pair: make a new device identifier and hold no session, so the next record makes a new session and records no session-start event for it. **ELSE** keep the held values, so a later grant stores them - `inst-cs-new-pair`
+   2. [x] - `p1` - Switch to memory, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory`, with the removal when the state was read from the consent source, the call is a denial, or it is an own change that moves the effective state from granted to unknown, also in memory already and when this client never had a grant. An own change that leaves the effective state as it is switches nothing and removes nothing; the store is unsettled after every own change, so nothing is written back until it is stored - `inst-cs-to-memory`
 7. [x] - `p1` - **RETURN** nothing - `inst-cs-return`
 
 ### Current Markers
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-markers`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-markers`
 
 The client calls this with the markers it treats as current. The store never reads the consent source. The client calls it at these moments, and at no other:
 - with both markers, at the baseline: the read at start, before the start pass, and the first successful read after a client started paused, which the end of the pause passes with the answer read, before the store decides acceptance or adoption;
@@ -323,16 +323,16 @@ The client calls this with the markers it treats as current. The store never rea
 **Output**: The current markers updated; the store settled when no own change is left
 
 **Steps**:
-1. [ ] - `p1` - **IF** the store is closed, **RETURN** nothing - `inst-mk-check-closed`
-2. [ ] - `p1` - Take the markers given as the current markers - `inst-mk-take`
-3. [ ] - `p1` - **IF** they equal the markers the store had, nothing changes. This is the case for a plain own write, which stores the markers the store already had, and for the end of a check that applied nothing - `inst-mk-same`
-4. [ ] - `p1` - **ELSE IF** no reset or denial was applied with them, a stored pair recorded with the earlier markers counts as absent from the next read on: the next session read keeps the held session and the next refresh writes the held pair with the new markers - `inst-mk-changed`
-5. [ ] - `p1` - **IF** the store is unsettled and no own change is outstanding or unsaved, settle under these markers, using `cpt-frontx-telemetry-algo-identifier-storage-settle`; this is how a store settles when its last own change was discarded for another tab's denial - `inst-mk-settle`
-6. [ ] - `p1` - **RETURN** nothing - `inst-mk-return`
+1. [x] - `p1` - **IF** the store is closed, **RETURN** nothing - `inst-mk-check-closed`
+2. [x] - `p1` - Take the markers given as the current markers - `inst-mk-take`
+3. [x] - `p1` - **IF** they equal the markers the store had, nothing changes. This is the case for a plain own write, which stores the markers the store already had, and for the end of a check that applied nothing - `inst-mk-same`
+4. [x] - `p1` - **ELSE IF** no reset or denial was applied with them, a stored pair recorded with the earlier markers counts as absent from the next read on: the next session read keeps the held session and the next refresh writes the held pair with the new markers - `inst-mk-changed`
+5. [x] - `p1` - **IF** the store is unsettled, both markers are given after everything the read or the write found has been applied, and no own change is outstanding or unsaved, settle under these markers, using `cpt-frontx-telemetry-algo-identifier-storage-settle`; this is how a store settles when its last own change was discarded for another tab's denial. A single marker given before a missed reset or a missed denial is applied never settles the store, since a settle there would write the pair from before it under the new marker - `inst-mk-settle`
+6. [x] - `p1` - **RETURN** nothing - `inst-mk-return`
 
 ### Own Change Settled
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-settle`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-settle`
 
 The client calls this, as "own change settled, with these markers", when it takes markers as applied and no own change of this tab is outstanding or unsaved: the markers of its last own stored write, or, when its last own changes were discarded for another tab's denial, the markers of that denial, which the client learned after them. An own reset is always written, so a store a reset made unsettled settles by that reset's write or a later own reset's write.
 
@@ -341,16 +341,16 @@ The client calls this, as "own change settled, with these markers", when it take
 **Output**: A settled store, with its held pair written under those markers in browser-storage mode
 
 **Steps**:
-1. [ ] - `p1` - **IF** the store is closed, **RETURN** nothing - `inst-se-check-closed`
-2. [ ] - `p1` - Take the markers as current, as `cpt-frontx-telemetry-algo-identifier-storage-markers` does - `inst-se-markers`
-3. [ ] - `p1` - Stop being unsettled. **IF** the store has not started, **RETURN** nothing: its start then finds it settled - `inst-se-unmark`
-4. [ ] - `p1` - **IF** the store is paused, remember that a write is owed, so the end of the pause writes the held pair, and **RETURN** nothing - `inst-se-paused`
-5. [ ] - `p1` - **IF** the store is in browser storage, write the held session and the held device identifier, using `cpt-frontx-telemetry-algo-identifier-storage-write`, over the stored pair, which counts as absent unless its markers equal the ones just taken: one write of the pair and then the markers - `inst-se-write`
-6. [ ] - `p1` - **RETURN** nothing - `inst-se-return`
+1. [x] - `p1` - **IF** the store is closed, **RETURN** nothing - `inst-se-check-closed`
+2. [x] - `p1` - Take the markers as current, as `cpt-frontx-telemetry-algo-identifier-storage-markers` does - `inst-se-markers`
+3. [x] - `p1` - Stop being unsettled. **IF** the store has not started, **RETURN** nothing: its start then finds it settled - `inst-se-unmark`
+4. [x] - `p1` - **IF** the store is paused, remember that a write is owed, so the end of the pause writes the held pair, and **RETURN** nothing - `inst-se-paused`
+5. [x] - `p1` - **IF** the store is in browser storage, write the held session and the held device identifier, using `cpt-frontx-telemetry-algo-identifier-storage-write`, over the stored pair, which counts as absent unless its markers equal the ones just taken: one write of the pair and then the markers - `inst-se-write`
+6. [x] - `p1` - **RETURN** nothing - `inst-se-return`
 
 ### Stored Pair Acceptance
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-accept`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-accept`
 
 The marker rule. The switch to browser storage, the session read and the session refresh apply it to what they read in browser-storage mode.
 
@@ -359,17 +359,17 @@ The marker rule. The switch to browser storage, the session read and the session
 **Output**: The stored pair accepted, adopted, absent, or nothing stored
 
 **Steps**:
-1. [ ] - `p1` - **IF** neither the session key nor the device key holds a value, **RETURN** nothing stored - `inst-ac-nothing`
-2. [ ] - `p1` - **IF** the store is unsettled, which includes a start that applied a reset called before start whose write is not stored yet, **RETURN** absent, whatever the stored pair and its markers hold - `inst-ac-reset-at-start`
-3. [ ] - `p1` - **IF** the markers key holds both markers and they equal the current markers, **RETURN** accepted - `inst-ac-equal`
-4. [ ] - `p1` - **ELSE IF** the markers key holds a value, with markers that differ from the current ones or that cannot be parsed as both markers, or the read of the markers key threw, **RETURN** absent - `inst-ac-differ`
-5. [ ] - `p1` - **ELSE** the stored pair has no markers beside it, as an earlier version wrote it - `inst-ac-no-markers`
-   1. [ ] - `p1` - **IF** this is the store's start, the consent answer read at it is granted, and both current markers are empty, **RETURN** adopted; the switch to browser storage then records the current markers beside the pair - `inst-ac-adopt`
-   2. [ ] - `p1` - **ELSE** **RETURN** absent. A consent answer that counts as granted only through `unsetCountsAsGranted`, a non-empty marker and any time after start each leave the pair absent - `inst-ac-not-adopted`
+1. [x] - `p1` - **IF** neither the session key nor the device key holds a value, **RETURN** nothing stored - `inst-ac-nothing`
+2. [x] - `p1` - **IF** the store is unsettled, which includes a start that applied a reset called before start whose write is not stored yet, **RETURN** absent, whatever the stored pair and its markers hold - `inst-ac-reset-at-start`
+3. [x] - `p1` - **IF** the markers key holds both markers and they equal the current markers, **RETURN** accepted - `inst-ac-equal`
+4. [x] - `p1` - **ELSE IF** the markers key holds a value, with markers that differ from the current ones or that cannot be parsed as both markers, or the read of the markers key threw, **RETURN** absent - `inst-ac-differ`
+5. [x] - `p1` - **ELSE** the stored pair has no markers beside it, as an earlier version wrote it - `inst-ac-no-markers`
+   1. [x] - `p1` - **IF** this is the store's start, or the store adopted a pair at its start whose markers it has not yet written, the consent answer read at start is granted, and both current markers are empty, **RETURN** adopted; the switch to browser storage, or the next refresh, then records the current markers beside the pair - `inst-ac-adopt`
+   2. [x] - `p1` - **ELSE** **RETURN** absent. A consent answer that counts as granted only through `unsetCountsAsGranted`, a non-empty marker and any time after start, outside an adoption whose markers are not yet written, each leave the pair absent - `inst-ac-not-adopted`
 
 ### Switch To Browser Storage
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage`
 
 **Input**: The held device identifier and the held session, if any; the current markers; whether the store is unsettled; whether this is the store's start, and the consent answer read at it
 
@@ -377,35 +377,35 @@ The marker rule. The switch to browser storage, the session read and the session
 
 **Steps**:
 1. [x] - `p1` - Set the mode to browser storage, before any write below, since the write algorithm writes nothing outside browser-storage mode. A write below that fails leaves the store in browser storage with its held values - `inst-sw-set-mode`
-2. [ ] - `p1` - **TRY** read the stored device identifier, in a **TRY** of its own the stored session record, and in a third the recorded markers, so one read that throws does not lose what the others gave. While unsettled the store reads nothing: it takes over nothing and writes nothing, makes a device identifier when it holds none, and **RETURN**s - `inst-sw-read`
+2. [x] - `p1` - **TRY** read the stored device identifier, in a **TRY** of its own the stored session record, and in a third the recorded markers, so one read that throws does not lose what the others gave. While unsettled the store reads nothing: it takes over nothing and writes nothing, makes a device identifier when it holds none, and **RETURN**s - `inst-sw-read`
 3. [x] - `p1` - **CATCH** a read that throws: log it through the shipped logger and go on as if that value were not stored. A stored session that cannot be parsed is not a failed read: it is not valid, and nothing is logged - `inst-sw-read-failed`
-4. [ ] - `p1` - Decide whether the stored pair is accepted, using `cpt-frontx-telemetry-algo-identifier-storage-accept`; a markers read that threw counts as differing markers - `inst-sw-accept`
-5. [ ] - `p1` - **IF** the stored pair is accepted or adopted and a device identifier is stored - `inst-sw-check-device`
-   1. [ ] - `p1` - Take it over as the held device identifier - `inst-sw-take-device`
-6. [ ] - `p1` - **ELSE** this client keeps its own. A stored pair that counts as absent, from before a denial or a reset or from a tab that has not applied one, gives nothing - `inst-sw-own-device`
+4. [x] - `p1` - Decide whether the stored pair is accepted, using `cpt-frontx-telemetry-algo-identifier-storage-accept`; a markers read that threw counts as differing markers - `inst-sw-accept`
+5. [x] - `p1` - **IF** the stored pair is accepted or adopted and a device identifier is stored - `inst-sw-check-device`
+   1. [x] - `p1` - Take it over as the held device identifier - `inst-sw-take-device`
+6. [x] - `p1` - **ELSE** this client keeps its own. A stored pair that counts as absent, from before a denial or a reset or from a tab that has not applied one, gives nothing - `inst-sw-own-device`
    1. [x] - `p1` - **IF** it holds no device identifier, make one - `inst-sw-make-device`
-   2. [ ] - `p1` - Ask for a write of the held device identifier, made at step `inst-sw-write-asked` - `inst-sw-write-device`
-7. [ ] - `p1` - **IF** the stored pair is accepted or adopted and the stored session record is valid - `inst-sw-check-session`
-   1. [ ] - `p1` - Take it over as the held session - `inst-sw-take-session`
-8. [ ] - `p1` - **ELSE IF** the store holds a session - `inst-sw-check-held-session`
-   1. [ ] - `p1` - Ask for a write of it, made at step `inst-sw-write-asked` - `inst-sw-write-session`
-9. [ ] - `p1` - **IF** the stored pair counts as absent, the write is over a stale stored session, so the write removes it before the markers are written when no session of this store replaces it - `inst-sw-remove-stale-session`
-10. [ ] - `p1` - **IF** the stored pair was adopted, ask for the markers only, so the pair is accepted from then on by the equal markers - `inst-sw-adopt-markers`
-11. [ ] - `p1` - Make the writes asked for in one call, using `cpt-frontx-telemetry-algo-identifier-storage-write`, which tells whether it failed - `inst-sw-write-asked`
+   2. [x] - `p1` - Ask for a write of the held device identifier, made at step `inst-sw-write-asked` - `inst-sw-write-device`
+7. [x] - `p1` - **IF** the stored pair is accepted or adopted and the stored session record is valid - `inst-sw-check-session`
+   1. [x] - `p1` - Take it over as the held session - `inst-sw-take-session`
+8. [x] - `p1` - **ELSE IF** the store holds a session - `inst-sw-check-held-session`
+   1. [x] - `p1` - Ask for a write of it, made at step `inst-sw-write-asked` - `inst-sw-write-session`
+9. [x] - `p1` - **IF** the stored pair counts as absent, the write is over a stale stored session, so the write removes it before the markers are written when no session of this store replaces it - `inst-sw-remove-stale-session`
+10. [x] - `p1` - **IF** the stored pair was adopted, ask for the markers only, so the pair is accepted from then on by the equal markers. The adoption is complete once that write succeeds; when it fails the store keeps the pair, removes nothing because of the failure, and writes the markers with its next write of the pair - `inst-sw-adopt-markers`
+11. [x] - `p1` - Make the writes asked for in one call, using `cpt-frontx-telemetry-algo-identifier-storage-write`, which tells whether it failed - `inst-sw-write-asked`
 12. [x] - `p1` - **RETURN** nothing; records already made keep the identifiers they were stamped with - `inst-sw-return`
 
 ### Switch To Memory
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory`
 
 **Input**: The store in either mode, and whether the caller asks for the removal
 
 **Output**: The store in memory, with none of the keys in browser storage when the removal was asked, and its held values unchanged
 
 **Steps**:
-1. [ ] - `p1` - **IF** the caller asks for the removal, **TRY** remove the session key, the device key and the markers key, without reading any of them; the start, a read of a state that is not granted, a denial, an own change from granted to unknown and a reset ask for it, and an own change that leaves the effective state as it is does not - `inst-sm-remove`
+1. [x] - `p1` - **IF** the caller asks for the removal, **TRY** remove the session key, the device key and the markers key, without reading any of them; the start, a read of a state that is not granted, a denial, an own change from granted to unknown and a reset ask for it, and an own change that leaves the effective state as it is does not - `inst-sm-remove`
 2. [x] - `p1` - **CATCH** a removal that throws: log it through the shipped logger and go on - `inst-sm-remove-failed`
-3. [ ] - `p1` - Keep the held device identifier and the held session as they are; after a denial they are the new pair the store made before this switch - `inst-sm-keep`
+3. [x] - `p1` - Keep the held device identifier and the held session as they are; after a denial they are the new pair the store made before this switch - `inst-sm-keep`
 4. [x] - `p1` - Set the mode to memory - `inst-sm-set-mode`
 5. [x] - `p1` - **RETURN** nothing - `inst-sm-return`
 
@@ -427,7 +427,7 @@ The consent gate's consent change calls this in a client with application connec
 
 ### Store Pause
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-pause`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-pause`
 
 The consent gate's pause calls this in a client with application connectors when a read of the consent source fails, at start or after it, as the consent-gate feature defines. A locked gate never pauses.
 
@@ -437,12 +437,12 @@ The consent gate's pause calls this in a client with application connectors when
 
 **Steps**:
 1. [x] - `p1` - **IF** the store is closed, **RETURN** nothing - `inst-pa-check-closed`
-2. [ ] - `p1` - Mark the store paused and keep its mode and its held values. Until the pause ends, the session read and the session refresh work from the held session as in memory mode, the write writes nothing, a state that is not denied is not applied, and a denial and a reset apply as `inst-cs-new-pair` and `inst-ir-paused` say: they remove the stored pair and its markers at once and make a new pair in memory. A settle during the pause leaves its write owed. The store reads, writes and removes nothing stored because of the failure - `inst-pa-mark`
+2. [x] - `p1` - Mark the store paused and keep its mode and its held values. Until the pause ends, the session read and the session refresh work from the held session as in memory mode, the write writes nothing, a state that is not denied is not applied, and a denial and a reset apply as `inst-cs-new-pair` and `inst-ir-paused` say: they remove the stored pair and its markers at once and make a new pair in memory. A settle during the pause leaves its write owed. The store reads, writes and removes nothing stored because of the failure - `inst-pa-mark`
 3. [x] - `p1` - **RETURN** nothing - `inst-pa-return`
 
 ### End Of A Pause
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-end-pause`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-end-pause`
 
 The consent gate calls this at the first successful read after a pause, before the consent check applies what it read.
 
@@ -453,10 +453,10 @@ The consent gate calls this at the first successful read after a pause, before t
 **Steps**:
 1. [x] - `p1` - **IF** the store is not paused, **RETURN** nothing - `inst-ep-check-paused`
 2. [x] - `p1` - Mark the store not paused - `inst-ep-unmark`
-3. [ ] - `p1` - **IF** the store has not started, because the client started paused, take the markers read as current, using `cpt-frontx-telemetry-algo-identifier-storage-markers`, and then start it with that effective state and the answer read, using `cpt-frontx-telemetry-algo-identifier-storage-start`, so acceptance and adoption use them - `inst-ep-first-mode`
+3. [x] - `p1` - **IF** the store has not started, because the client started paused, take the markers read as current, using `cpt-frontx-telemetry-algo-identifier-storage-markers`, and then start it with that effective state and the answer read, using `cpt-frontx-telemetry-algo-identifier-storage-start`, so acceptance and adoption use them - `inst-ep-first-mode`
 4. [x] - `p1` - **ELSE** apply that effective state, using `cpt-frontx-telemetry-algo-identifier-storage-consent-state` - `inst-ep-mode`
-5. [ ] - `p1` - **IF** a write is owed from a settle during the pause, the store is in browser storage now and it is not unsettled, write the held session and the held device identifier with the current markers, using `cpt-frontx-telemetry-algo-identifier-storage-write` - `inst-ep-write-reset`
-6. [ ] - `p1` - Forget the owed write and **RETURN** nothing - `inst-ep-return`
+5. [x] - `p1` - **IF** a write is owed from a settle during the pause, the store is in browser storage now and it is not unsettled, write the held session and the held device identifier with the current markers, using `cpt-frontx-telemetry-algo-identifier-storage-write` - `inst-ep-write-reset`
+6. [x] - `p1` - Forget the owed write and **RETURN** nothing - `inst-ep-return`
 
 ### Device Identifier For A Record
 
@@ -477,7 +477,7 @@ In a client with application connectors the device plugin is set up after the st
 
 ### Session Read
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-session-read`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-session-read`
 
 The session manager's session accessor calls this. The session plugin calls the accessor at setup, to decide whether to record the session-start event, and for every record. In a client with application connectors the session plugin is set up after the start pass, so this is reached before the store has started only in a client that started paused.
 
@@ -487,17 +487,17 @@ The session manager's session accessor calls this. The session plugin calls the 
 
 **Steps**:
 1. [x] - `p1` - **IF** the client has no application connectors, **RETURN** the stored session record if it is valid, as shipped; a read that throws gives no session - `inst-sr-shipped`
-2. [ ] - `p1` - **IF** the store is not started, closed, in memory, paused or unsettled, **RETURN** the held session if it is within the inactivity window, or none. Before start the held session is one a refresh made in memory, and the store's start can replace it - `inst-sr-memory`
-3. [ ] - `p1` - **TRY** read the stored session record and the recorded markers - `inst-sr-read`
+2. [x] - `p1` - **IF** the store is not started, closed, in memory, paused or unsettled, **RETURN** the held session if it is within the inactivity window, or none. Before start the held session is one a refresh made in memory, and the store's start can replace it - `inst-sr-memory`
+3. [x] - `p1` - **TRY** read the stored session record and the recorded markers - `inst-sr-read`
 4. [x] - `p1` - **CATCH** a read that throws: **RETURN** the held session if it is within the inactivity window, or none. The failed read is not logged, as shipped - `inst-sr-read-failed`
-5. [ ] - `p1` - **IF** the stored record is valid and the stored pair is accepted, using `cpt-frontx-telemetry-algo-identifier-storage-accept` - `inst-sr-check-stored`
-   1. [ ] - `p1` - Take it over as the held session and **RETURN** it, so tabs on the same storage under the same markers share one session - `inst-sr-take-stored`
-6. [ ] - `p1` - **IF** the store holds a session within the inactivity window, **AND** the stored pair counts as absent or a write has failed, **RETURN** the held session - `inst-sr-held-after-failure`
+5. [x] - `p1` - **IF** the stored record is valid and the stored pair is accepted or adopted, using `cpt-frontx-telemetry-algo-identifier-storage-accept` - `inst-sr-check-stored`
+   1. [x] - `p1` - Take it over as the held session and **RETURN** it, so tabs on the same storage under the same markers share one session - `inst-sr-take-stored`
+6. [x] - `p1` - **IF** the store holds a session within the inactivity window, **AND** the stored pair counts as absent or a write has failed, **RETURN** the held session - `inst-sr-held-after-failure`
 7. [x] - `p1` - **RETURN** none; the session plugin then refreshes, and the refresh decides whether the held session continues - `inst-sr-none`
 
 ### Session Refresh
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-session-refresh`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-session-refresh`
 
 The session manager's refresh calls this. It keeps the rules of `cpt-frontx-telemetry-algo-event-collection-session-refresh`: a valid session continues, a missing or expired one gives a new session, last activity is set to now and the session is written. In a client with application connectors the first refresh and the activity listeners come after the start pass, so this is reached before the store has started only in a client that started paused.
 
@@ -507,23 +507,23 @@ The session manager's refresh calls this. It keeps the rules of `cpt-frontx-tele
 
 **Steps**:
 1. [x] - `p1` - **IF** the client has no application connectors, run `cpt-frontx-telemetry-algo-event-collection-session-refresh` as shipped, reading and writing through the store, and **RETURN** - `inst-sf-shipped`
-2. [ ] - `p1` - **IF** the store is not started, continue or make the held session in memory as step `inst-sf-check-memory` does; nothing is read or written, and the store's start can replace it - `inst-sf-check-started`
-3. [ ] - `p1` - **IF** the store is closed, in memory, paused or unsettled - `inst-sf-check-memory`
+2. [x] - `p1` - **IF** the store is not started, continue or make the held session in memory as step `inst-sf-check-memory` does; nothing is read or written, and the store's start can replace it - `inst-sf-check-started`
+3. [x] - `p1` - **IF** the store is closed, in memory, paused or unsettled - `inst-sf-check-memory`
    1. [x] - `p1` - **IF** the held session is within the inactivity window, continue it: keep its identifier and start time - `inst-sf-memory-continue`
    2. [x] - `p1` - **ELSE** make a new session with the start time now - `inst-sf-memory-new`
    3. [x] - `p1` - Set last activity to now and **RETURN**; nothing is written - `inst-sf-memory-return`
-4. [ ] - `p1` - **TRY** read the stored session record and the recorded markers - `inst-sf-read`
+4. [x] - `p1` - **TRY** read the stored session record and the recorded markers - `inst-sf-read`
 5. [x] - `p1` - **CATCH** a read that throws: treat the stored record as unreadable. The failed read is not logged, as shipped - `inst-sf-read-failed`
-6. [ ] - `p1` - **IF** the stored record is valid and the stored pair is accepted, using `cpt-frontx-telemetry-algo-identifier-storage-accept`, continue it: take its identifier and start time - `inst-sf-continue-stored`
-7. [ ] - `p1` - **ELSE IF** the store holds a session, the held session is within the inactivity window, **AND** (the stored pair counts as absent **OR** a write has failed **OR** the read threw), continue the held session and make no other - `inst-sf-continue-held`
+6. [x] - `p1` - **IF** the stored record is valid and the stored pair is accepted or adopted, using `cpt-frontx-telemetry-algo-identifier-storage-accept`, continue it: take its identifier and start time; for an adopted pair the write below records the markers too - `inst-sf-continue-stored`
+7. [x] - `p1` - **ELSE IF** the store holds a session, the held session is within the inactivity window, **AND** (the stored pair counts as absent **OR** a write has failed **OR** the read threw), continue the held session and make no other - `inst-sf-continue-held`
 8. [x] - `p1` - **ELSE** make a new session with the start time now - `inst-sf-new`
-9. [ ] - `p1` - **IF** the stored pair counts as absent, ask for a device write too, and make the write over a stale stored session, so the markers this write records sit beside this store's own pair and not beside another tab's identifiers - `inst-sf-absent-device`
-10. [ ] - `p1` - Set last activity to now, hold the session, and write it, using `cpt-frontx-telemetry-algo-identifier-storage-write` - `inst-sf-write`
+9. [x] - `p1` - **IF** the stored pair counts as absent, ask for a device write too, and make the write over a stale stored session, so the markers this write records sit beside this store's own pair and not beside another tab's identifiers - `inst-sf-absent-device`
+10. [x] - `p1` - Set last activity to now, hold the session, and write it, using `cpt-frontx-telemetry-algo-identifier-storage-write` - `inst-sf-write`
 11. [x] - `p1` - **RETURN** nothing - `inst-sf-return`
 
 ### Browser-Storage Write
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-write`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-write`
 
 In a client with application connectors this is reached before start only through the switch to browser storage that the start calls, and that switch sets the mode first. The pair and its markers are separate keys, written one after the other, not in one step.
 
@@ -532,7 +532,7 @@ In a client with application connectors this is reached before start only throug
 **Output**: Whether the write failed; the values written with the current markers, or the failure remembered and logged
 
 **Steps**:
-1. [ ] - `p1` - **IF** the store is not started, closed, in memory, paused or unsettled, **RETURN** that nothing was written, which is not a failure; only browser-storage mode writes, and not during a pause or while unsettled - `inst-wr-check-mode`
+1. [x] - `p1` - **IF** the store is not started, closed, in memory, paused or unsettled, **RETURN** that nothing was written, which is not a failure; only browser-storage mode writes, and not during a pause or while unsettled - `inst-wr-check-mode`
 2. [x] - `p1` - **IF** a session write was asked - `inst-wr-check-session`
    1. [x] - `p1` - **TRY** write the held session - `inst-wr-write`
    2. [x] - `p1` - On success, forget that a write failed - `inst-wr-clear-session-failure`
@@ -543,14 +543,14 @@ In a client with application connectors this is reached before start only throug
    3. [x] - `p1` - **CATCH** a device write that throws - `inst-wr-catch-device`
       1. [x] - `p1` - Log it through the shipped logger - `inst-wr-log`
       2. [x] - `p1` - Remember that the device identifier is still to be written with the next session write - `inst-wr-remember`
-4. [ ] - `p1` - **IF** the write is over a stale stored session and no session was written above, **TRY** remove the stored session. **CATCH** a removal that throws: log it and remember that a write failed - `inst-wr-remove-stale`
-5. [ ] - `p1` - **IF** the write is over a stale stored session and the session write or the stale-session removal failed, **TRY** remove the session key, the device key and the markers key, keep the held pair in memory, and remember that a write failed and that the device identifier is still to be written. **CATCH** a removal that throws: log it once, give up browser storage for the page, set the mode to memory, and **RETURN** that the write failed - `inst-wr-stale-failed`
-6. [ ] - `p1` - **IF** every write and removal asked above succeeded and something was written, or only the markers were asked after an adoption, **TRY** write the current markers under the markers key, after the pair. **CATCH** a markers write that throws: log it through the shipped logger and remember that a write failed. **ELSE** write no markers, so a stored pair that counted as absent still counts as absent - `inst-wr-markers`
-7. [ ] - `p1` - **RETURN** whether any write or removal above failed; the held values stay as they are either way, and every caller handles a failure of the pair or of the markers as a failed write - `inst-wr-return`
+4. [x] - `p1` - **IF** the write is over a stale stored session and no session was written above, **TRY** remove the stored session. **CATCH** a removal that throws: log it and remember that a write failed - `inst-wr-remove-stale`
+5. [x] - `p1` - **IF** the write is over a stale stored session and the session write or the stale-session removal failed, **TRY** remove the session key, the device key and the markers key, keep the held pair in memory, and remember that a write failed and that the device identifier is still to be written. **CATCH** a removal that throws: log it once, give up browser storage for the page, set the mode to memory, and **RETURN** that the write failed - `inst-wr-stale-failed`
+6. [x] - `p1` - **IF** every write and removal asked above succeeded and something was written, or only the markers were asked after an adoption, **TRY** write the current markers under the markers key, after the pair. **CATCH** a markers write that throws: log it through the shipped logger and remember that a write failed. **ELSE** write no markers, so a stored pair that counted as absent still counts as absent - `inst-wr-markers`
+7. [x] - `p1` - **RETURN** whether any write or removal above failed; the held values stay as they are either way, and every caller handles a failure of the pair or of the markers as a failed write - `inst-wr-return`
 
 ### Identity Reset Of The Identifiers
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-identity-reset`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-identifier-storage-identity-reset`
 
 The consent gate's identity reset calls this in a client with application connectors, for the client's own `resetIdentity()` and for a reset another tab made, which the consent check or a consent write applies, as the tab-sync feature defines. For a reset from another tab the client has given the store the reset marker read before then. It is one operation and knows nothing of tabs: each tab a reset reaches makes its own pair, and tabs that apply the same reset record the same reset marker, so they accept each other's pair.
 
@@ -561,12 +561,12 @@ The consent gate's identity reset calls this in a client with application connec
 **Steps**:
 1. [x] - `p1` - **IF** the store is closed, **RETURN** nothing - `inst-ir-check-closed`
 2. [x] - `p1` - **IF** the store has not started, remember that a reset was called and **RETURN** nothing; nothing is read or written, and the store applies it at start, using `cpt-frontx-telemetry-algo-identifier-storage-start` - `inst-ir-before-start`
-3. [ ] - `p1` - **IF** it is an own reset, become unsettled. **ELSE** the reset marker read is already the current reset marker. From then on a stored pair recorded with an earlier reset marker counts as absent, so the previous user's pair is not picked up again - `inst-ir-remember`
+3. [x] - `p1` - **IF** it is an own reset, become unsettled. **ELSE** the reset marker read is already the current reset marker. From then on a stored pair recorded with an earlier reset marker counts as absent, so the previous user's pair is not picked up again - `inst-ir-remember`
 4. [x] - `p1` - Make a new device identifier and a new session, with the start time and last activity now. No session-start event is recorded for it, as for a session renewed after inactivity - `inst-ir-make-pair`
-5. [ ] - `p1` - **IF** the store is paused, or it is an own reset, remove the stored pair and its markers at once, as `inst-sm-remove` and `inst-sm-remove-failed` do, because the reset causes the removal and not the failed read; write nothing, and **RETURN** nothing. The settle, or the end of the pause after it, writes the new pair - `inst-ir-paused`
+5. [x] - `p1` - **IF** the store is paused, or it is an own reset, remove the stored pair and its markers at once, as `inst-sm-remove` and `inst-sm-remove-failed` do, because the reset causes the removal and not the failed read; write nothing, and **RETURN** nothing. The settle, or the end of the pause after it, writes the new pair - `inst-ir-paused`
 6. [x] - `p1` - **IF** the store is in browser storage - `inst-ir-check-storage`
-   1. [ ] - `p1` - Write the new session and the new device identifier at once, over the stored pair, using `cpt-frontx-telemetry-algo-identifier-storage-write` - `inst-ir-write`
-   2. [ ] - `p1` - **IF** the write failed, remove the stored pair and its markers, as `inst-sm-remove` and `inst-sm-remove-failed` do, so a removal that throws is logged. Remember that a session write has failed, so the session read returns the held session and the next refresh continues it and writes it again. Remember also that the device identifier is still to be written, so it is written with the next session write and browser storage keeps no pair from before the reset - `inst-ir-write-failed`
+   1. [x] - `p1` - Write the new session and the new device identifier at once, over the stored pair, using `cpt-frontx-telemetry-algo-identifier-storage-write` - `inst-ir-write`
+   2. [x] - `p1` - **IF** the write failed, remove the stored pair and its markers, as `inst-sm-remove` and `inst-sm-remove-failed` do, so a removal that throws is logged. Remember that a session write has failed, so the session read returns the held session and the next refresh continues it and writes it again. Remember also that the device identifier is still to be written, so it is written with the next session write and browser storage keeps no pair from before the reset - `inst-ir-write-failed`
 7. [x] - `p1` - **ELSE** the store is in memory: remove the stored pair again, using `cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory` - `inst-ir-memory-remove`
 8. [x] - `p1` - **RETURN** nothing - `inst-ir-return`
 
@@ -588,7 +588,7 @@ The consent gate's destroy drop calls this in a client with application connecto
 
 ### Identifier Storage Mode State Machine
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-state-identifier-storage-mode`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-state-identifier-storage-mode`
 
 **States**: not started, memory, browser storage, closed
 
@@ -599,22 +599,22 @@ This machine is for a client with application connectors. A client without appli
 Session read, session refresh and the device identifier are reachable in the not-started state only in a client that started paused, and then work in memory and read and write nothing. The write is not reachable there, except through the switch to browser storage the start calls, which leaves not started before it writes. Closed is terminal, and no transition returns to not started. A pause keeps the mode, as `cpt-frontx-telemetry-state-identifier-storage-pause` says. Unsettled keeps the mode too, as `cpt-frontx-telemetry-state-identifier-storage-reset` says.
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** not started **TO** memory **WHEN** the start pass, or the end of the pause a client started in, gives an effective state that is unknown or denied; the stored pair and its markers are removed unread and a new device identifier is made - `inst-md-start-memory`
-2. [ ] - `p1` - **FROM** not started **TO** browser storage **WHEN** the start pass, or the end of the pause a client started in, gives a granted effective state; a stored pair is taken over when the marker rule accepts or adopts it - `inst-md-start-storage`
-3. [ ] - `p1` - **FROM** memory **TO** browser storage **WHEN** the effective state changes to granted and the store has not given up browser storage; a stored pair the marker rule accepts is taken over, and otherwise the held values are written with the current markers unless the store is unsettled - `inst-md-memory-storage`
-4. [ ] - `p1` - **FROM** browser storage **TO** memory **WHEN** the effective state changes to unknown or denied; the stored pair and its markers are removed at once, for a state read and for an own change alike, the held values are kept on a change to unknown, and a denial makes a new pair - `inst-md-storage-memory`
-5. [ ] - `p1` - **FROM** memory **TO** memory **WHEN** a state that is not granted is read again from the consent source, or an identity reset is applied; the stored pair and its markers are removed again. A state that is not granted set again by this tab removes nothing - `inst-md-memory-memory`
-6. [ ] - `p1` - **FROM** browser storage **TO** browser storage **WHEN** granted is set again, which changes nothing; an own reset, which removes the stored pair and its markers; a reset from another tab, which writes the new pair with the reset marker read; or a settle, which writes the held pair - `inst-md-storage-storage`
+1. [x] - `p1` - **FROM** not started **TO** memory **WHEN** the start pass, or the end of the pause a client started in, gives an effective state that is unknown or denied; the stored pair and its markers are removed unread and a new device identifier is made - `inst-md-start-memory`
+2. [x] - `p1` - **FROM** not started **TO** browser storage **WHEN** the start pass, or the end of the pause a client started in, gives a granted effective state; a stored pair is taken over when the marker rule accepts or adopts it - `inst-md-start-storage`
+3. [x] - `p1` - **FROM** memory **TO** browser storage **WHEN** the effective state changes to granted and the store has not given up browser storage; a stored pair the marker rule accepts is taken over, and otherwise the held values are written with the current markers unless the store is unsettled - `inst-md-memory-storage`
+4. [x] - `p1` - **FROM** browser storage **TO** memory **WHEN** the effective state changes to unknown or denied; the stored pair and its markers are removed at once, for a state read and for an own change alike, the held values are kept on a change to unknown, and a denial makes a new pair - `inst-md-storage-memory`
+5. [x] - `p1` - **FROM** memory **TO** memory **WHEN** a state that is not granted is read again from the consent source, or an identity reset is applied; the stored pair and its markers are removed again. A state that is not granted set again by this tab removes nothing - `inst-md-memory-memory`
+6. [x] - `p1` - **FROM** browser storage **TO** browser storage **WHEN** granted is set again, which changes nothing; an own reset, which removes the stored pair and its markers; a reset from another tab, which writes the new pair with the reset marker read; or a settle, which writes the held pair - `inst-md-storage-storage`
 7. [x] - `p1` - **FROM** browser storage or memory **TO** memory **WHEN** the consent check or a consent write applies a denial this tab missed; a new pair is made and nothing stored is removed, and the state applied next moves the store on by the transitions above - `inst-md-missed-denial`
-8. [x] - `p1` - **FROM** not started **TO** memory **WHEN** the start pass of a locked gate gives denied; the store stays in memory for the client's life, and every consent call and every reset removes the stored pair again - `inst-md-locked`
-9. [ ] - `p1` - **FROM** browser storage **TO** memory **WHEN** a write over a stale stored session failed and the removal of the three keys after it failed too; the store gives up browser storage for the page - `inst-md-give-up`
-10. [ ] - `p1` - **FROM** memory **TO** memory **WHEN** the effective state changes to granted after the store gave up browser storage; nothing is read or written - `inst-md-given-up`
-11. [ ] - `p1` - **FROM** not started **TO** not started **WHEN** consent is set or a reset is called before start, or a session or device identifier is asked for in a client that started paused; nothing is read or written, a reset is remembered for start, and a pair asked for is made in memory - `inst-md-before-start`
+8. [x] - `p1` - **FROM** not started **TO** memory **WHEN** the start pass of a locked gate gives denied; the store stays in memory for the client's life; it removes the stored pair at its start and at each reset it applies, and an own call that leaves its effective state at denied removes nothing - `inst-md-locked`
+9. [x] - `p1` - **FROM** browser storage **TO** memory **WHEN** a write over a stale stored session failed and the removal of the three keys after it failed too; the store gives up browser storage for the page - `inst-md-give-up`
+10. [x] - `p1` - **FROM** memory **TO** memory **WHEN** the effective state changes to granted after the store gave up browser storage; nothing is read or written - `inst-md-given-up`
+11. [x] - `p1` - **FROM** not started **TO** not started **WHEN** consent is set or a reset is called before start, or a session or device identifier is asked for in a client that started paused; nothing is read or written, a reset is remembered for start, and a pair asked for is made in memory - `inst-md-before-start`
 12. [x] - `p1` - **FROM** not started, memory or browser storage **TO** closed **WHEN** the destroy drop runs; nothing is read, written or removed afterwards - `inst-md-close`
 
 ### Identifier Store Pause State Machine
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-state-identifier-storage-pause`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-state-identifier-storage-pause`
 
 **States**: not paused, paused
 
@@ -624,16 +624,16 @@ This machine is for a client with application connectors, beside the mode machin
 
 **Transitions**:
 1. [x] - `p1` - **FROM** not paused **TO** paused **WHEN** the consent gate pauses after a failed read of the consent source, at start or after it; the store keeps its mode and its held values - `inst-pm-pause`
-2. [ ] - `p1` - **FROM** paused **TO** paused **WHEN** the application sets a denial; the store removes the stored pair and its markers at once, makes a new pair and becomes unsettled, using `cpt-frontx-telemetry-algo-identifier-storage-consent-state` - `inst-pm-denial`
+2. [x] - `p1` - **FROM** paused **TO** paused **WHEN** the application sets a denial; the store removes the stored pair and its markers at once, makes a new pair and becomes unsettled, using `cpt-frontx-telemetry-algo-identifier-storage-consent-state` - `inst-pm-denial`
 3. [x] - `p1` - **FROM** paused **TO** paused **WHEN** a grant or unknown is set; the store applies nothing until the pause ends - `inst-pm-other-state`
-4. [ ] - `p1` - **FROM** paused **TO** paused **WHEN** a reset is applied; the store removes the stored pair and its markers at once, makes the new pair in memory and becomes unsettled for an own reset; it writes nothing until the pause has ended and it has settled - `inst-pm-reset`
-5. [ ] - `p1` - **FROM** paused **TO** paused **WHEN** the client tells the store an own change settled; the store stops being unsettled and owes the write to the end of the pause - `inst-pm-settle`
-6. [ ] - `p1` - **FROM** paused **TO** not paused **WHEN** the first successful read ends the pause; the store takes its first mode with the answer and the markers read, or the mode the effective state at the end of the pause gives, and makes an owed write, using `cpt-frontx-telemetry-algo-identifier-storage-end-pause` - `inst-pm-end`
+4. [x] - `p1` - **FROM** paused **TO** paused **WHEN** a reset is applied; the store removes the stored pair and its markers at once, makes the new pair in memory and becomes unsettled for an own reset; it writes nothing until the pause has ended and it has settled - `inst-pm-reset`
+5. [x] - `p1` - **FROM** paused **TO** paused **WHEN** the client tells the store an own change settled; the store stops being unsettled and owes the write to the end of the pause - `inst-pm-settle`
+6. [x] - `p1` - **FROM** paused **TO** not paused **WHEN** the first successful read ends the pause; the store takes its first mode with the answer and the markers read, or the mode the effective state at the end of the pause gives, and makes an owed write, using `cpt-frontx-telemetry-algo-identifier-storage-end-pause` - `inst-pm-end`
 7. [x] - `p1` - **FROM** paused or not paused **TO** the same **WHEN** the destroy drop runs; the store is closed, as `inst-md-close` says, and no end of a pause reaches it after that - `inst-pm-close`
 
 ### Reset Marker State Machine
 
-- [ ] `p2` - **ID**: `cpt-frontx-telemetry-state-identifier-storage-reset`
+- [x] `p2` - **ID**: `cpt-frontx-telemetry-state-identifier-storage-reset`
 
 **States**: none, pending, unsettled, applied
 
@@ -644,13 +644,13 @@ In none the current reset marker is the one the client gave at the baseline. In 
 **Transitions**:
 1. [x] - `p1` - **FROM** none **TO** pending **WHEN** a reset is called before start - `inst-rm-pending`
 2. [x] - `p1` - **FROM** pending **TO** pending **WHEN** another reset is called before start; the store keeps one pending reset - `inst-rm-pending-again`
-3. [ ] - `p1` - **FROM** pending **TO** unsettled **WHEN** the store starts and the reset's write has not been stored; the stored pair counts as absent and nothing is written - `inst-rm-apply-at-start`
-4. [ ] - `p1` - **FROM** pending **TO** applied **WHEN** the store starts after the client told it the reset's write was stored, which happens only in a client that started paused - `inst-rm-apply-at-start-settled`
-5. [ ] - `p1` - **FROM** none, unsettled or applied **TO** unsettled **WHEN** an own change is made after start, any `setConsent` call or a reset, also while the store has not started in a client that started paused or while it is paused - `inst-rm-own`
-6. [ ] - `p1` - **FROM** unsettled **TO** unsettled **WHEN** a reset or a denial found from another tab is applied; the client gives the store the marker read, the store makes a new pair, and it stays unsettled - `inst-rm-found-while-unsettled`
-7. [ ] - `p1` - **FROM** unsettled **TO** applied **WHEN** the client takes markers as applied and no own change is outstanding or unsaved: the markers of its last own stored write, or the revocation marker of another tab's denial it learned after an own denial whose marker no write of this tab stored; in browser-storage mode, outside a pause, the store writes its held pair under those markers - `inst-rm-settle`
-8. [ ] - `p1` - **FROM** none **TO** applied **WHEN** a reset found from another tab is applied after start; the client gives the store its reset marker before the store makes the new pair - `inst-rm-apply`
-9. [ ] - `p1` - **FROM** applied **TO** applied **WHEN** another reset found from another tab is applied, or an own write without a denial or a reset is stored; the current markers move to the ones given, and a stored pair recorded with earlier ones counts as absent - `inst-rm-again`
+3. [x] - `p1` - **FROM** pending **TO** unsettled **WHEN** the store starts and the reset's write has not been stored; the stored pair counts as absent and nothing is written - `inst-rm-apply-at-start`
+4. [x] - `p1` - **FROM** pending **TO** applied **WHEN** the store starts after the client told it the reset's write was stored, which happens only in a client that started paused - `inst-rm-apply-at-start-settled`
+5. [x] - `p1` - **FROM** none, unsettled or applied **TO** unsettled **WHEN** an own change is made after start, any `setConsent` call or a reset, also while the store has not started in a client that started paused or while it is paused - `inst-rm-own`
+6. [x] - `p1` - **FROM** unsettled **TO** unsettled **WHEN** a reset or a denial found from another tab is applied; the client gives the store the marker read, the store makes a new pair, and it stays unsettled - `inst-rm-found-while-unsettled`
+7. [x] - `p1` - **FROM** unsettled **TO** applied **WHEN** the client takes markers as applied and no own change is outstanding or unsaved: the markers of its last own stored write, or the revocation marker of another tab's denial it learned after an own denial whose marker no write of this tab stored; in browser-storage mode, outside a pause, the store writes its held pair under those markers - `inst-rm-settle`
+8. [x] - `p1` - **FROM** none **TO** applied **WHEN** a reset found from another tab is applied after start; the client gives the store its reset marker before the store makes the new pair - `inst-rm-apply`
+9. [x] - `p1` - **FROM** applied **TO** applied **WHEN** another reset found from another tab is applied, or an own write without a denial or a reset is stored; the current markers move to the ones given, and a stored pair recorded with earlier ones counts as absent - `inst-rm-again`
 
 ## 5. Definitions of Done
 
@@ -691,7 +691,7 @@ In a client with application connectors, the store **MUST** be in browser storag
 
 ### Start In Memory
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-memory-start`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-memory-start`
 
 Starting in memory, the store **MUST** remove the stored pair and its markers without reading them, **MUST** make a device identifier in memory, and **MUST** hold no session until the first refresh makes one, so the session plugin records the session-start event. The inactivity rule **MUST** apply to the in-memory session.
 
@@ -706,7 +706,7 @@ Starting in memory, the store **MUST** remove the stored pair and its markers wi
 
 ### Switch To Browser Storage
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-switch-to-storage`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-switch-to-storage`
 
 On a start granted and on a switch to browser storage, the store **MUST** take over a stored device identifier and a valid stored session when the marker rule accepts or adopts the stored pair, and **MUST** write its own in-memory values with the current markers otherwise, unless it is unsettled. It **MUST NOT** leave a stale stored session beside the current markers. A returning user under a stored grant **MUST** keep the device identifier across a reload.
 
@@ -722,7 +722,7 @@ On a start granted and on a switch to browser storage, the store **MUST** take o
 
 ### Switch To Memory And Repeated Removal
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-switch-to-memory`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-switch-to-memory`
 
 On a switch to memory, which a read of the consent source, a denial or an own change from granted to unknown causes, the store **MUST** remove the stored pair and its markers at once. On a change to unknown it **MUST** keep its held values; on a denial it **MUST** make a new pair. In memory, it **MUST** remove the stored pair and its markers again every time the consent source is read with a state that is not granted, also when the client never had a grant, and on every identity reset, and **MUST NOT** remove anything when this tab sets a state that is not granted again.
 
@@ -737,7 +737,7 @@ On a switch to memory, which a read of the consent source, a denial or an own ch
 
 ### The Device Identifier
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-device-identifier`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-device-identifier`
 
 In a client with application connectors, the store **MUST** hold the device identifier in memory in both modes and give the device plugin that value on every record. It **MUST** read the stored identifier only at start and on a switch to browser storage. It **MUST** write it, with the current markers, when it makes one in browser-storage mode, on a switch to browser storage, with a refresh that found the stored pair absent, when it settles, and again with the next session write after a failed write. Before the store has started, in a client that started paused, it **MUST** make and hold one in memory on the first request, and its start **MAY** replace it.
 
@@ -752,7 +752,7 @@ In a client with application connectors, the store **MUST** hold the device iden
 
 ### The Session In Browser Storage
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-session`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-session`
 
 In browser-storage mode, the store **MUST** read the stored session and the recorded markers on every record and every refresh, so clients on the same storage under the same markers share one session. A missing or expired record **MUST** give a new session. Where the stored pair counts as absent under the marker rule, or a write has failed, a refresh **MUST** continue the held session and **MUST NOT** make another.
 
@@ -768,7 +768,7 @@ In browser-storage mode, the store **MUST** read the stored session and the reco
 
 ### The Marker Rule
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-marker-rule`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-marker-rule`
 
 In a client with application connectors, the store **MUST** write the current markers under the markers key only after every write of the pair it asked for, and any stale-session removal, succeeded, and **MUST** accept a stored pair only when its recorded markers equal the current markers, or by adoption. A stored pair whose markers differ, that has no markers outside adoption, whose markers value cannot be parsed or whose markers read threw **MUST** count as absent: the store **MUST NOT** stamp either identifier from it and **MUST** use its held pair instead. The current markers **MUST** change only at the moments `cpt-frontx-telemetry-algo-identifier-storage-markers` lists, and the store **MUST NOT** read the consent source.
 
@@ -785,7 +785,7 @@ In a client with application connectors, the store **MUST** write the current ma
 
 ### The Unsettled Store
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-unsettled`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-unsettled`
 
 From any own change until no own change is outstanding or unsaved and the client has taken the markers of its last own stored write as applied, or the revocation marker of another tab's denial it learned after an own denial whose marker no write of this tab stored, the store **MUST** accept no stored pair and **MUST NOT** write anything to browser storage, while its removals **MUST** happen as outside it. When it settles in browser-storage mode, outside a pause, it **MUST** write its held pair and then the markers just taken. A settle during a pause **MUST** write at the end of the pause. A denial or a reset found from another tab **MUST NOT** make the store unsettled.
 
@@ -802,11 +802,11 @@ From any own change until no own change is outstanding or unsaved and the client
 
 ### Adoption Of A Pair From An Earlier Version
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-adoption`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-adoption`
 
-The store **MUST** adopt a stored pair with no markers beside it only at its start, when the consent answer read at that start is granted, both current markers are empty and the store is not unsettled, and **MUST** then record the current markers beside it. In every other case such a pair **MUST** count as absent.
+The store **MUST** adopt a stored pair with no markers beside it only at its start, when the consent answer read at that start is granted, both current markers are empty and the store is not unsettled, and **MUST** then record the current markers beside it. When that write fails it **MUST** keep the adopted pair, remove nothing because of the failure, and write the markers with its next write of the pair, adopting the unmarked pair again until then. In every other case such a pair **MUST** count as absent.
 
-**Verification**: Unit tests store a device identifier and a valid session with no markers key. Adopting: the source returns granted with both markers empty; the test starts and asserts both identifiers are stamped, no session-start event is recorded, and the markers key then holds the two empty markers. Not adopting, one test each: the source returns granted with a non-empty revocation marker; granted with a non-empty reset marker; unknown with `unsetCountsAsGranted` on; unknown and denied, where the stored pair is removed unread; a client that starts unknown and is granted after start; and a reset called before start. In each, neither stored identifier is stamped. A test starts paused with such a pair and asserts adoption at the first successful read that gives granted with both markers empty.
+**Verification**: Unit tests store a device identifier and a valid session with no markers key. Adopting: the source returns granted with both markers empty; the test starts and asserts both identifiers are stamped, no session-start event is recorded, and the markers key then holds the two empty markers. Not adopting, one test each: the source returns granted with a non-empty revocation marker; granted with a non-empty reset marker; unknown with `unsetCountsAsGranted` on; unknown and denied, where the stored pair is removed unread; a client that starts unknown and is granted after start; and a reset called before start. In each, neither stored identifier is stamped. A test starts paused with such a pair and asserts adoption at the first successful read that gives granted with both markers empty. A test adopts with browser storage full and asserts the pair is kept in browser storage and stamped, and that the markers are written once storage has room.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-identifier-storage-accept`
@@ -817,7 +817,7 @@ The store **MUST** adopt a stored pair with no markers beside it only at its sta
 
 ### A New Pair On Every Denial And Reset
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-new-pair`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-new-pair`
 
 The store **MUST** make a new pair on every denial, direct or missed, and on every identity reset, and only there: the consent gate tells it whether a call is a denial, and a denied state read again **MUST** only remove the stored pair, and set again by this tab **MUST** change nothing stored. On a direct denial it **MUST** remove the stored pair and its markers. On a missed denial it **MUST NOT** remove anything stored, and the state applied next **MUST** set the mode. After a reset in browser-storage mode only the new pair, recorded with the reset's marker, **MUST** be stored.
 
@@ -834,7 +834,7 @@ The store **MUST** make a new pair on every denial, direct or missed, and on eve
 
 ### The Identity Reset Of The Identifiers
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-identity-reset`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-identity-reset`
 
 In a client with application connectors, `resetIdentity()` called after start, and a reset another tab made, **MUST** make a new session and a new device identifier and **MUST** record no session-start event. An own reset **MUST** remove the stored pair and its markers and write the new pair, with the reset's marker, when it settles; a reset from another tab **MUST** write the new pair at once in browser-storage mode, with the reset marker read. From then on a stored pair recorded with an earlier reset marker **MUST** count as absent. When the write fails, the store **MUST** remove the stored pair and its markers and write the device identifier again with the next session write. A reset called before start **MUST** be applied at start, before anything is read from browser storage. It makes a new device identifier and no session: the first refresh makes the session, and the session-start event **MUST** be recorded as on a first visit.
 
@@ -850,7 +850,7 @@ In a client with application connectors, `resetIdentity()` called after start, a
 
 ### The Pause
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-pause`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-pause`
 
 While the consent gate is paused, the store **MUST** keep its mode and its held values and **MUST NOT** read, write or remove anything stored because of the failure. A denial set and a reset made during the pause **MUST** remove the stored pair and its markers at once and make a new pair in memory; nothing **MUST** be written until the pause has ended and the store has settled. A grant or unknown **MUST** wait for the end of the pause. A store that never started **MUST** take its first mode at the end of the pause, with the answer and the markers read, and a started one the mode the effective state then gives. A store of a client without application connectors and a closed store **MUST** ignore the pause and its end.
 
@@ -866,7 +866,7 @@ While the consent gate is paused, the store **MUST** keep its mode and its held 
 
 ### Tabs Under Different Effective States
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-tabs-disagree`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-tabs-disagree`
 
 Clients on one storage scope with different `unsetCountsAsGranted` settings break the configuration requirement of section 1.1; this DoD pins what happens then. A store in memory **MUST NOT** write anything to browser storage. Its removals **MUST** happen only at the points `cpt-frontx-telemetry-algo-identifier-storage-consent-state`, `cpt-frontx-telemetry-algo-identifier-storage-start` and `cpt-frontx-telemetry-algo-identifier-storage-identity-reset` name, and never for a missed denial, for an own change that is neither a denial nor a reset, or during a pause because of the failure. A granted tab whose stored pair another tab removed **MUST** keep stamping its device identifier and its identity, and **MUST** write a session with the current markers on its next record. A forged tab message **MUST** have no other effect on either tab's identifiers than the next backup check of the tab that reads it.
 
@@ -885,7 +885,7 @@ Clients on one storage scope with different `unsetCountsAsGranted` settings brea
 
 ### Storage Failures Keep Records Whole
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-storage-failure`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-storage-failure`
 
 When a browser-storage read, write or removal throws, the markers key included, the store **MUST** keep working from its held values. A record **MUST** still carry a session and a device identifier, and no throw **MUST** reach the application. Every failed write, every failed removal and a failed read during a switch to browser storage **MUST** go to the shipped logger. A failed session read on a record or a refresh **MUST** stay silent, as shipped. A failure of the pair write or of the markers write **MUST** count as a failed write for every caller. When a write over a stale stored session fails, the store **MUST** remove the three keys and keep its pair in memory, and when that removal fails too it **MUST** log it once and stay in memory for the page.
 
@@ -920,11 +920,11 @@ Only the identifier store **MUST** read, write or remove the keys. The session m
 
 ### The Gate Tells The Store First
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-gate-tells-store`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-gate-tells-store`
 
 In a client with application connectors, the consent gate **MUST** tell the store the effective state at start, for every own `setConsent` call and for every state read it applies that changes the effective state or is not granted, with whether the call is a denial and whether it is an own change or a read, before it passes a change to connectors. It **MUST** tell the store of a denial the consent check found this tab missed through the store's missed-denial entry. It **MUST** have the store replace the identifiers on every `resetIdentity()` and every reset another tab made, and close the store at the destroy drop.
 
-**Verification**: Unit tests supply a connector whose `onConsentChange` reads browser storage. At start under unknown, and on a change to denied, they assert the connector sees neither key; on a change to granted they assert it sees both. A test calls `setConsent('denied')`, writes both keys from outside, runs a consent check that reads denied again, and asserts they are removed while the connector receives one change; a test grants, calls `setConsent('denied')` and asserts the keys are gone, writes them again from outside, calls `setConsent('denied')` again and asserts the second call removes nothing. A test has the gate apply a missed denial and a plain denial to a store stand-in and asserts the missed-denial entry for the first and the effective state for the second. A test resets and asserts the next record carries a new pair, then destroys and asserts the storage stand-in sees no further call.
+**Verification**: Unit tests supply a connector whose `onConsentChange` reads browser storage. At start under unknown, and on a change to denied, they assert the connector sees neither key; on a grant the consent check reads from the source they assert it sees both. On an own grant the store is unsettled, so the keys appear once the grant is stored. A test calls `setConsent('denied')`, writes both keys from outside, runs a consent check that reads denied again, and asserts they are removed while the connector receives one change; a test grants, calls `setConsent('denied')` and asserts the keys are gone, writes them again from outside, calls `setConsent('denied')` again and asserts the second call removes nothing. A test has the gate apply a missed denial and a plain denial to a store stand-in and asserts the missed-denial entry for the first and the effective state for the second. A test resets and asserts the next record carries a new pair, then destroys and asserts the storage stand-in sees no further call.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-identifier-storage-consent-state`
@@ -953,14 +953,14 @@ After the destroy drop, the store **MUST** read, write and remove nothing. A con
 
 ### Every Ordering Keeps The Three Promises
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-ordering`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-ordering`
 
 The store **MUST** keep three promises for two live clients on the same browser storage and a fresh client after either is destroyed, in every ordering of their events:
 - While a started client that is not destroyed and not paused has an effective state that is not granted, and so does every other live client on the storage, browser storage holds none of the keys, once no own change of either client is outstanding or unsaved and each live client has run a consent check since. A removal that throws is logged, and this promise is checked without that failure. Both clients use the same `unsetCountsAsGranted` setting, as section 1.1 requires.
-- After a reset or a denial, the client never stamps a session or a device identifier made before it.
+- After a reset or a denial, no record the client makes carries a session or a device identifier that a record a connector received before that reset or denial carried. A tab that was already denied when it learned another tab's denial has sent nothing under its pair, so it keeps it.
 - A client that starts granted with a stored pair the marker rule accepts or adopts, and with no reset called before start, keeps its device identifier, in memory and in browser storage.
 
-**Verification**: One test runs every sequence of up to 5 events drawn from these, and a seeded random walk of longer sequences, on two real clients with a storage stand-in, a shared stored snapshot, a consent writer whose writes can be held back and fake timers: for either client start, consent granted, consent denied, consent unknown, reset, record, write released, write failing on and off, backup check tick, and destroy; storage full on and off; another tab writing a pair back under the earlier markers; and a new client on the same storage after a client is destroyed, which the later events then act on. Consent and reset can come before start. An event that cannot apply at its place, such as a start of a started client or a record with no started client, is left out of a sequence, since that sequence does what the shorter one does. It checks the first promise after every event, the second on every record, and the third at every start. It runs with empty storage, with a stored pair recorded with the current markers, with one recorded with differing markers, with one whose markers value cannot be parsed, and with one with no markers, each with `unsetCountsAsGranted` off and on. A broken promise fails the test and prints the ordering.
+**Verification**: One test runs every sequence of up to 3 events drawn from the events below, and a seeded random walk of 200 sequences of up to 24 events; with two live clients there are about 22 events at each place, so every sequence of 5 would be millions of runs per scenario. It runs them on two real clients with a storage stand-in, a shared stored snapshot, a consent writer whose writes can be held back and fake timers: for either client start, consent granted, consent denied, consent unknown, reset, record, write released, write failing on and off, backup check tick, and destroy; storage full on and off; another tab writing a pair back under the earlier markers; and a new client on the same storage after a client is destroyed, which the later events then act on. Consent and reset can come before start. An event that cannot apply at its place, such as a start of a started client or a record with no started client, is left out of a sequence, since that sequence does what the shorter one does. It checks the first promise after every event, the second on every record, and the third at every start. It runs with empty storage, with a stored pair recorded with the current markers, with one recorded with differing markers, with one whose markers value cannot be parsed, and with one with no markers, each with `unsetCountsAsGranted` off and on. A broken promise fails the test and prints the ordering.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-identifier-storage-start`
@@ -975,9 +975,9 @@ The store **MUST** keep three promises for two live clients on the same browser 
 
 ### The Random Walk Checks The Identifiers
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-identifier-oracle`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-identifier-oracle`
 
-The seeded random-walk test in `src/__tests__/consentFuzz.test.ts` **MUST** check the identifiers on every record a connector receives: no record carries a session identifier or a device identifier that a record of an earlier user carried, once that user was reset; and no record made after a denial, followed by a grant, carries the session identifier or the device identifier records carried before the denial. The walk **MUST** have a second live tab on the same storage that writes pairs back. The oracle **MUST** have its own test that feeds it a trace that breaks each rule.
+The seeded random-walk test in `src/__tests__/consentFuzz.test.ts` **MUST** check the identifiers on every record a connector receives: no record carries a session identifier or a device identifier that a record of an earlier user carried, once that user was reset; and no record made after a denial, followed by a grant, carries a session identifier or a device identifier that a record a connector received before that denial carried. The walk **MUST** have a second live tab on the same storage that writes pairs back. The oracle **MUST** have its own test that feeds it a trace that breaks each rule.
 
 **Verification**: The walk adds a second live tab, a client on the same storage and stored snapshot, whose records and pair writes interleave with the first client's steps. It keeps, for each reset and each denial it notes by the rules its generation oracle uses, the session and device identifiers records carried before it. On each record a connector receives, it asserts that neither identifier is one of those kept for a reset or a denial the client applied before the record was made. A test of the oracle feeds it a trace with a record after a reset that carries the earlier session identifier, one that carries the earlier device identifier, and one after a denial and a grant that carries the pair from before the denial, and asserts the oracle reports each; a trace with the new pair after each reports nothing.
 
@@ -992,7 +992,7 @@ The seeded random-walk test in `src/__tests__/consentFuzz.test.ts` **MUST** chec
 
 ### Existing Tests And Artifact Checks Pass
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-checks-pass`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-identifier-storage-checks-pass`
 
 The package's existing tests **MUST** keep passing, and `cfs validate` **MUST** report no error.
 
@@ -1009,21 +1009,21 @@ The package's existing tests **MUST** keep passing, and `cfs validate` **MUST** 
 ## 6. Acceptance Criteria
 
 - [x] A client without application connectors that collects keeps both identifiers in browser storage and behaves as shipped; a production build in the state without a connector stores nothing, as the connector-delivery feature says.
-- [ ] In a client with application connectors, browser storage holds none of the keys while the stored answer is unknown or denied and the client's effective state follows it, and the store removes them again each time the consent source is read with such a state; an own change from granted to unknown or denied removes them at once, and an own change that leaves the effective state as it is removes nothing.
+- [x] In a client with application connectors, browser storage holds none of the keys while the stored answer is unknown or denied and the client's effective state follows it, and the store removes them again each time the consent source is read with such a state; an own change from granted to unknown or denied removes them at once, and an own change that leaves the effective state as it is removes nothing.
 - [x] A client with application connectors reads and writes nothing before start, and takes its first mode from the state the gate has at start, or at the first successful read when it starts paused.
 - [x] A client that starts in memory records the session-start event and stamps an in-memory pair that the inactivity rule governs.
-- [ ] A stored pair is written with the current markers and taken up only when its recorded markers equal the current ones; a pair whose markers differ or cannot be read counts as absent and is never stamped.
-- [ ] A pair an earlier version stored is adopted only at a start under a stored grant whose two markers are both empty, in a store that is not unsettled, and counts as absent otherwise.
-- [ ] Every denial, direct or missed, and every reset gives a new pair; a missed denial removes nothing stored; after a reset only the new pair is stored.
-- [ ] From any own change until no own change is outstanding or unsaved, the store takes up no stored pair and writes nothing; a grant is recorded only once it is stored.
+- [x] A stored pair is written with the current markers and taken up only when its recorded markers equal the current ones; a pair whose markers differ or cannot be read counts as absent and is never stamped.
+- [x] A pair an earlier version stored is adopted only at a start under a stored grant whose two markers are both empty, in a store that is not unsettled, and counts as absent otherwise.
+- [x] Every denial, direct or missed, and every reset gives a new pair; a missed denial removes nothing stored; after a reset only the new pair is stored.
+- [x] From any own change until no own change is outstanding or unsaved, the store takes up no stored pair and writes nothing; a grant is recorded only once it is stored.
 - [x] The device identifier is read from browser storage only at start and on a switch to browser storage.
-- [ ] After a reset, records carry a new session and a new device identifier, and no session from before the reset is stamped. A reset applied after start records no session-start event; a reset called before start records it as on a first visit.
+- [x] After a reset, records carry a new session and a new device identifier, and no session from before the reset is stamped. A reset applied after start records no session-start event; a reset called before start records it as on a first visit.
 - [x] A reset called before start is applied at start, before anything is read.
-- [ ] During a pause the store reads, writes and removes nothing stored because of the failure; a denial and a reset remove the stored pair at once, and nothing is written until the pause has ended and the store has settled.
-- [ ] A tab in memory writes nothing to browser storage; with clients that break the configuration requirement, a granted tab whose stored pair another tab removed keeps stamping its device identifier and writes a session again with the current markers.
-- [ ] A storage read, write or removal that throws leaves every record with a session and a device identifier; a failed write, a failed removal and a failed read during a switch are logged, and no stale stored session is left beside the current markers.
+- [x] During a pause the store reads, writes and removes nothing stored because of the failure; a denial and a reset remove the stored pair at once, and nothing is written until the pause has ended and the store has settled.
+- [x] A tab in memory writes nothing to browser storage; with clients that break the configuration requirement, a granted tab whose stored pair another tab removed keeps stamping its device identifier and writes a session again with the current markers.
+- [x] A storage read, write or removal that throws leaves every record with a session and a device identifier; a failed write, a failed removal and a failed read during a switch are logged, and no stale stored session is left beside the current markers.
 - [x] Only the store reads or writes the keys.
 - [x] The consent gate tells the store the effective state before it passes a change to connectors.
 - [x] After destroy the store does nothing.
-- [ ] The ordering test finds no ordering that breaks the three promises, and the random walk's identifier oracle reports nothing.
-- [ ] The package's existing tests pass and `cfs validate` reports no error.
+- [x] The ordering test finds no ordering that breaks the three promises, and the random walk's identifier oracle reports nothing.
+- [x] The package's existing tests pass and `cfs validate` reports no error.

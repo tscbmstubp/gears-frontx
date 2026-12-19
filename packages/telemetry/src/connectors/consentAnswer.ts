@@ -19,6 +19,7 @@ import type { TelemetryConsentSnapshot, TelemetryConsentSource, TelemetryConsent
 import { getLocalStorageKey } from '../utils/utils';
 import { newMarker } from '../utils/marker';
 import { isThenable, readConsentSource } from './consentSource';
+import type { IdentifierStore } from '../managers/identifierStore';
 import type { ConsentChangeDeps, ConsentGate, ConsentGateAccessor, ConsentWriteRequest } from './consentGate';
 import type { TelemetryConsentState } from './types';
 
@@ -117,6 +118,13 @@ export function createConsentAnswer(params: {
   > & { accessor: Pick<ConsentGateAccessor, 'lockCause' | 'closed' | 'releaseState'> };
   /** Applies a reset the check found as a reset from another tab: not written and not announced. */
   resetFound: () => void;
+  /**
+   * The identifier store of a client with application connectors: it gets the current markers and
+   * the settle of an own change. Absent in a client whose store does not follow consent.
+   */
+  identifierStore?: Pick<IdentifierStore, 'markers' | 'settle'>;
+  /** Whether an own change of this tab waits outside the write line: a reset called before start. */
+  ownPending?: () => boolean;
   /** What the gate's pause needs from the client; read when the read at start fails. */
   gateDeps: () => ConsentChangeDeps;
   isDestroyed: () => boolean;
@@ -156,6 +164,12 @@ export function createConsentAnswer(params: {
   // The time of the last failure log and notice of the running streak of failed writes; undefined while none runs.
   let failNoticeAt: number | undefined;
   const lockName = getLocalStorageKey('consent', params.storagePrefix);
+
+  // Whether an own change of this tab is still outstanding or unsaved: on the write line, the write
+  // running now, an unsaved change, or a reset called before start that is not on the line yet.
+  // The identifier store stays unsettled while one is.
+  const ownOutstanding = (): boolean =>
+    outstanding > 0 || current !== undefined || line.length > 0 || unsaved.length > 0 || params.ownPending?.() === true;
 
   // A write that could not read or store: logged with a development notice at the first failure of
   // a streak and then at most once a minute while it lasts, and the change stays unsaved for a later
@@ -228,6 +242,8 @@ export function createConsentAnswer(params: {
     if (applied !== undefined && read.reset !== applied.reset) {
       // @cpt-end:cpt-frontx-telemetry-algo-tab-sync-apply:p1:inst-ap-check-reset
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-reset
+      // The store takes the reset marker read as current before it makes the new pair.
+      params.identifierStore?.markers({ reset: read.reset }, ownOutstanding());
       // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-apply:p1:inst-ap-reset
       // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-apply:p1:inst-ap-own-pair
       // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-new-pair
@@ -253,6 +269,8 @@ export function createConsentAnswer(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-check-revocation
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-denial
     discardUnsaved((request) => request.kind === 'consent' && request.state !== 'denied');
+    // The store takes the revocation marker read as current before it makes the new pair.
+    params.identifierStore?.markers({ revocation: read.revocation }, ownOutstanding());
     params.gate.setConsent('denied', params.gateDeps(), 'missed-denial');
     return true;
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-denial
@@ -299,6 +317,7 @@ export function createConsentAnswer(params: {
     // @cpt-begin:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-write-baseline
     if (applied === undefined) {
       applied = outcome.read;
+      params.identifierStore?.markers(outcome.read, ownOutstanding());
     }
     // @cpt-end:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-write-baseline
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-baseline
@@ -318,8 +337,15 @@ export function createConsentAnswer(params: {
       }
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-compare
+    // The store settles under the markers this write stored when no own change is left; otherwise
+    // it only takes them as current.
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-take
     applied = { revocation: outcome.stored.revocation, reset: outcome.stored.reset };
+    if (ownOutstanding()) {
+      params.identifierStore?.markers(applied, true);
+    } else {
+      params.identifierStore?.settle(applied);
+    }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-take
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-announce
     // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-consent-change:p1:inst-cc-announce
@@ -346,9 +372,13 @@ export function createConsentAnswer(params: {
   // store is not applied. The failed change itself is not kept when the denial's discard drops it; a
   // failed own reset is always kept for another try.
   const applyFailedWriteRead = (request: ConsentWriteRequest, read: AppliedMarkers): void => {
+    // The failed change itself stays unsaved unless a later own change superseded it or the
+    // denial's discard dropped it, so it counts as outstanding for the store.
+    const stillOwn = (): boolean => ownOutstanding() || !superseded.has(request);
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store-failed
     if (applied === undefined) {
       applied = read;
+      params.identifierStore?.markers(read, stillOwn());
       return;
     }
     applyMissedReset(read);
@@ -364,6 +394,7 @@ export function createConsentAnswer(params: {
       superseded.add(request);
     }
     applied = read;
+    params.identifierStore?.markers(read, stillOwn());
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store-failed
   };
 
@@ -411,7 +442,12 @@ export function createConsentAnswer(params: {
       discardAfterDenial();
       params.gate.setConsent(outcome.read.state, params.gateDeps(), 'source');
     }
+    // The store takes the markers read; with no own change left it settles under them, which is how
+    // a store whose last own changes were discarded for another tab's denial settles.
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-build
     applied = read;
+    params.identifierStore?.markers(read, ownOutstanding());
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-build
     runWaitingCheck();
   };
 
@@ -627,6 +663,7 @@ export function createConsentAnswer(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-give-gate
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-baseline
     applied = { revocation: result.snapshot.revocation, reset: result.snapshot.reset };
+    params.identifierStore?.markers(applied, ownOutstanding());
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-baseline
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-return
     return 'continue';
@@ -691,7 +728,7 @@ export function createConsentAnswer(params: {
     // @cpt-begin:cpt-frontx-telemetry-state-consent-gate-pause:p1:inst-pz-end
     const wasPaused = params.gate.isPaused();
     if (wasPaused) {
-      kept = params.gate.endPause(read.state);
+      kept = params.gate.endPause(read.state, markers);
     }
     // @cpt-end:cpt-frontx-telemetry-state-consent-gate-pause:p1:inst-pz-end
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-end-pause
@@ -699,6 +736,7 @@ export function createConsentAnswer(params: {
     // @cpt-begin:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-first-baseline
     if (before === undefined) {
       applied = markers;
+      params.identifierStore?.markers(markers, ownOutstanding());
     }
     // @cpt-end:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-first-baseline
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-first-baseline
@@ -761,6 +799,7 @@ export function createConsentAnswer(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-pause-identity
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-take-markers
     applied = markers;
+    params.identifierStore?.markers(markers, ownOutstanding());
     // Records a portion left pending after a check that failed or threw are released once a check
     // succeeds; the gate schedules nothing unless records are pending, consent is effectively granted,
     // the gate is not paused and no write of this tab is outstanding.

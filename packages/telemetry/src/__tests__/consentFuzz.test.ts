@@ -23,13 +23,21 @@
 // - at quiescence, when this tab's last own reset call is later than the other tab's last reset,
 //   the stored reset marker is not one the other tab wrote: an own reset is never dropped because
 //   another tab's reset was found;
-// - no call throws.
+// - no call throws;
+// - the identifier oracle: no record a connector of this tab receives carries a session identifier
+//   or a device identifier that records carried before a reset or a denial this tab applied before
+//   the record was made: after a reset, no identifier of the earlier user's records; after a denial
+//   followed by a grant, not the pair records carried before the denial. Records of both tabs count.
+// The other tab is two things: writes to the shared stored answer the walk makes directly, and a
+// second live client on the same browser storage and stored answer that follows that answer, makes
+// records and writes its pair back, with the markers it has applied, interleaved with this tab's steps.
 // Tab messages travel through the channel stand-in: the other tab posts after some of its writes.
 // Each walk is deterministic for its seed; a failure prints the seed and the steps that led to it.
 // cpt-frontx-telemetry-dod-consent-gate-no-delivery-before-grant
 // cpt-frontx-telemetry-dod-consent-gate-reset-identity
 // cpt-frontx-telemetry-dod-consent-source-other-tab
 // cpt-frontx-telemetry-dod-consent-gate-generation-walk
+// cpt-frontx-telemetry-dod-identifier-storage-identifier-oracle
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
@@ -38,6 +46,7 @@ import { channelStandIn } from './helpers/channelStandIn';
 import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
 import { installMessageChannel } from './helpers/messageChannel';
 import { settle } from './helpers/settle';
+import { storageStandIn } from './helpers/storageStandIn';
 import { currentWebLocks, installWebLocks } from './helpers/webLocks';
 
 // Walks per option set, and steps per walk. Two option sets give 2 × WALKS walks.
@@ -96,11 +105,68 @@ function generationViolations(trace: readonly GenerationEvent[]): string[] {
   return found;
 }
 
+// The identifier oracle's trace, in the order the harness sees it: a record made, the origin of a
+// reset or a denial (the step that made it), this tab applying one (keyed by the origin), and a
+// connector receiving a record with the identifiers it carries. Only records of this tab are judged.
+type IdentifierEvent =
+  | { kind: 'make'; name: string }
+  | { kind: 'origin'; key: string }
+  | { kind: 'apply'; key: string; what: string }
+  | { kind: 'receive'; name: string; tag: string; session?: unknown; device?: unknown; judged: boolean };
+
+// Every record of this tab a connector received that carries an identifier some record carried
+// before the origin of a reset or a denial this tab applied before the record was made.
+function identifierViolations(trace: readonly IdentifierEvent[]): string[] {
+  const made = new Map<string, number>();
+  const origins = new Map<string, number>();
+  const applied: { index: number; origin: number; what: string }[] = [];
+  // Each identifier with the first index at which a received record carried it.
+  const carried = new Map<string, number>();
+  const found: string[] = [];
+  trace.forEach((event, index) => {
+    if (event.kind === 'make') {
+      made.set(event.name, index);
+    } else if (event.kind === 'origin') {
+      origins.set(event.key, index);
+    } else if (event.kind === 'apply') {
+      applied.push({ index, origin: origins.get(event.key) ?? index, what: event.what });
+    } else {
+      const at = made.get(event.name) ?? index;
+      if (event.judged) {
+        // The latest origin among the resets and denials applied before the record was made.
+        let last: { origin: number; what: string } | undefined;
+        for (const apply of applied) {
+          if (apply.index < at && (last === undefined || apply.origin > last.origin)) {
+            last = apply;
+          }
+        }
+        for (const [field, value] of [
+          ['session', event.session],
+          ['device', event.device],
+        ] as const) {
+          const first = typeof value === 'string' ? carried.get(value) : undefined;
+          if (last !== undefined && first !== undefined && first < last.origin) {
+            found.push(`${event.tag} received ${event.name} with the ${field} identifier ${String(value)}, carried before the ${last.what}`);
+          }
+        }
+      }
+      for (const value of [event.session, event.device]) {
+        if (typeof value === 'string' && !carried.has(value)) {
+          carried.set(value, index);
+        }
+      }
+    }
+  });
+  return found;
+}
+
 const STATES: TelemetryConsentState[] = ['unknown', 'granted', 'denied'];
 
 function walk(seed: number, unset: boolean): Failure | undefined {
   installWebLocks();
   installMessageChannel();
+  // A fresh browser storage for every walk, shared by this tab and the second live tab.
+  vi.stubGlobal('localStorage', storageStandIn().storage);
   const channel = channelStandIn();
   vi.stubGlobal('BroadcastChannel', channel.BroadcastChannel);
   // The other tab's end of the channel.
@@ -129,6 +195,8 @@ function walk(seed: number, unset: boolean): Failure | undefined {
   const otherMarkers = new Set<string>();
   const returnedMarkers = new Set<string>();
   let toldA: TelemetryConsentState | undefined;
+  // The identifier oracle's trace.
+  const ids: IdentifierEvent[] = [];
   // The stored-reset oracle: the order of this tab's own reset calls and the other tab's resets.
   let order = 0;
   let lastOwnReset = -1;
@@ -160,6 +228,8 @@ function walk(seed: number, unset: boolean): Failure | undefined {
       readWhenCalled = new Set(answer.reads.map((read) => read.revocation));
     } else if (toldA !== 'denied') {
       trace.push({ kind: 'break', what: 'own denial' });
+      counter += 1;
+      ids.push({ kind: 'origin', key: `own${counter}` }, { kind: 'apply', key: `own${counter}`, what: 'own denial' });
     }
     telemetry.setConsent(state);
   };
@@ -170,9 +240,11 @@ function walk(seed: number, unset: boolean): Failure | undefined {
     if (used) {
       if (otherMarkers.has(read.reset) && !returnedMarkers.has(read.reset)) {
         trace.push({ kind: 'break', what: `other tab's reset ${read.reset}` });
+        ids.push({ kind: 'apply', key: read.reset, what: `other tab's reset ${read.reset}` });
       }
       if (otherMarkers.has(read.revocation) && !returnedMarkers.has(read.revocation)) {
         trace.push({ kind: 'break', what: `other tab's denial ${read.revocation}` });
+        ids.push({ kind: 'apply', key: read.revocation, what: `other tab's denial ${read.revocation}` });
       }
       returnedMarkers.add(read.reset);
       returnedMarkers.add(read.revocation);
@@ -204,10 +276,13 @@ function walk(seed: number, unset: boolean): Failure | undefined {
       ownMarkers.add(snapshot.revocation);
     }
   };
+  const receiveIds = (tag: string, record: { name: string; context_session_id?: unknown; context_device_id?: unknown }, judged: boolean) =>
+    ids.push({ kind: 'receive', name: record.name, tag, session: record.context_session_id, device: record.context_device_id, judged });
   const connectors: TelemetryConnector[] = [
     {
       onRecord: (record) => {
         trace.push({ kind: 'receive', name: record.name, tag: 'A' });
+        receiveIds('A', record, true);
         note(`A rec:${record.name}:${String((record as { context_user_id?: unknown }).context_user_id)}`);
         if (record.name.startsWith('h')) {
           handlerActions.shift()?.();
@@ -222,6 +297,7 @@ function walk(seed: number, unset: boolean): Failure | undefined {
     {
       onRecord: (record) => {
         trace.push({ kind: 'receive', name: record.name, tag: 'B' });
+        receiveIds('B', record, true);
         note(`B rec:${record.name}:${String((record as { context_user_id?: unknown }).context_user_id)}`);
       },
       onConsentChange: (state) => {
@@ -247,6 +323,32 @@ function walk(seed: number, unset: boolean): Failure | undefined {
     'production',
   );
 
+  // The second live tab: a client on the same browser storage and stored answer, with the same
+  // `unsetCountsAsGranted` setting. It follows the stored answer through its own consent checks,
+  // makes records and writes its pair back; it makes no consent change of its own.
+  let tab2Log: (() => void) | undefined;
+  const tab2 = createTelemetryWithBuildKind(
+    {
+      appName: 'app',
+      appVersion: '1',
+      autocapture: false,
+      navigationCapture: false,
+      connectors: [{ onRecord: (record) => void receiveIds('T', record, false) }],
+      consent: consentOptions(answer, unset ? { unsetCountsAsGranted: true } : {}),
+    } as TelemetryConfig,
+    'production',
+  ).plugin({
+    name: 'probe',
+    setup: (context) => {
+      tab2Log = () => void context.logEvent(`t${counter}`);
+    },
+  });
+  const tab2Record = () => {
+    counter += 1;
+    ids.push({ kind: 'make', name: `t${counter}` });
+    tab2Log?.();
+  };
+
   const reset = () => {
     if (current !== undefined) {
       gone.add(current);
@@ -254,6 +356,8 @@ function walk(seed: number, unset: boolean): Failure | undefined {
     current = undefined;
     lastOwnReset = ++order;
     trace.push({ kind: 'break', what: 'own reset' });
+    counter += 1;
+    ids.push({ kind: 'origin', key: `own${counter}` }, { kind: 'apply', key: `own${counter}`, what: 'own reset' });
     telemetry.resetIdentity();
   };
   const identify = () => {
@@ -276,8 +380,10 @@ function walk(seed: number, unset: boolean): Failure | undefined {
     answer.store(written);
     if (kind === 'deny') {
       otherMarkers.add(written.revocation);
+      ids.push({ kind: 'origin', key: written.revocation });
     } else if (kind === 'reset') {
       otherMarkers.add(written.reset);
+      ids.push({ kind: 'origin', key: written.reset });
     }
     // The other tab announces some of its writes; the walk delivers them in a later step.
     if (next() < 0.5) {
@@ -321,14 +427,17 @@ function walk(seed: number, unset: boolean): Failure | undefined {
   };
   const makeRecord = (name: string) => {
     trace.push({ kind: 'make', name });
+    ids.push({ kind: 'make', name });
     telemetry.logEvent(name);
   };
   const checkGenerations = () => {
     violations.push(...generationViolations(trace));
+    violations.push(...identifierViolations(ids));
   };
 
   try {
     step('start', () => telemetry.start());
+    step('start the second tab', () => tab2.start());
     for (let index = 0; index < STEPS && violations.length === 0 && !destroyed; index += 1) {
       const roll = next();
       if (roll < 0.16) {
@@ -356,10 +465,12 @@ function walk(seed: number, unset: boolean): Failure | undefined {
       } else if (roll < 0.74) {
         const ms = pick([10, 500, 1000, 1500]);
         step(`advance ${ms}`, () => vi.advanceTimersByTime(ms));
-      } else if (roll < 0.88) {
+      } else if (roll < 0.82) {
         counter += 1;
         const name = `e${counter}`;
         step(`record ${name}`, () => makeRecord(name));
+      } else if (roll < 0.88) {
+        step('second tab record', tab2Record);
       } else if (roll < 0.93) {
         const action = pick([
           'consent',
@@ -470,6 +581,11 @@ function walk(seed: number, unset: boolean): Failure | undefined {
       // A failure was recorded already.
     }
   }
+  try {
+    tab2.destroy();
+  } catch {
+    // The second tab's teardown is not judged.
+  }
   vi.unstubAllGlobals();
   return violations.length === 0 ? undefined : { seed, unset, violations, steps, tail: log.slice(-20) };
 }
@@ -509,6 +625,77 @@ describe('the generation oracle', () => {
       { kind: 'receive', name: 'session_start', tag: 'A' },
     ];
     expect(generationViolations(trace)).toEqual([]);
+  });
+});
+
+describe('the identifier oracle', () => {
+  const receive = (name: string, session: string, device: string): IdentifierEvent => ({
+    kind: 'receive',
+    name,
+    tag: 'A',
+    session,
+    device,
+    judged: true,
+  });
+  const make = (name: string): IdentifierEvent => ({ kind: 'make', name });
+
+  it('reports a record after a reset that carries the earlier session identifier', () => {
+    const trace: IdentifierEvent[] = [
+      make('e1'),
+      receive('e1', 's1', 'd1'),
+      { kind: 'origin', key: 'own1' },
+      { kind: 'apply', key: 'own1', what: 'own reset' },
+      make('e2'),
+      receive('e2', 's1', 'd2'),
+    ];
+    expect(identifierViolations(trace)).toEqual(['A received e2 with the session identifier s1, carried before the own reset']);
+  });
+
+  it('reports a record after a reset that carries the earlier device identifier', () => {
+    const trace: IdentifierEvent[] = [
+      make('e1'),
+      receive('e1', 's1', 'd1'),
+      { kind: 'origin', key: 'xx2' },
+      { kind: 'apply', key: 'xx2', what: "other tab's reset xx2" },
+      make('e3'),
+      receive('e3', 's3', 'd1'),
+    ];
+    expect(identifierViolations(trace)).toEqual(["A received e3 with the device identifier d1, carried before the other tab's reset xx2"]);
+  });
+
+  it('reports a record after a denial and a grant that carries the pair from before the denial, from either tab', () => {
+    const trace: IdentifierEvent[] = [
+      make('t1'),
+      { kind: 'receive', name: 't1', tag: 'T', session: 's1', device: 'd1', judged: false },
+      { kind: 'origin', key: 'rr2' },
+      make('e3'),
+      { kind: 'apply', key: 'rr2', what: "other tab's denial rr2" },
+      make('e4'),
+      receive('e4', 's1', 'd1'),
+    ];
+    expect(identifierViolations(trace)).toEqual([
+      "A received e4 with the session identifier s1, carried before the other tab's denial rr2",
+      "A received e4 with the device identifier d1, carried before the other tab's denial rr2",
+    ]);
+  });
+
+  it('reports nothing for the new pair after each, a pair first carried after the origin, or a record made before the apply', () => {
+    const trace: IdentifierEvent[] = [
+      make('e1'),
+      receive('e1', 's1', 'd1'),
+      { kind: 'origin', key: 'own1' },
+      { kind: 'apply', key: 'own1', what: 'own reset' },
+      make('e2'),
+      receive('e2', 's2', 'd2'),
+      { kind: 'origin', key: 'rr3' },
+      { kind: 'receive', name: 't3', tag: 'T', session: 's3', device: 'd3', judged: false },
+      make('e4'),
+      { kind: 'apply', key: 'rr3', what: "other tab's denial rr3" },
+      receive('e4', 's2', 'd2'),
+      make('e5'),
+      receive('e5', 's3', 'd3'),
+    ];
+    expect(identifierViolations(trace)).toEqual([]);
   });
 });
 

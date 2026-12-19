@@ -197,6 +197,10 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
           gateDeps: () => gateDeps,
           // A reset the check found enters the gate's queue marked as found: not written or announced.
           resetFound: () => gate.resetIdentity(gateDeps, 'found'),
+          // The store gets the current markers and the settle of an own change from the consent
+          // answer; a reset called before start is an own change not yet on the write line.
+          identifierStore: identifierStore.followsConsent ? identifierStore : undefined,
+          ownPending: () => resetBeforeStart,
           isDestroyed,
         });
   // Set when `resetIdentity()` was called before start: one flag however many calls there were.

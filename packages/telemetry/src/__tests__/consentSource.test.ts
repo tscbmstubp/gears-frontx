@@ -22,7 +22,7 @@ import { channelStandIn, type StandInInstance } from './helpers/channelStandIn';
 import { sharedAnswer } from './helpers/consentAnswer';
 import { currentMessageChannel } from './helpers/messageChannel';
 import { currentWebLocks, removeWebLocks } from './helpers/webLocks';
-import { DEVICE_KEY, SESSION_KEY, storageStandIn, storedSession } from './helpers/storageStandIn';
+import { DEVICE_KEY, MARKERS_KEY, SESSION_KEY, storedMarkers, storageStandIn, storedSession } from './helpers/storageStandIn';
 
 // Lets a test make the consent gate throw while it takes the source's answer at start.
 const shared = vi.hoisted(() => ({ failTake: undefined as Error | undefined }));
@@ -256,11 +256,13 @@ describe('the read at start', () => {
     expect(c.reads).toHaveLength(1);
   });
 
+  // A pair with no markers beside it is adopted only under a stored grant; under unknown counted as
+  // granted the pair is kept when it is recorded with the current markers.
   it.each([
-    ['granted', {}],
-    ['unknown', { unsetCountsAsGranted: true }],
-  ] as const)('a returning user whose source returns %s %o keeps the stored identifiers', (state, consent) => {
-    const p = page(seeded());
+    ['granted', {}, {}],
+    ['unknown', { unsetCountsAsGranted: true }, { [MARKERS_KEY]: storedMarkers('', '') }],
+  ] as const)('a returning user whose source returns %s %o keeps the stored identifiers', (state, consent, markers) => {
+    const p = page({ ...seeded(), ...markers });
     p.answer.write(state);
     const c = p.client('a', { config: { consent } });
     c.telemetry.start();
@@ -269,8 +271,8 @@ describe('the read at start', () => {
     expect(p.stored()).toEqual({ session: 'stored-session', device: 'stored-device' });
   });
 
-  it('a source that returns granted with two non-empty markers keeps a stored session and device', () => {
-    const p = page(seeded());
+  it('a source that returns granted with two non-empty markers keeps a stored session and device recorded with them', () => {
+    const p = page({ ...seeded(), [MARKERS_KEY]: storedMarkers('rev-1', 'reset-1') });
     p.answer.write('granted');
     const c = p.client('a', { source: () => ({ state: 'granted', revocation: 'rev-1', reset: 'reset-1', extra: 1 }) as TelemetryConsentSnapshot });
     c.telemetry.start();

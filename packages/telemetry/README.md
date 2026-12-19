@@ -668,14 +668,16 @@ attribute or an element hook on any subtree that renders personal data.
 
 ### Identifiers the SDK stores
 
-Two keys in `localStorage`, both owned by the SDK. `storagePrefix` is inserted into each when set,
-so a second client on the same origin can keep its own. A client with connectors keeps them there
-only while consent is granted; the rules follow the table.
+Two keys in `localStorage`, both owned by the SDK, and a third beside them in a client with
+connectors. `storagePrefix` is inserted into each when set, so a second client on the same origin
+can keep its own. A client with connectors keeps them there only while consent is granted; the
+rules follow the table.
 
 | key | holds | lifetime |
 | --- | --- | --- |
 | `telemetry_device_id` | a UUID sent as `context_device_id` on **every** record | persists until the key is removed; with connectors, also removed whenever consent is not granted and replaced by `resetIdentity()` |
 | `telemetry_session` | the current session id, start time and last activity | replaced when `sessionDuration` elapses without activity; with connectors, also removed whenever consent is not granted and replaced by `resetIdentity()` |
+| `telemetry_identifier_markers` | with connectors only: the two consent markers the stored pair was written with | written after the pair and removed with it |
 
 `context_device_id` is a persistent pseudonymous identifier: it is not derived from anything the
 user typed, and `identify()` does not affect it, but it does correlate every event from this browser
@@ -685,15 +687,24 @@ assessment, and disclose it wherever you disclose cookies.
 A client with connectors writes the two keys only while consent is granted:
 
 - **Granted** (set before or after `start()`, or unknown with `consent.unsetCountsAsGranted: true`):
-  both keys are in `localStorage`. A stored device id and a stored session that is still active are
-  taken over, so a returning user keeps them. Have the consent source return `'granted'` for that;
-  its answer at start replaces a `setConsent` call made before `start()`, and a client that starts
-  without the grant removes the stored keys.
-- **Unknown or denied**: both keys are removed, and removed again each time such a state is set.
-  Records still carry a device id and a session. They live in memory and end with the page.
-- `resetIdentity()` replaces both. Under a grant the new pair is written; otherwise it stays in
-  memory.
+  both keys are in `localStorage`, recorded with the consent markers they belong to. A stored device
+  id and a stored session that is still active are taken over only when their markers are the
+  current ones, so a returning user keeps them and no tab takes up a pair from before a denial or a
+  reset. Have the consent source return `'granted'` for that; its answer at start replaces a
+  `setConsent` call made before `start()`, and a client that starts without the grant removes the
+  stored keys. A pair an earlier version stored, with no markers beside it, is taken over once, at
+  a start under a stored grant whose markers are both empty.
+- A grant set with `setConsent` is written once the consent writer has stored it; until a tab's own
+  consent change or reset is stored, that tab takes up and writes no stored pair.
+- **Unknown or denied**: the keys are removed, and removed again each time the consent source is read
+  with such a state; a change from granted removes them at once. A denial also gives a new device
+  id and session. Records still carry a device id and a session. They live in memory and end with
+  the page.
+- `resetIdentity()` replaces both and removes the stored ones at once. Under a grant the new pair is
+  written once the reset is stored; otherwise it stays in memory.
 - When `localStorage` throws, records keep their identifiers from memory.
+- Every client on one origin and storage prefix must use the same `consent.unsetCountsAsGranted`;
+  with different settings they keep removing each other's stored pair while the answer is unknown.
 
 A client without connectors, which sends through the collector only, writes both keys from
 `start()` whatever the consent state, and `resetIdentity()` leaves them as they are. For that

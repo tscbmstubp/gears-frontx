@@ -14,7 +14,7 @@ import type { LogEvent, TelemetryConfig, TelemetryPlugin } from '../utils/types'
 import { channelStandIn } from './helpers/channelStandIn';
 import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
 import { settle } from './helpers/settle';
-import { DEVICE_KEY, SESSION_KEY, storageStandIn, storedSession } from './helpers/storageStandIn';
+import { DEVICE_KEY, MARKERS_KEY, SESSION_KEY, storageStandIn, storedSession } from './helpers/storageStandIn';
 
 // One event log shared by the stand-ins, the connectors and two spied internals.
 const shared = vi.hoisted(() => ({ log: [] as string[] }));
@@ -350,20 +350,24 @@ describe('a posted message', () => {
 });
 
 describe('own consent calls', () => {
+  // A grant reaches the connector at once; the store writes the pair only once the grant is
+  // stored, then the write is announced.
   it('reach the connector at once, and are announced after the write', () => {
     const p = page();
     const c = started(p, 'a', 'unknown');
     shared.log.length = 0;
     c.telemetry.setConsent('granted');
     const log = shared.log.filter((entry) => !entry.startsWith('storage:get'));
-    expect(log.slice(0, 2).sort()).toEqual([`storage:set:${DEVICE_KEY}`, `storage:set:${SESSION_KEY}`]);
-    expect(log.slice(2)).toEqual(['a:consent:granted']);
+    expect(log).toEqual(['a:consent:granted']);
     settle();
+    const sets = shared.log.filter((entry) => entry.startsWith('storage:set'));
+    expect(sets.slice(0, 2).sort()).toEqual([`storage:set:${DEVICE_KEY}`, `storage:set:${SESSION_KEY}`]);
+    expect(sets[2]).toBe(`storage:set:${MARKERS_KEY}`);
     expect(shared.log.at(-1)).toBe('channel:post');
     shared.log.length = 0;
     c.telemetry.setConsent('denied');
     const removals = shared.log.filter((entry) => entry.startsWith('storage:remove'));
-    expect(removals).toHaveLength(2);
+    expect(removals).toHaveLength(3);
     expect(shared.log.slice(-1)).toEqual(['a:consent:denied']);
     expect(shared.log).not.toContain('channel:post');
     settle();
@@ -406,16 +410,27 @@ describe('own consent calls', () => {
 });
 
 describe('own resets', () => {
-  it('reach the connector after the new pair is written, and are announced after the write', () => {
+  // An own reset removes the stored pair before the connector hears of it; the new pair is written
+  // once the reset is stored, and then the write is announced.
+  it('reach the connector after the stored pair is removed, and are announced after the write and the new pair', () => {
     const p = page();
     const c = started(p, 'a', 'granted', 'u');
     shared.log.length = 0;
     c.telemetry.resetIdentity();
     const log = shared.log.filter((entry) => !entry.startsWith('storage:get'));
-    expect(log.slice(0, 2).sort()).toEqual([`storage:set:${DEVICE_KEY}`, `storage:set:${SESSION_KEY}`]);
-    expect(log.slice(2)).toEqual(['a:identity:cleared']);
+    expect(log).toEqual([
+      `storage:remove:${SESSION_KEY}`,
+      `storage:remove:${DEVICE_KEY}`,
+      `storage:remove:${MARKERS_KEY}`,
+      'a:identity:cleared',
+    ]);
     settle();
-    expect(shared.log.at(-1)).toBe('channel:post');
+    const after = shared.log.filter((entry) => !entry.startsWith('storage:get')).slice(4);
+    expect(after.slice(-2)).toEqual([`storage:set:${MARKERS_KEY}`, 'channel:post']);
+    expect(after.filter((entry) => entry.startsWith('storage:set')).slice(0, 2).sort()).toEqual([
+      `storage:set:${DEVICE_KEY}`,
+      `storage:set:${SESSION_KEY}`,
+    ]);
   });
 
   // A reset carries no identity: the cleared identity reaches the connector inside the call whatever
@@ -425,11 +440,17 @@ describe('own resets', () => {
     const c = started(p, 'a', consent, 'u');
     shared.log.length = 0;
     c.telemetry.resetIdentity();
-    expect(shared.log).toEqual([`storage:remove:${SESSION_KEY}`, `storage:remove:${DEVICE_KEY}`, 'a:identity:cleared']);
+    expect(shared.log).toEqual([
+      `storage:remove:${SESSION_KEY}`,
+      `storage:remove:${DEVICE_KEY}`,
+      `storage:remove:${MARKERS_KEY}`,
+      'a:identity:cleared',
+    ]);
     settle();
     expect(shared.log).toEqual([
       `storage:remove:${SESSION_KEY}`,
       `storage:remove:${DEVICE_KEY}`,
+      `storage:remove:${MARKERS_KEY}`,
       'a:identity:cleared',
       'channel:post',
     ]);

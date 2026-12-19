@@ -248,12 +248,15 @@ describe('markers find a missed denial or reset', () => {
     a.telemetry.setConsent('denied');
     a.telemetry.setConsent('granted');
     settle();
+    // Once both of its writes are stored, the first tab settles and records its new pair with the
+    // new revocation marker; the second tab's check then removes nothing of it.
+    const written = p.keys();
     const removals = () => p.storage.calls.filter((call) => call.op === 'remove').length;
     const before = removals();
     p.channel.deliverAll();
     expect(b.states()).toEqual(['granted', 'denied', 'granted']);
     expect(removals()).toBe(before);
-    expect(p.keys()).toEqual(stored);
+    expect(p.keys()).toEqual(written);
   });
 
   it('a missed reset: the next record carries no user and a new pair, and a second check applies nothing', () => {
@@ -892,7 +895,8 @@ describe('the consent check on the module', () => {
   it('ends a pause at the first successful read and handles the identity kept during it', () => {
     const h = harness({ paused: true });
     h.answer.check();
-    expect(h.gate.endPause).toHaveBeenCalledWith('granted');
+    // The markers read go with the answer, so a store that has not started takes them first.
+    expect(h.gate.endPause).toHaveBeenCalledWith('granted', { revocation: 'r0', reset: 'x0' });
     expect(h.gate.settleHeldIdentity).toHaveBeenCalledTimes(1);
   });
 

@@ -34,7 +34,7 @@
 
 // Consent gate. The pass-through stage hands each record to the consent rules, which drop,
 // hold or pass one frozen copy according to the effective consent state.
-import type { IdentifierStore } from '../managers/identifierStore';
+import type { IdentifierMarkers, IdentifierStore } from '../managers/identifierStore';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import type { TelemetryLoggerService } from '../utils/logger';
 import type { TelemetryUserId } from '../utils/eventTypes';
@@ -239,11 +239,12 @@ export type ConsentGate = {
   pause: (deps: ConsentChangeDeps) => void;
   /**
    * The first successful read after a failure: ends the pause and tells the identifier store.
-   * `answer` is the state the source gave. Returns the state the consent check applies next: the
+   * `answer` is the state the source gave and `markers` the two markers read, which a store that
+   * has not started takes before its first mode. Returns the state the consent check applies next: the
    * answer, or the grant or unknown the application set during the pause when the answer is no
    * denial. Returns undefined when the gate was not paused.
    */
-  endPause: (answer: TelemetryConsentState) => TelemetryConsentState | undefined;
+  endPause: (answer: TelemetryConsentState, markers?: IdentifierMarkers) => TelemetryConsentState | undefined;
   /** Whether the gate is paused. */
   isPaused: () => boolean;
   /** The effective consent state: denied for a locked gate, else the set state counted as `unsetCountsAsGranted` says. */
@@ -836,12 +837,18 @@ export function createConsentGate(params: {
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-check-valid
     // A grant or unknown waits for the end of the pause as the tab-set state, and is still asked
-    // for as a consent write. A denial goes on at once and in full.
+    // for as a consent write; the identifier store learns an own change was made, so it stays
+    // unsettled until the change is stored. A denial goes on at once and in full.
+    // An own change is a call of this tab made after start, in a locked gate too, which never stores it.
+    const own = origin === 'own' && deps.isDispatchOpen();
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-check-paused
     // @cpt-begin:cpt-frontx-telemetry-state-consent-gate-pause:p1:inst-pz-denial
     if (state.paused && next !== 'denied') {
       state.tabSet = next;
       askConsentWrite(next, deps, origin, askedByHandler, askedUnder);
+      if (own) {
+        params.identifierStore?.consentState(effectiveState(), { origin: 'own', denial: false, fromGranted: false });
+      }
       return;
     }
     // @cpt-end:cpt-frontx-telemetry-state-consent-gate-pause:p1:inst-pz-denial
@@ -870,15 +877,23 @@ export function createConsentGate(params: {
     // @cpt-end:cpt-frontx-telemetry-state-consent-gate-consent-state:p1:inst-cs-granted-denied
     // @cpt-end:cpt-frontx-telemetry-state-consent-gate-consent-state:p1:inst-cs-unknown-denied
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-new-generation
-    // Told when the effective state changes and every time a state that is not granted is set
-    // again, before any connector hears of a change; a granted state set again tells nothing.
+    // Told for every own call, a granted state set again included, and for every state read that
+    // changes the effective state or is not granted, before any connector hears of a change; a
+    // granted state read again tells nothing. With the state goes whether the call is a denial, a
+    // change of the effective state to denied, so only then does the store make a new pair, whether
+    // it is an own change, and whether it moved the effective state away from granted.
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-tell-store
     // @cpt-begin:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-store-follows
     const told = effectiveState();
+    const denial = effectiveBefore !== 'denied' && told === 'denied';
     if (origin === 'missed-denial' && told === 'denied') {
       params.identifierStore?.missedDenial();
-    } else if (told !== effectiveBefore || told !== 'granted') {
-      params.identifierStore?.consentState(told);
+    } else if (own || told !== effectiveBefore || told !== 'granted') {
+      params.identifierStore?.consentState(told, {
+        origin: own ? 'own' : 'read',
+        denial,
+        fromGranted: effectiveBefore === 'granted' && told !== 'granted',
+      });
     }
     // @cpt-end:cpt-frontx-telemetry-flow-consent-source-other-tab:p1:inst-ot-store-follows
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-tell-store
@@ -1255,7 +1270,7 @@ export function createConsentGate(params: {
   // The first successful read after a failure. The caller, the consent check, applies what the
   // pause returns. An identity kept during the pause waits as the held identity for the state the
   // pause ends in, and is dropped when that state is a denial.
-  const endPause = (answer: TelemetryConsentState): TelemetryConsentState | undefined => {
+  const endPause = (answer: TelemetryConsentState, markers?: IdentifierMarkers): TelemetryConsentState | undefined => {
     if (state.closed || !state.paused) {
       return undefined;
     }
@@ -1266,7 +1281,7 @@ export function createConsentGate(params: {
     state.tabSet = undefined;
     const effective = effectiveFor(applied);
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-pause:p1:inst-ps-end-store
-    params.identifierStore?.endPause(effective);
+    params.identifierStore?.endPause(effective, markers && { answer, markers });
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-pause:p1:inst-ps-end-store
     lastPauseNotice = undefined;
     if (state.keptIdentity !== undefined) {
@@ -1424,9 +1439,11 @@ export function createConsentGate(params: {
     state.heldIdentity = undefined;
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-hold-cleared
     // @cpt-end:cpt-frontx-telemetry-state-consent-gate-pause:p1:inst-pz-reset
-    // Before start the store remembers the reset and applies it at start, before it reads anything.
+    // The store learns whether the reset is the application's own, which leaves it unsettled until
+    // the reset is stored, also one called before start. Before start the store remembers the reset
+    // and applies it at start, before it reads anything.
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-replace-identifiers
-    params.identifierStore?.resetIdentity();
+    params.identifierStore?.resetIdentity(origin);
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-identity-reset:p1:inst-rst-replace-identifiers
     // The application's own reset is asked for as a consent write once the store has replaced the
     // pair; a reset another tab reports is not written. After start the write carries the marker made
@@ -1515,7 +1532,7 @@ export function createConsentGate(params: {
       // either identifier.
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-tell-store
       if (!startsPaused) {
-        params.identifierStore?.start(effective);
+        params.identifierStore?.start(effective, state.consent);
       }
       // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-tell-store
       // The channel a release posts on, opened by a client with application connectors whose gate is not locked.

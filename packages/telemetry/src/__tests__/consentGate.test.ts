@@ -908,8 +908,49 @@ describe('consent gate: a state from the consent source', () => {
     gate.setConsent('granted', d, 'source');
     store.consentState.mockClear();
     gate.setConsent('denied', d, 'source');
-    expect(store.consentState).toHaveBeenCalledWith('denied');
+    // A plain denial read from the source: the state, with whether it is a denial and a read.
+    expect(store.consentState).toHaveBeenCalledWith('denied', { origin: 'read', denial: true, fromGranted: true });
     expect(store.missedDenial).toHaveBeenCalledTimes(1);
+  });
+
+  // cpt-frontx-telemetry-algo-consent-gate-consent-change (inst-chg-check-paused, inst-chg-tell-store):
+  // every own call tells the store, a granted state set again and a grant during a pause included,
+  // with whether it is a denial, own, and whether it left granted; a granted state read again tells nothing.
+  it('tells the store every own call with its kind, and a granted state read again not at all', () => {
+    const store = { start: vi.fn(), consentState: vi.fn(), missedDenial: vi.fn(), resetIdentity: vi.fn(), destroy: vi.fn(), pause: vi.fn(), endPause: vi.fn() };
+    const gate = createConsentGate({ inspector: { notice: vi.fn() }, requestWrite: vi.fn(), identifierStore: store });
+    let open = false;
+    const d = {
+      dispatchRecord: () => undefined,
+      dispatchConsentChange: () => undefined,
+      dispatchIdentityChange: () => undefined,
+      isDispatchOpen: () => open,
+      logger: { logError: vi.fn() },
+      isDestroyed: () => false,
+    };
+    // Before start an own call is no own change: it is replaced by the read at start.
+    gate.setConsent('granted', d);
+    expect(store.consentState).toHaveBeenLastCalledWith('granted', { origin: 'read', denial: false, fromGranted: false });
+    open = true;
+    store.consentState.mockClear();
+    gate.setConsent('granted', d);
+    expect(store.consentState).toHaveBeenLastCalledWith('granted', { origin: 'own', denial: false, fromGranted: false });
+    gate.setConsent('granted', d, 'source');
+    expect(store.consentState).toHaveBeenCalledTimes(1);
+    gate.setConsent('unknown', d);
+    expect(store.consentState).toHaveBeenLastCalledWith('unknown', { origin: 'own', denial: false, fromGranted: true });
+    gate.setConsent('denied', d);
+    expect(store.consentState).toHaveBeenLastCalledWith('denied', { origin: 'own', denial: true, fromGranted: false });
+    gate.setConsent('denied', d);
+    expect(store.consentState).toHaveBeenLastCalledWith('denied', { origin: 'own', denial: false, fromGranted: false });
+    gate.testHooks.setPaused(true);
+    store.consentState.mockClear();
+    gate.setConsent('granted', d);
+    expect(store.consentState).toHaveBeenCalledWith('denied', { origin: 'own', denial: false, fromGranted: false });
+    gate.resetIdentity({ ...d, userInfo: { identify: vi.fn(), clear: vi.fn() } });
+    expect(store.resetIdentity).toHaveBeenLastCalledWith('own');
+    gate.resetIdentity({ ...d, userInfo: { identify: vi.fn(), clear: vi.fn() } }, 'found');
+    expect(store.resetIdentity).toHaveBeenLastCalledWith('found');
   });
 
   it('given at start becomes the set state and reaches nothing else', () => {

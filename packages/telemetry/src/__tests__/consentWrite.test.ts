@@ -80,8 +80,10 @@ function page(initial: Parameters<typeof sharedAnswer>[0] = {}) {
   vi.stubGlobal('localStorage', storage.storage);
   const setItem = storage.storage.setItem.bind(storage.storage);
   const getItem = storage.storage.getItem.bind(storage.storage);
+  const removeItem = storage.storage.removeItem.bind(storage.storage);
   storage.storage.setItem = (key, value) => (log.push(`storage:set:${key}`), setItem(key, value));
   storage.storage.getItem = (key) => (log.push(`storage:get:${key}`), getItem(key));
+  storage.storage.removeItem = (key) => (log.push(`storage:remove:${key}`), removeItem(key));
   // What the Web Locks stand-in held, and how many lock requests it had, at each post and each source read.
   const heldWhenPosted: string[][] = [];
   const requestsWhenPosted: number[] = [];
@@ -405,6 +407,8 @@ describe('what is called before start', () => {
     expect(p.posts()).toEqual([{ kind: 'reset' }]);
   });
 
+  // The store applies the reset at start by removing the stored pair unread, so the first storage
+  // call is a removal, and the reset's write follows it.
   it('the write follows the first storage call of the store at start', () => {
     const p = page({ state: 'granted' });
     const c = p.client();
@@ -530,23 +534,28 @@ describe('the announcements after the write', () => {
   });
 
   // cpt-frontx-telemetry-dod-tab-sync-announce-reset
-  it('a reset of a granted client: the pair, the cleared identity change, the writer, then the post', () => {
+  // The own reset removes the stored pair at once and leaves the store unsettled, so the new pair is
+  // written only once the reset is stored, at the settle, and before the post.
+  it('a reset of a granted client: the removal, the cleared identity change, the writer, the pair, then the post', () => {
     const p = page({ state: 'granted', revocation: 'r0', reset: 'x0' });
     const c = p.client();
     c.telemetry.start();
     p.log.length = 0;
     c.telemetry.resetIdentity();
     settle();
-    expect(p.log.filter((entry) => entry.startsWith('storage:set'))).not.toEqual([]);
     const order = p.log.map((entry) => entry.split(':')[0] + ':' + (entry.split(':')[1] ?? ''));
+    const firstRemoval = order.indexOf('storage:remove');
+    const firstSet = order.indexOf('storage:set');
     const lastSet = order.lastIndexOf('storage:set');
     const identity = p.log.indexOf('connector:identity:cleared');
     const written = p.log.indexOf('write:granted');
     const post = p.log.indexOf('post:{"kind":"reset"}');
-    expect(lastSet).toBeGreaterThanOrEqual(0);
+    expect(firstRemoval).toBeGreaterThanOrEqual(0);
     expect(identity).toBeGreaterThanOrEqual(0);
-    expect(written).toBeGreaterThan(Math.max(lastSet, identity));
-    expect(post).toBe(written + 1);
+    expect(written).toBeGreaterThan(Math.max(firstRemoval, identity));
+    expect(firstSet).toBeGreaterThan(written);
+    expect(p.log[lastSet]).toBe('storage:set:telemetry_identifier_markers');
+    expect(post).toBe(lastSet + 1);
     expect(p.answer.stored().reset).not.toBe('x0');
   });
 
