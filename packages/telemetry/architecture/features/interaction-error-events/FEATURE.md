@@ -4,7 +4,7 @@ description: Feature specification of the telemetry interaction and error events
 
 # Feature: Interaction And Error Events
 
-- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-interaction-error-events`
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-interaction-error-events`
 
 <!-- toc -->
 
@@ -240,7 +240,7 @@ This feature adds four calls to the client and to the reporter. It attaches erro
 
 ### Microfrontend Records Dialogs, Actions And Errors
 
-- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-interaction-error-events-microfrontend`
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-interaction-error-events-microfrontend`
 
 **Actor**: `cpt-frontx-telemetry-actor-microfrontend`
 
@@ -254,7 +254,8 @@ This feature adds four calls to the client and to the reporter. It attaches erro
 - The microfrontend passes an identity, an action kind or an error kind that is not valid: the reporter buffers it as given, and the receiver drops that entry on its own and logs it. The rest of the payload goes on.
 - The entry's data carries fields beyond its kind's allowlist, for example a hand-built payload with a `message`: the receiver leaves them out and accepts the entry.
 - The microfrontend allowance is used up: the receiver drops the error entry, and the rest of the payload goes on. The shell allowance is not touched.
-- The shell does not accept reports, or the reporter is disposed: the calls behave as `record` does, as the microfrontend-reporting feature specifies.
+- The shell does not accept reports, the reporter is disposed, or no report context answers when a call is made: the calls behave as `record` does, as the microfrontend-reporting feature specifies.
+- The shell applies a reset or a denial after a call and before its entry is handed over: the receiver drops the entry, as for any entry of an older generation, and a dropped error entry uses no microfrontend allowance.
 
 **Steps**:
 1. [x] - `p1` - Developer calls one of the four calls on the microfrontend's reporter - `inst-mf-call`
@@ -345,7 +346,7 @@ This attaches to `cpt-frontx-telemetry-algo-connector-delivery-start` right afte
 
 ### Reporter Call
 
-- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-interaction-error-events-reporter-call`
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-interaction-error-events-reporter-call`
 
 The reporter runs this for each of its four calls. It checks no value and prints nothing; the receiver checks every entry.
 
@@ -355,7 +356,7 @@ The reporter runs this for each of its four calls. It checks no value and prints
 
 **Steps**:
 1. [x] - `p1` - Build the name and the data from the values as given, with the names and fields of step `inst-sc-build` of `cpt-frontx-telemetry-algo-interaction-error-events-shell-call`; nothing else reaches the entry - `inst-rp-build`
-2. [x] - `p1` - Run `cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record` with that name and data, making an entry of kind `'package'` where its step `inst-rr-make-entry` makes one of kind `'declared'`. Its disposed check, its silent drop, its buffer limit, its timer and its hand-over apply as they are, and it catches any failure - `inst-rp-record`
+2. [ ] - `p1` - Run `cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record` with that name and data, making an entry of kind `'package'` where its step `inst-rr-make-entry` makes one of kind `'declared'`. Its disposed check, its silent drop, its stamp with its drop of a record it cannot stamp, its buffer limit, its timer and its hand-over apply as they are, and it catches any failure - `inst-rp-record`
 3. [x] - `p1` - **RETURN** `undefined`. The reporter keeps no allowance and installs no listener - `inst-rp-return`
 
 ### Receiver Entry Rebuild
