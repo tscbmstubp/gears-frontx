@@ -1,10 +1,10 @@
 ---
-description: "Feature specification of microfrontend reporting: the reporter in the second entry point, the report context it stamps on every record, the report payload with its protocol version and its exported schema, the receiver on the shell's client with its generation check, the microfrontend mark, and the consent gate's microfrontend limit."
+description: "Feature specification of microfrontend reporting: the reporter in the second entry point, the report context it stamps on every record, the report payload with its protocol version and its exported schema, the receiver on the shell's client with its generation check, the catalog version a payload carries, the microfrontend mark, and the consent gate's microfrontend limit."
 ---
 
 # Feature: Microfrontend Reporting
 
-- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-microfrontend-reporting`
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-microfrontend-reporting`
 
 <!-- toc -->
 
@@ -31,6 +31,7 @@ description: "Feature specification of microfrontend reporting: the reporter in 
   - [Report Receipt](#report-receipt)
   - [Marked Record Path](#marked-record-path)
   - [Microfrontend Limit](#microfrontend-limit)
+  - [Catalog Version Of A Payload](#catalog-version-of-a-payload)
 - [4. States (CDSL)](#4-states-cdsl)
   - [Reporter State Machine](#reporter-state-machine)
   - [Microfrontend Limit Notice State Machine](#microfrontend-limit-notice-state-machine)
@@ -65,6 +66,7 @@ description: "Feature specification of microfrontend reporting: the reporter in 
   - [Forwarding Through The Runtime](#forwarding-through-the-runtime)
   - [The Page-Close Hand-Over](#the-page-close-hand-over)
   - [The Random Walk Includes Microfrontend Records](#the-random-walk-includes-microfrontend-records)
+  - [The Catalog Version Of A Microfrontend](#the-catalog-version-of-a-microfrontend)
 - [6. Acceptance Criteria](#6-acceptance-criteria)
 
 <!-- /toc -->
@@ -84,7 +86,7 @@ A few terms used throughout:
 - The template wiring is code in the templates repository, not in this package. It creates the reporter in a microfrontend, binds its send function to a transport, gives it a function that returns the shell client's report context, registers the payload's schema with that transport, and in the shell registers a handler that calls the receiver.
 - A stamp is the generation and the page reference the reporter puts on a record when it makes it, from one call of the report-context function, the function the template wiring gives the reporter to read the shell's report context. A record the reporter cannot stamp is one for which no report context answered: the function is missing, throws, or returns no generation.
 - The protocol version is the payload's major version number. The reporter writes 1, and the receiver supports 1. An addition to the payload does not change it.
-- A payload is one batch from one reporter. Its fields are `protocol_version`, `namespace`, `mfe_entry_id` and `entries`; the receiver ignores every other top-level field. `protocol_version` is the protocol version, a positive integer. The namespace is the microfrontend's namespace, one segment as the declared-events feature defines it: 1 to 64 characters, a lower-case letter first, then lower-case letters, digits, `_` or `-`. `mfe_entry_id` is the entry identity: the microfrontend's identifier as registered with the runtime, without a version or an instance number. `entries` holds 1 to 100 entries.
+- A payload is one batch from one reporter. Its fields are `protocol_version`, `namespace`, `mfe_entry_id`, `entries` and the optional `catalog_version`; the receiver ignores every other top-level field. `protocol_version` is the protocol version, a positive integer. The namespace is the microfrontend's namespace, one segment as the declared-events feature defines it: 1 to 64 characters, a lower-case letter first, then lower-case letters, digits, `_` or `-`. `mfe_entry_id` is the entry identity: the microfrontend's identifier as registered with the runtime, without a version or an instance number. `entries` holds 1 to 100 entries.
 - An entry has the fields `kind`, `name`, `data`, `time_produced`, `generation` and `page`; the receiver ignores every other field of an entry. `kind` is `'package'` for a package-defined record or `'declared'` for a declared event. `data` is optional and is a record of named JSON-like values. `time_produced` is the time the reporter made the entry, in milliseconds since the epoch, read from the page's monotonic clock: `performance.timeOrigin + performance.now()`, rounded to a whole millisecond. `generation` is the generation of the entry's stamp, an integer from 0. `page` is the page reference of the entry's stamp, a string of the record identifier's form, or `null` when the stamp has none. The receiver treats a `page` that is missing, `undefined` or `null` alike, as no page reference. A payload carries no record identifier, no enrichment, and no consent or identity.
 - The microfrontend mark is a flag the receiver puts beside each record it accepts. It is not a record field. It travels with the record through the client and the events manager to the consent gate. Plugins, the collector queue, the dev inspector and connectors never see it. An accepted record's generation and page reference travel the same way, beside it and outside its fields.
 - The microfrontend limit is the consent gate's limit for marked records: up to 500, first in, first out by arrival at the gate. The shell limit, from the consent-gate feature, holds up to 1000 of the shell's own records.
@@ -92,11 +94,11 @@ A few terms used throughout:
 - A development notice is a console message that only the development build shows, through the dev inspector. A notice shown at most once per key keeps its keys in a list that exists only in the development build and holds at most 100 keys. Past that, no further notice of that kind is shown.
 
 The public names are:
-- The second entry point is `@gears-frontx/telemetry/reporter`. It exports `createTelemetryReporter(options)`, which returns a reporter with `record(name, data)`, `flush()` and `dispose()`. The options are `namespace`, `entryId`, `send(payload)`, `acceptsReportsSource` and `reportContext`.
+- The second entry point is `@gears-frontx/telemetry/reporter`. It exports `createTelemetryReporter(options)`, which returns a reporter with `record(name, data)`, `flush()` and `dispose()`. The options are `namespace`, `entryId`, `send(payload)`, `acceptsReportsSource`, `reportContext` and the optional `catalogVersion`, the catalog version of the microfrontend's declared events, which `cpt-frontx-telemetry-algo-microfrontend-reporting-catalog-version` defines.
 - `acceptsReportsSource` is a subscribe function. The reporter passes it a listener and gets back a function that removes the listener. The source calls the listener with each answer, `true` or `false`, and calls it at once with the latest answer if it has one.
 - `reportContext` is the report-context function. The reporter calls it with no argument once for each record it makes, for its stamp. A flow tracker it created also reads it through the reporter: a call made while an attempt is open reads it once to compare the generation, a `start()` reads it once more to take the generation, and a call other than `start()` made with no open attempt reads none, so a `start()` while an attempt is open reads it twice before the stamp of its record. It returns the shell client's report context, `{ generation, page }`. The option's type requires it. At runtime the reporter treats a missing one, one that throws and one that returns no generation as no report context.
 - The main entry exports `telemetryReportPayloadSchema`, the payload's JSON Schema as plain data, and the type `TelemetryReportPayload`. The client gains `receiveReport(payload)` and `reportContext()`.
-- A record the receiver accepts carries three fields beside the shell's own: `context_mfe_namespace`, `context_mfe_produced_time` and `context_mfe_attribution`, whose value `'declared'` says that the microfrontend stated the first two and nothing verified them. Its `caused_by_id`, which the navigation plugin sets, is the page reference its entry states, or absent when the entry states none.
+- A record the receiver accepts carries three fields beside the shell's own: `context_mfe_namespace`, `context_mfe_produced_time` and `context_mfe_attribution`, whose value `'declared'` says that the microfrontend stated the first two and nothing verified them. A declared event the receiver accepts also carries `context_catalog_version` when its payload carried a catalog version the receiver kept, declared by the microfrontend like the namespace. Its `caused_by_id`, which the navigation plugin sets, is the page reference its entry states, or absent when the entry states none.
 
 The client's `acceptsReports()` method and the value it returns are specified by the connector-delivery feature: one value fixed at construction, true in the state with a connector, in the delivery-suppression mode and in development builds, and false otherwise. This feature reads it and adds nothing to it. The client's `reportContext()` is specified here.
 
@@ -112,8 +114,9 @@ Limits, each with its consequence. They are stated here and not removed by this 
 Out of scope, and touched only where a step meets them:
 - The interaction recorders and error capture. The interaction-error-events feature brings the reporter's dialog, action and error calls, their names in the receiver's fixed list of package-defined names, and the field allowlist for each of those kinds.
 - The flow tracker. The flow-events feature brings the reporter's flow tracker, the flow names in the fixed list and their field allowlists. This feature gives that tracker its read of the generation.
-- What starts a generation. The consent-gate feature keeps the generation and starts a new one on every reset and every applied denial. Whether an `identify` of a different user counts as a reset is not decided here. This feature carries the generation and checks it.
-- The catalog version a payload can carry for its declared events, and the naming rule for declared event names. They are not part of this feature's payload.
+- What starts a generation. The consent-gate feature keeps the generation and starts a new one on every reset, the one an `identify` of a different user implies included, and every applied denial. This feature carries the generation and checks it.
+- The naming rule for declared event names, which the declared-events feature owns. The receiver checks neither the letter case nor the order of a declared name, so a badly named event is still delivered.
+- The 2 KB cap the consent gate applies again to a microfrontend record after enrichment, which the consent-gate feature owns. This feature caps an entry's data before the record is made.
 - The names in the fixed list. The receiver drops a package-defined entry whose name the list does not hold as an unknown name, on its own and not the whole payload.
 - The template wiring. Registering the transport and the payload schema, the shell handler that calls the receiver, the accepts-reports signal in the shell's base domains, and making the shell client's report context reachable from a microfrontend all live in the templates repository. This package offers `reportContext()` on the client and requires a report-context function in the reporter.
 - Verifying which microfrontend sent a record. The runtime gives a handler no authenticated sender identity, so attribution is declared only.
@@ -482,7 +485,7 @@ The client's internal record path for the receiver. No public client method offe
 **Output**: One record built, enriched and handed on as any record from a surface this design adds, with the mark, the generation and the page reference beside it until the consent gate
 
 **Steps**:
-1. [x] - `p1` - Build the record call from the name, the data, `context_mfe_namespace` set to the payload's namespace, `context_mfe_produced_time` set to the entry's production time, and `context_mfe_attribution` set to `'declared'`, for every accepted entry. Nothing else from the entry or the payload reaches the record - `inst-mr-build-call`
+1. [x] - `p1` - Build the record call from the name, the data, `context_mfe_namespace` set to the payload's namespace, `context_mfe_produced_time` set to the entry's production time, and `context_mfe_attribution` set to `'declared'`, for every accepted entry. Nothing else from the entry or the payload reaches the record at this step; `cpt-frontx-telemetry-algo-microfrontend-reporting-catalog-version` adds a declared entry's catalog version right after it - `inst-mr-build-call`
 2. [x] - `p1` - Pass the call, the mark, the entry's generation and its page reference to the events manager as a call from a surface this design adds. The generation and the page reference stay beside the record and never become record fields. The record path assigns the record identifier and the trigger time after these fields, as steps `inst-normalize-params` to `inst-apply-identity-last` of `cpt-frontx-telemetry-algo-event-collection-record-build` say, so the reported time never replaces the trigger time - `inst-mr-pass`
 3. [x] - `p1` - Run `cpt-frontx-telemetry-algo-connector-delivery-record-handoff`. Enrichment is contained, using `cpt-frontx-telemetry-algo-declared-events-contained-enrichment`. The collector queue and the dev inspector receive the record without the mark - `inst-mr-handoff`
 4. [x] - `p1` - At step `inst-rgen-stamp` of `cpt-frontx-telemetry-algo-consent-gate-record-generation`, the events manager keeps the generation passed with the call beside the record, in place of reading the current one. The other steps of that algorithm apply as they are, so the consent gate drops the record on arrival when a reset or a denial started a new generation after the receiver checked the entry - `inst-mr-generation`
@@ -508,6 +511,25 @@ This attaches to `cpt-frontx-telemetry-algo-consent-gate-hold` and runs at its s
       1. [x] - `p1` - Show one development notice that the consent hold's microfrontend limit of 500 records is full and the oldest microfrontend records are being dropped - `inst-ml-notice`
 2. [x] - `p1` - Add the copy at the end of the hold, keeping one arrival order across both limits, with its mark kept inside the gate so the limit can count it, and with the generation the record carries kept beside it, as `cpt-frontx-telemetry-algo-consent-gate-record-generation` defines - `inst-ml-add`
 3. [x] - `p1` - **RETURN** nothing; the hold algorithm's shell steps are skipped for this copy, and the production build shows no notice - `inst-ml-return`
+
+### Catalog Version Of A Payload
+
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-catalog-version`
+
+The catalog version is one string for every event the microfrontend declares in one build, which the declared-events feature defines for the shell. The reporter checks nothing about it, as it checks no other value; the receiver does. It is declared by the microfrontend, like the namespace, and is not verified. The reporter's part runs at step `inst-ho-build` of `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over`. The receiver's part runs once per payload after step `inst-pc-ignore-unknown` of `cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check`, and for each accepted declared entry right after step `inst-mr-build-call` of `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record`. A payload with no catalog version is valid, and its records carry none. An older receiver ignores the field as an unknown one.
+
+**Input**: The reporter's `catalogVersion` option; on the shell, a payload that passed its check and each of its accepted entries
+
+**Output**: Every payload carrying `catalog_version` when the option was given; each accepted declared entry's record carrying `context_catalog_version` with a version the receiver kept, or none
+
+**Steps**:
+1. [ ] - `p1` - **IF** the reporter was created with `catalogVersion`, put it as given on every payload it builds, in the field `catalog_version`. **ELSE** build the payload without that field - `inst-cvp-reporter`
+2. [ ] - `p1` - On the shell, read the payload's `catalog_version` once - `inst-cvp-read`
+3. [ ] - `p1` - **IF** it is a string of at most 32 characters, keep it for this payload - `inst-cvp-keep`
+4. [ ] - `p1` - **ELSE IF** it is a string longer than 32 characters, keep none for this payload, and raise a development notice that names the namespace and says the catalog version is over its 32-character limit and is left off, at most once for each namespace, within the 100-key limit of `cpt-frontx-telemetry-dod-microfrontend-reporting-dev-notices`. The payload's records are kept - `inst-cvp-too-long`
+5. [ ] - `p1` - **ELSE** the field is absent or is not a string: keep none for this payload - `inst-cvp-none`
+6. [ ] - `p1` - For each accepted entry of kind `'declared'`, **IF** a catalog version is kept for its payload, add `context_catalog_version` with it to the record call built at step `inst-mr-build-call`. **ELSE** add nothing. An entry of kind `'package'` never carries it - `inst-cvp-stamp`
+7. [ ] - `p1` - **RETURN** nothing; the receipt goes on as it is - `inst-cvp-return`
 
 ## 4. States (CDSL)
 
@@ -1040,6 +1062,20 @@ The seeded random-walk test **MUST** make records in a microfrontend through a r
 **Touches**:
 - Entities: `Record`, `Generation`
 
+### The Catalog Version Of A Microfrontend
+
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-catalog-version`
+
+The reporter **MUST** accept an optional `catalogVersion` and put it on every payload as `catalog_version`. The payload schema **MUST** allow `catalog_version` as an optional string with no length rule, and the type `TelemetryReportPayload` **MUST** gain it as an optional field. The receiver **MUST** stamp a catalog version of at most 32 characters on every declared entry it accepts from that payload, as `context_catalog_version`, and on no package-defined entry. It **MUST** leave off a longer one, with a development notice at most once for each namespace, and keep the payload's records. The reporter entry **MUST** stay within the size limit of `cpt-frontx-telemetry-dod-microfrontend-reporting-size` with this option.
+
+**Verification**: Unit tests with a reporter whose send function keeps each payload assert that `catalog_version` is on every payload when the option is given and absent otherwise. Unit tests on the receiver with a test connector assert that a declared entry of a payload with `catalog_version: 'v7'` carries `context_catalog_version: 'v7'`, that a dialog entry of the same payload carries none, that a payload without the field gives no version, that a 32-character version is stamped, and that a 33-character version is left off with the records still delivered and one notice under the development build-kind value for two such payloads of one namespace. Schema tests with ajv assert that a payload with `catalog_version` passes and one without it passes. The reporter's size check passes.
+
+**Implements**:
+- `cpt-frontx-telemetry-algo-microfrontend-reporting-catalog-version`
+
+**Touches**:
+- Entities: `ReportPayload`, `Record`
+
 ## 6. Acceptance Criteria
 
 - [x] `@gears-frontx/telemetry/reporter` is built to both module formats with declarations, imports neither the client, the events manager, the consent gate, a connector nor the receiver, and passes a size check whose limit is 1400 bytes, minified and gzipped.
@@ -1067,3 +1103,4 @@ The seeded random-walk test **MUST** make records in a microfrontend through a r
 - [x] A development build shows the microfrontend limit notice at most once for each period in which consent is unknown, and the receiver's notices; a production build shows none.
 - [x] An integration test through the real runtime and type system shows a declared event reaching a shell connector, pending records delivered by the flush inside unmount, and a silent reporter when the shell does not accept reports.
 - [x] A browser end-to-end test measures the page-close hand-over.
+- [ ] A reporter created with a catalog version puts it on every payload, and the receiver stamps a version of at most 32 characters on the microfrontend's declared events only; a longer one is left off with a development notice and the records are kept.

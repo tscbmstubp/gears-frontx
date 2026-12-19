@@ -1,10 +1,10 @@
 ---
-description: Feature specification of the telemetry consent gate: the consent state and its two options, the effective state, the pending list and its scheduled release in portions, the immediate path, the pause, identify and identity reset under consent, record generations, the start-time consent pass, the page-hide pass, the re-grant field removal, and the destroy drop.
+description: Feature specification of the telemetry consent gate: the consent state and its two options, the effective state, the pending list and its scheduled release in portions, the immediate path, the pause, identify and identity reset under consent, the reset an identify of a different user implies, record generations, the data cap on records from declared calls, the start-time consent pass, the page-hide pass, the re-grant field removal, and the destroy drop.
 ---
 
 # Feature: Consent Gate And Identity Under Consent
 
-- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-consent-gate`
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-consent-gate`
 
 <!-- toc -->
 
@@ -16,6 +16,7 @@ description: Feature specification of the telemetry consent gate: the consent st
 - [2. Actor Flows (CDSL)](#2-actor-flows-cdsl)
   - [Application Sets Consent](#application-sets-consent)
   - [Application Identifies And Resets The User](#application-identifies-and-resets-the-user)
+  - [Application Identifies A Different User](#application-identifies-a-different-user)
   - [Connector Author Reads Consent And Identity Changes](#connector-author-reads-consent-and-identity-changes)
 - [3. Processes / Business Logic (CDSL)](#3-processes--business-logic-cdsl)
   - [Effective Consent State](#effective-consent-state)
@@ -30,11 +31,13 @@ description: Feature specification of the telemetry consent gate: the consent st
   - [Time A Denial Ended](#time-a-denial-ended)
   - [Identity Through The Gate](#identity-through-the-gate)
   - [Identity Reset](#identity-reset)
+  - [Identify Of A Different User](#identify-of-a-different-user)
   - [Start-Time Consent Pass](#start-time-consent-pass)
   - [Destroy Drop](#destroy-drop)
   - [Re-Grant Field Removal](#re-grant-field-removal)
   - [Generation](#generation)
   - [The Generation A Record Carries](#the-generation-a-record-carries)
+  - [Declared-Call Data Cap](#declared-call-data-cap)
 - [4. States (CDSL)](#4-states-cdsl)
   - [Consent State Machine](#consent-state-machine)
   - [Re-Grant Marker State Machine](#re-grant-marker-state-machine)
@@ -69,6 +72,9 @@ description: Feature specification of the telemetry consent gate: the consent st
   - [The Page-Hide Pass](#the-page-hide-pass)
   - [Records Of An Older Generation Are Never Passed](#records-of-an-older-generation-are-never-passed)
   - [The Random Walk Checks Generations](#the-random-walk-checks-generations)
+  - [An Identify Of A Different User Is A Reset](#an-identify-of-a-different-user-is-a-reset)
+  - [Declared Calls Carry At Most 2 KB Of Data](#declared-calls-carry-at-most-2-kb-of-data)
+  - [The Random Walk Identifies Three Users](#the-random-walk-identifies-three-users)
 - [6. Acceptance Criteria](#6-acceptance-criteria)
 
 <!-- /toc -->
@@ -97,7 +103,11 @@ A few terms used throughout:
 - The tab-set state is the last state the application set in this tab through `setConsent` after start. It equals the set state, except during a pause, where a grant or unknown is kept only as the tab-set state until the pause ends. The effective-state algorithm reads the set state, never the tab-set state.
 - The write line is the first-in, first-out queue of this tab's consent writes, run one after the other in call order.
 - While destroy runs its consent check and its page-hide pass, the client counts as closing, from before that check until the pass has ended: a denial or a reset the check finds is applied, and the rules that stop delivery for a destroyed client apply only after that pass has ended.
-- The generation is a number the gate keeps for one page load, from 0, `cpt-frontx-telemetry-algo-consent-gate-generation`. A reset the gate applies and a denial it applies each start a new generation: the number goes up by one and the pending list is emptied. A reset the gate applies is the application's own `resetIdentity()`, or one the consent check or the consent write found. A denial it applies is a change of the effective state to denied, whoever found it: set in this tab, also during a pause, or a denial the consent check or the consent write finds this tab missed. A denial that leaves the effective state as it is, the state the read at start gives, a grant, unknown, a pause and its end start none. The gate and its generation exist in every client, one without application connectors included, so `resetIdentity()` starts a generation there too. In a client without application connectors consent does not govern the collector, so a denial there starts no generation. A record carries the generation it was made in, beside it and outside its fields, as `cpt-frontx-telemetry-algo-consent-gate-record-generation` defines. A record made before start is kept from connectors, so its generation is never compared. A record whose generation is not the current one is of an older generation: the gate drops it wherever it finds it and never passes it, with the next user's identity or without one, as [ADR/0004](../../ADR/0004-record-generations.md) decides.
+- The generation is a number the gate keeps for one page load, from 0, `cpt-frontx-telemetry-algo-consent-gate-generation`. A reset the gate applies and a denial it applies each start a new generation: the number goes up by one and the pending list is emptied. A reset the gate applies is the application's own `resetIdentity()`, the one a different-user identify implies, or one the consent check or the consent write found. A denial it applies is a change of the effective state to denied, whoever found it: set in this tab, also during a pause, or a denial the consent check or the consent write finds this tab missed. A denial that leaves the effective state as it is, the state the read at start gives, a grant, unknown, a pause and its end start none. The gate and its generation exist in every client, one without application connectors included, so `resetIdentity()` starts a generation there too. In a client without application connectors consent does not govern the collector, so a denial there starts no generation. A record carries the generation it was made in, beside it and outside its fields, as `cpt-frontx-telemetry-algo-consent-gate-record-generation` defines. A record made before start is kept from connectors, so its generation is never compared. A record whose generation is not the current one is of an older generation: the gate drops it wherever it finds it and never passes it, with the next user's identity or without one, as [ADR/0004](../../ADR/0004-record-generations.md) decides.
+- The known user is the identifier the shipped user-info path stamps at the moment an `identify` call is made, before that call stamps anything. `identify` sets it at the call and a reset clears it at the call, whether the reset is the application's own, one a different-user identify implies, or one the consent check or the consent write found from another tab. A denial, direct or missed, a pause and its end leave it as it is: the shipped path keeps stamping it, and the re-grant field removal keeps the user fields off records until an identity is passed again. The user-info manager keeps it in memory only, so after a page load the client knows no user until the application calls `identify`. Before start, during a pause, in a locked gate and in a client without application connectors it is set and cleared in the same way, because the stamp changes at the call and is never queued. An `identify` that waits behind a running gate operation, or that a connector handler or the consent source makes, is compared with the known user at the call, which already reflects every earlier call, queued or not. Two identifiers are the same user when they are strictly equal, so the number `1` and the string `'1'` are different users.
+- A different-user identify is an `identify(id)` call made while a user is known, with an `id` that is not the known user. It counts as the application's own `resetIdentity()` followed by `identify(id)`, `cpt-frontx-telemetry-algo-consent-gate-different-user`. An `identify` while no user is known, the first one after a page load or after a reset included, and an `identify` of the known user again, are not resets.
+- A declared call is a recording call on a surface this design adds: the typed record call, the interaction recorders, a flow tracker in the shell, error capture, its window listeners included, and the microfrontend receiver's record path. The shipped `logEvent`, a plugin's event logger and the shipped automatic capture are not declared calls. The declared-call mark is a flag the events manager keeps beside a record made through a declared call, outside its fields, as it keeps the generation; no plugin, hook, collector or connector sees it.
+- The data cap is 2048 bytes for the data of a record with the declared-call mark, serialized as JSON and measured in UTF-8 bytes, `cpt-frontx-telemetry-algo-consent-gate-data-cap`. It is the cap the microfrontend receiver applies to an entry, applied again by the gate to every record from a declared call, the shell's own included.
 - The denied-end time is the time, on the page's monotonic clock as milliseconds since the epoch (`performance.timeOrigin + performance.now()`, rounded to a whole millisecond), at which the effective state last changed from denied to granted or unknown. The gate has none while its effective state has never stopped being denied. The microfrontend receiver reads it through the gate's internal accessor and drops a reported record produced at or before it, so a record a microfrontend made while consent was denied, or before a denial, does not reach a connector after a later grant. It is not part of the public API.
 - A frozen copy is the JSON-like deep copy of a record, locked against change, that the connector-delivery stage makes. Connector dispatch is the part that calls every connector's handlers.
 - The user fields are the top-level record keys `context_user_id`, `context_user_distinct_id`, `context_user_email`, `context_user_username`, `context_user_first_name` and `context_user_last_name`. The key `context_user_data` is not one of them.
@@ -119,9 +129,8 @@ Out of scope, and touched only where a step meets them:
 - Reading and storing the consent answer, the markers, the consent check, the backup check and the locked gate. The consent-source feature defines them; the gate takes what the check applies.
 - Flow attempts. A flow tracker in the shell reads the generation through the client on every call, and an attempt started in an earlier generation ends with no record. That is owned by `cpt-frontx-telemetry-featstatus-flow-events`.
 - The generation and the page reference a microfrontend record carries, which its reporter stamps from the shell's report context, the client's `reportContext()`, and the receiver's drop of an entry of an older generation. These are owned by `cpt-frontx-telemetry-featstatus-microfrontend-reporting`. Here a microfrontend record reaches the gate with the generation its reporter stamped, and the gate applies the same rules to it.
-- The `onIdentityCleared` callback, and an `identify` with a user other than the one the client knows, which counts as a reset.
-- The 2 KB cap on the data of a record from a declared call.
-- The connector duties on a denial, a cleared identity and unknown, which the connector contract states.
+- The `onIdentityCleared` callback after a denial or a reset that did not come from a call in this tab. The consent-source feature defines it beside the consent check and the consent write that find such a change.
+- The duties a connector has on a denial, on a cleared identity and on unknown. The connector contract states them, and the connector-delivery feature owns that contract's text.
 - Measurements. Nothing calls a connector's handler for a measurement.
 - Asking for consent. The application does it.
 - The other open tabs: the channel and the messages belong to the tab-sync feature. The gate only applies what the client's consent check applies.
@@ -132,7 +141,7 @@ Not applicable to this feature:
 - Rollout and rollback: the gate applies only in a client with application connectors, and a client without them delivers as shipped, so there is nothing to switch on in stages.
 - Sending: the gate passes records to connectors and sends nothing itself; each connector sends to its own backend.
 - Persistence: the gate keeps the pending list, the generation and the held and kept identity in memory only, and stores nothing. The identifier store and the consent write own what is stored.
-- Performance: a record costs one effective-state read, one generation comparison, one copy and at most one dispatch call per connector on the immediate path; a release passes at most 100 records in one task, and the pending list holds at most 1000 shell records and 500 microfrontend records.
+- Performance: a record costs one effective-state read, one generation comparison, one copy, one serialization of its data when it comes from a declared call, and at most one dispatch call per connector on the immediate path; a release passes at most 100 records in one task, and the pending list holds at most 1000 shell records and 500 microfrontend records.
 - Compliance: no record and no set identity reaches a connector while consent is not effectively granted, during a pause, or in a locked gate. No record made before a reset or an applied denial reaches a connector after it.
 
 ### 1.2 Purpose
@@ -233,6 +242,35 @@ The consent rules of this feature are step `inst-pass-at-once` of `cpt-frontx-te
 3. [x] - `p1` - Application calls `resetIdentity()`; system runs `cpt-frontx-telemetry-algo-consent-gate-identity-reset` through `cpt-frontx-telemetry-algo-consent-gate-operation-queue` - `inst-idr-reset`
 4. [x] - `p1` - In a client with application connectors whose gate is not locked, the client stores the reset marker the call made through the consent write, as the consent-source feature defines - `inst-idr-reset-write`
 5. [x] - `p1` - **RETURN** the client from `identify`, as shipped, and nothing from `resetIdentity` that can be awaited - `inst-idr-return`
+
+### Application Identifies A Different User
+
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-consent-gate-different-user`
+
+**Actor**: `cpt-frontx-telemetry-actor-application-developer`
+
+**Realizes**: `cpt-frontx-telemetry-seq-connector-delivery-under-consent`
+
+**Success Scenarios**:
+- User A signs out and user B signs in, and the application calls `identify('b')` without calling `resetIdentity()` first. The client knows `'a'`, so the call counts as a reset followed by the identify. The development build shows one notice. A new generation starts, which empties the pending list and ends an open flow attempt. Connectors receive the cleared identity change, and then `'b'` as the consent state allows. No record made while `'a'` was the known user reaches a connector after the call: not one that waits in the pending list, not one a microfrontend's reporter still holds, and not one of a flow attempt started before the call.
+- In a client with application connectors whose gate is not locked, the identifier store replaces the session and the device identifier and stays unsettled until the reset is stored. The client stores a new reset marker through the consent write, and tab sync announces a reset after the write, as for `resetIdentity()`.
+- The application calls `identify('a')` after anonymous use, or calls `identify('a')` again while `'a'` is the known user. Nothing is reset, no generation starts, no notice is shown and nothing is written.
+- The page loads again. The client knows no user, so the first `identify` is not a reset, whatever user the page load before identified.
+- The application's `onIdentityCleared` callback, after a reset from another tab, calls `identify('b')`. The reset cleared the known user, so the call is not a reset and passes `'b'` as the consent state allows.
+
+**Error Scenarios**:
+- The call is made before start: the implied reset starts a generation, clears the kept identity and passes nothing; it joins the resets called before start, which give one write after the start pass. `'b'` is kept for the start pass.
+- The call is made while the gate is paused: the implied reset takes effect at once and in full, as a reset during a pause does, and `'b'` is kept until the pause ends.
+- The gate is locked: the stamp moves to `'b'`, a generation starts and the identifier store makes a new pair in memory. Nothing reaches connectors after the start pass, and nothing is written or announced.
+- The client has no application connector: the stamp moves to `'b'` and a generation starts, which ends an open flow attempt and clears the page reference. The collector queue keeps the records already in it, as for `resetIdentity()` in such a client.
+- A connector handler makes the call, or the call waits behind a running gate operation: the stamp moves at the call, and the reset and then the identify run right after the running operation. The waiting reset closes delivery at once. A reset a handler asked for is stored and not announced.
+- The call is made after destroy: it is ignored, as any call after destroy.
+
+**Steps**:
+1. [ ] - `p1` - Application calls `identify(id)` while a user is known and `id` is not that user - `inst-du-call`
+2. [ ] - `p1` - System runs `cpt-frontx-telemetry-algo-consent-gate-different-user`, which clears the stamp, stamps `id`, and runs a reset and then the identity rules for `id` through `cpt-frontx-telemetry-algo-consent-gate-operation-queue` - `inst-du-run`
+3. [ ] - `p1` - In a client with application connectors whose gate is not locked, the client stores the implied reset through the consent write, as for `resetIdentity()`, and tab sync announces a reset after the write unless a connector handler made the call, as the consent-source and tab-sync features define - `inst-du-write`
+4. [ ] - `p1` - **RETURN** the client from `identify`, as shipped - `inst-du-return`
 
 ### Connector Author Reads Consent And Identity Changes
 
@@ -536,6 +574,27 @@ A reset carries no identity, so after start the gate passes it whatever the cons
     1. [x] - `p1` - Pass nothing; a locked gate's connectors receive no identity change after the start pass - `inst-rst-nothing`
 13. [x] - `p1` - **RETURN** nothing; a passed cleared identity change does not lower the re-grant marker, which only a passed set identity lowers - `inst-rst-return`
 
+### Identify Of A Different User
+
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-gate-different-user`
+
+This attaches to `identify(id)` at step `inst-q-run-stamp` of `cpt-frontx-telemetry-algo-consent-gate-operation-queue`, before the shipped stamping. It runs in every client, one without application connectors included, as `resetIdentity()` does. The reset it implies is the application's own reset in every rule of this feature and of the identifier-storage, consent-source and tab-sync features: it starts a generation, makes a reset marker, is stored through the consent write and announced as any own reset is, and leaves the identifier store unsettled until it is stored.
+
+**Input**: An `identify(id)` call, and the known user at the call
+
+**Output**: For an `identify` that is not a reset, nothing beyond the shipped stamping and the identity rules. For a different-user identify, the stamp cleared and set to `id`, and a reset and then the identity rules for `id`, run or queued in that order
+
+**Steps**:
+1. [ ] - `p1` - Read the known user from the user-info manager, before anything is stamped - `inst-du-read-known`
+2. [ ] - `p1` - **IF** no user is known, or `id` is strictly equal to the known user - `inst-du-check-same`
+   1. [ ] - `p1` - Go on as `identify` does without this algorithm: stamp `id` at step `inst-q-run-stamp`, and run `cpt-frontx-telemetry-algo-consent-gate-identity-through-gate` through the operation queue. No generation starts, no notice is shown and nothing is written - `inst-du-not-reset`
+   2. [ ] - `p1` - **RETURN** nothing - `inst-du-return-same`
+3. [ ] - `p1` - **IF** the build is the development build, show one development notice that an `identify` of a user other than the known one was taken as a reset - `inst-du-notice`
+4. [ ] - `p1` - At the call, and not queued, clear the stamp through the user-info manager's `clear`, as step `inst-q-run-stamp` does for `resetIdentity()`, and then stamp `id`, so a record built after the call carries `id` and never the earlier user - `inst-du-restamp`
+5. [ ] - `p1` - Through `cpt-frontx-telemetry-algo-consent-gate-operation-queue`, run a reset and then the identity rules for `id`, in that order: first `cpt-frontx-telemetry-algo-consent-gate-identity-reset` as the application's own `resetIdentity()` call, whose stamp was cleared at step `inst-du-restamp`, and then `cpt-frontx-telemetry-algo-consent-gate-identity-through-gate` for `id`. When a gate operation is running, both are queued, one after the other. When a connector handler made the call, the reset is marked as asked by a handler, so the consent write stores it and tab sync does not announce it - `inst-du-queue`
+6. [ ] - `p1` - Treat the queued reset as a reset in every rule that reads the queue. While it waits it closes delivery, as step `inst-do-check-waiting` of `cpt-frontx-telemetry-algo-consent-gate-delivery-open` does for a reset, also in the page-hide pass inside destroy. Past the queue's limit of 100 calls it counts as a reset for step `inst-q-limit-last-consent`, and the identify after it is dropped as every `identify` past the limit is - `inst-du-queue-rules`
+7. [ ] - `p1` - **RETURN** nothing; `identify` returns the client, as shipped - `inst-du-return`
+
 ### Start-Time Consent Pass
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-gate-start-pass`
@@ -600,7 +659,7 @@ The reason this exists: the shipped user-info path may still stamp the identifie
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-gate-generation`
 
-The gate keeps one generation for the page load, starting at 0 when the client is created. Two steps start a new one: step `inst-chg-new-generation` of `cpt-frontx-telemetry-algo-consent-gate-consent-change`, on a change of the effective state to denied, whoever found the denial, and step `inst-rst-strip-held` of `cpt-frontx-telemetry-algo-consent-gate-identity-reset`, on every reset the client applies: its own, or one its consent check or its consent write found. Each runs inside a gate operation, so a call a connector handler makes during it waits and runs under the new generation. A grant, a change to unknown, a pause and its end start none. A denial that leaves the effective state as it is starts none, and the state the read at start gives starts none either, because the gate takes it as its set state without a consent change. The gate exists in every client, so a client without application connectors keeps a generation too, and its `resetIdentity()` starts one; a denial there starts none, because consent does not govern its collector. An `identify` of a user other than the one the client knows counts as a reset, as the DESIGN's client component states; this feature does not define that rule.
+The gate keeps one generation for the page load, starting at 0 when the client is created. Two steps start a new one: step `inst-chg-new-generation` of `cpt-frontx-telemetry-algo-consent-gate-consent-change`, on a change of the effective state to denied, whoever found the denial, and step `inst-rst-strip-held` of `cpt-frontx-telemetry-algo-consent-gate-identity-reset`, on every reset the client applies: its own, or one its consent check or its consent write found. Each runs inside a gate operation, so a call a connector handler makes during it waits and runs under the new generation. A grant, a change to unknown, a pause and its end start none. A denial that leaves the effective state as it is starts none, and the state the read at start gives starts none either, because the gate takes it as its set state without a consent change. The gate exists in every client, so a client without application connectors keeps a generation too, and its `resetIdentity()` starts one; a denial there starts none, because consent does not govern its collector. A different-user identify starts one through step `inst-rst-strip-held` as well, because `cpt-frontx-telemetry-algo-consent-gate-different-user` runs that algorithm as the application's own reset.
 
 The generation is not a record field. Each record carries it beside the record, outside its fields, as the microfrontend mark travels, so the frozen copy a connector receives does not carry it.
 
@@ -629,6 +688,29 @@ This attaches to `cpt-frontx-telemetry-algo-connector-delivery-record-handoff`. 
 2. [x] - `p1` - Carry it with the record through enrichment, and hand it with the record to the consent gate's stage at step `inst-hand-toward-connectors` of `cpt-frontx-telemetry-algo-connector-delivery-record-handoff`, which passes it to `cpt-frontx-telemetry-algo-consent-gate-apply-rules`. A record that a reset or a denial overtakes after it was built, such as one the consent check at step `inst-rules-stale-check` of those rules applies, keeps its older generation and is dropped at step `inst-rules-check-generation` - `inst-rgen-carry`
 3. [x] - `p1` - Keep it beside the frozen copy in the pending list, as step `inst-hold-add` of `cpt-frontx-telemetry-algo-consent-gate-hold` says. Dispatch passes the copy without it, so no connector receives the generation - `inst-rgen-keep`
 4. [x] - `p1` - **RETURN** nothing - `inst-rgen-return`
+
+### Declared-Call Data Cap
+
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-gate-data-cap`
+
+The events manager sets the declared-call mark when it builds a record, as it sets the generation, and the gate's stage takes it beside the record. The check runs inside `cpt-frontx-telemetry-algo-consent-gate-apply-rules`, right after step `inst-rules-copy` and before step `inst-rules-strip`, so it measures only a record the rules then pass or keep pending. A record the rules drop for its generation, for the pause or for the consent state is never measured and raises no notice. Where no connector has a handler for a record, the stage returns at its first step, so nothing is measured; a client without application connectors is such a client, and its records reach only the collector queue. The receiver applies the same cap to a microfrontend entry before the record is made, at step `inst-ec-measure` of `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`; the gate measures the enriched record again, because a plugin can add to its data. The shipped `logEvent`, a plugin's event logger and the shipped automatic capture are outside the cap: their records carry no mark.
+
+**Input**: A record built by the events manager; at the check, the frozen copy the rules have just made and the declared-call mark beside the record
+
+**Output**: The copy going on to `inst-rules-strip`, or dropped with a development notice
+
+**Steps**:
+1. [ ] - `p1` - When the events manager builds a record from a declared call, keep the declared-call mark beside it, outside its fields, as step `inst-rgen-stamp` of `cpt-frontx-telemetry-algo-consent-gate-record-generation` keeps the generation. A record from the shipped `logEvent`, from a plugin's event logger or from the shipped automatic capture gets no mark. No plugin, hook, collector or connector sees the mark, and no plugin can set or change it - `inst-cap-mark`
+2. [ ] - `p1` - Carry the mark with the record through enrichment, and hand it to the consent gate's stage with the record and its generation at step `inst-hand-toward-connectors` of `cpt-frontx-telemetry-algo-connector-delivery-record-handoff` - `inst-cap-carry`
+3. [ ] - `p1` - **IF** the record has no declared-call mark - `inst-cap-check-mark`
+   1. [ ] - `p1` - Go on to step `inst-rules-strip` without measuring - `inst-cap-skip`
+4. [ ] - `p1` - **ELSE** serialize the `data` of the frozen copy as JSON and count its UTF-8 bytes. Absent data measures 0 bytes. The copy holds JSON-like values only, so no `toJSON` method runs - `inst-cap-measure`
+   1. [ ] - `p1` - **IF** the data measures more than 2048 bytes - `inst-cap-check-over`
+      1. [ ] - `p1` - Drop the copy: it is neither passed nor kept pending - `inst-cap-drop`
+      2. [ ] - `p1` - **IF** the build is the development build, show one development notice for this record, naming its event name and saying that its data is over 2048 bytes - `inst-cap-notice`
+      3. [ ] - `p1` - **RETURN** nothing from the rules - `inst-cap-return-dropped`
+   2. [ ] - `p1` - **ELSE** go on to step `inst-rules-strip`; data of exactly 2048 bytes goes on - `inst-cap-go-on`
+5. [ ] - `p1` - **RETURN** nothing - `inst-cap-return`
 
 ## 4. States (CDSL)
 
@@ -1136,6 +1218,52 @@ The seeded random-walk test **MUST** check that no record made before a reset or
 **Touches**:
 - Entities: `Record`, `Generation`
 
+### An Identify Of A Different User Is A Reset
+
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-gate-different-user`
+
+An `identify(id)` call made while a user is known, with an `id` that is not strictly equal to the known user, **MUST** count as the application's own `resetIdentity()` followed by `identify(id)`, with one development notice. The stamp **MUST** be cleared and set to `id` at the call. The reset **MUST** start a new generation, empty the pending list, drop the held and the kept identity, and after start pass the cleared identity change before `id` is passed, whatever the consent state and also while the gate is paused; in a client with application connectors whose gate is not locked it **MUST** make a reset marker, be stored through the consent write, leave the identifier store unsettled until it is stored, and be announced after the write unless a connector handler made the call. An `identify` while no user is known, which includes the first one after a page load or a reset, and an `identify` of the known user again, **MUST NOT** start a generation, show the notice or write anything. The known user **MUST** be the identifier the shipped user-info path stamps at the call: a reset clears it, a denial and a pause leave it as it is, and a page load starts with none. No record made while one user was known **MUST** reach a connector after an `identify` of another, with the next user's identity or without one.
+
+**Verification**: Unit tests with a test connector. A shell record made under `identify('a')` waits in the pending list, under unknown and under a grant behind an outstanding consent write; `identify('b')` follows, then a grant; the test asserts the record never reaches the connector. A microfrontend record made through a reporter wired to the client's `reportContext()` under `'a'` is handed over after `identify('b')`, and the test asserts it never reaches the connector. A flow attempt started in the shell under `'a'` gets `stepViewed` after `identify('b')`, and the test asserts that call records nothing; the same with a reporter's tracker in a microfrontend. Under a grant, the connector's call log shows the cleared identity change and then `'b'`, both before the `identify` call returns. `identify('a')` after anonymous use, and `identify('a')` twice, are asserted to leave the generation as it was, read through the gate's internal accessor, to pass no cleared identity and to call the fake writer for nothing. Across a reload: a client on the fake source and writer identifies `'a'` and is destroyed; a second client on the same storage and stored answer starts and calls `identify('b')`, and the test asserts no generation change, no cleared identity, no writer call and no notice. Further tests cover the rule before start, where nothing reaches the connector until the start pass and one write follows it; during a pause, where the cleared identity reaches the connector inside the call and `'b'` only after the pause ends under a grant; in each locked-gate cause, where the connector receives no identity change and the writer is not called; in a client without application connectors, where the generation goes up; from a connector's record handler, where the record goes to no later connector and the reset is written and not announced; with `identify(1)` after `identify('1')`, which is a reset; and under both build-kind values, one notice under the development value and none under the production value. A test with the storage stand-in asserts that the store writes no pair between the call and the write that stores the reset marker.
+
+**Implements**:
+- `cpt-frontx-telemetry-flow-consent-gate-different-user`
+- `cpt-frontx-telemetry-algo-consent-gate-different-user`
+
+**Touches**:
+- Entities: `Record`, `Connector`, `Generation`, `Consent state`
+
+### Declared Calls Carry At Most 2 KB Of Data
+
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-gate-data-cap`
+
+The events manager **MUST** keep the declared-call mark beside every record from a declared call, and beside no other record. The consent gate **MUST** measure the data of a marked record that it then passes or keeps pending, serialized as JSON in UTF-8 bytes, after it has made the frozen copy, and **MUST** drop a record whose data is over 2048 bytes, with one development notice for each such record in the development build and none in the production build. A record of exactly 2048 bytes **MUST** go on. A record the rules drop for another reason **MUST NOT** be measured. Records from the shipped `logEvent`, a plugin's event logger and the shipped automatic capture **MUST NOT** be capped.
+
+**Verification**: Unit tests with a test connector under a grant. A typed record call with data of exactly 2048 bytes, multi-byte characters included, reaches the connector, and one of 2049 bytes does not, with one notice under the development build-kind value and none under the production value. A plugin whose event hook pads `data` brings a record from each other declared call, a dialog, an action, a reported error, an error from the window listeners and a flow record, to exactly 2048 bytes and to 2049 bytes, and the test asserts the first reaches the connector and the second does not. A microfrontend entry of 2000 bytes that the receiver accepts is padded by the same plugin to 2049 bytes and is dropped at the gate. A `logEvent` call and an automatic click record whose data is over 2048 bytes both reach the connector. A record over the cap made while consent is denied raises no notice. A unit test on the gate module asserts that a dropped record joins no pending list.
+
+**Implements**:
+- `cpt-frontx-telemetry-algo-consent-gate-data-cap`
+
+**Constraints**: `cpt-frontx-telemetry-constraint-external-record-schema`
+
+**Touches**:
+- Entities: `Record`, `Pending list`
+
+### The Random Walk Identifies Three Users
+
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-gate-different-user-walk`
+
+The seeded random-walk test **MUST** include `identify` of a first, a second and a third user as walk steps, and the `onIdentityCleared` callback as an observer, and **MUST** judge every walk by the existing oracles and by one more: no record carries one user's identifier in `context_user_id` when it was made while another user was the known user.
+
+**Verification**: The seeded random-walk test in `src/__tests__/consentFuzz.test.ts` gains steps that call `identify` with one of three user identifiers, and gives the client an `onIdentityCleared` callback that only notes each call and its reason in the trace. The harness notes the known user at each step from its own calls: set by `identify`, cleared by `resetIdentity()` and by a reset the other tab stored that the client has read. After every step it asserts the existing oracles: no record made before a reset or an applied denial reaches a connector after it, with an `identify` of a different user counted as a reset; and no identifier an earlier user's records carried is stamped for the next user. It also asserts the new one: every record a connector received that carries `context_user_id` was made while that identifier was the known user. A failure prints the seed and the steps. A test of the new oracle feeds it a trace in which a record made while `'a'` was known carries `'b'`, and asserts that the oracle reports it.
+
+**Implements**:
+- `cpt-frontx-telemetry-algo-consent-gate-different-user`
+- `cpt-frontx-telemetry-algo-consent-gate-generation`
+
+**Touches**:
+- Entities: `Record`, `Generation`
+
 ## 6. Acceptance Criteria
 
 - [x] A test connector receives no record and no set identity while consent is not granted.
@@ -1166,3 +1294,6 @@ The seeded random-walk test **MUST** check that no record made before a reset or
 - [x] When the page becomes hidden, on pagehide and inside destroy, one pass passes every pending record under a grant before the flush request.
 - [x] Every record carries the generation it was made in, beside it and outside its fields; a record of an older generation is dropped on arrival, from the pending list, in a release portion and in the page-hide pass, so no record made before a reset or an applied denial reaches a connector after it.
 - [x] The seeded random-walk test checks, from the harness side, that no record made before a reset or an applied denial reaches a connector after it, and a test of that check shows it fails on a trace that breaks it.
+- [ ] An `identify` of a user other than the known one counts as a reset followed by the identify, with a development notice: a new generation starts, connectors receive the cleared identity and then the new user, and no record made under the earlier user reaches a connector after it; an `identify` after anonymous use, of the same user again, or the first one after a page load is no reset.
+- [ ] A record from a declared call, from the shell or from a microfrontend, whose data is over 2048 bytes is dropped at the consent gate, with a development notice; records from the shipped `logEvent` and the shipped automatic capture are not capped.
+- [ ] The seeded random-walk test identifies three users and observes `onIdentityCleared`, and checks that no record carries one user's identifier when it was made while another user was known.

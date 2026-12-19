@@ -1,10 +1,10 @@
 ---
-description: Feature specification of the telemetry consent answer: the consent source and consent writer the application supplies, the two markers the client makes, the consent write under a Web Lock, the read at start that sets the baseline, the consent check on a tab message, on a backup check every second and before a release, and the locked gate.
+description: Feature specification of the telemetry consent answer: the consent source and consent writer the application supplies, the two markers the client makes, the consent write under a Web Lock, the read at start that sets the baseline, the consent check on a tab message, on a backup check every second and before a release, the `onIdentityCleared` callback after a denial or a reset found from another tab, and the locked gate.
 ---
 
 # Feature: Consent Source
 
-- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-consent-source`
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-consent-source`
 
 <!-- toc -->
 
@@ -25,6 +25,7 @@ description: Feature specification of the telemetry consent answer: the consent 
   - [The Consent Write](#the-consent-write)
   - [The Backup Check](#the-backup-check)
   - [The Locked Gate](#the-locked-gate)
+  - [The Identity Cleared Callback](#the-identity-cleared-callback)
 - [4. States (CDSL)](#4-states-cdsl)
   - [Consent Source Use State Machine](#consent-source-use-state-machine)
 - [5. Definitions of Done](#5-definitions-of-done)
@@ -41,6 +42,7 @@ description: Feature specification of the telemetry consent answer: the consent 
   - [The Ordering Test Covers The Source](#the-ordering-test-covers-the-source)
   - [Test Helpers Supply A Source And A Writer](#test-helpers-supply-a-source-and-a-writer)
   - [The Package's Tests And Artifact Checks Pass](#the-packages-tests-and-artifact-checks-pass)
+  - [The Application Is Told Its User Was Cleared](#the-application-is-told-its-user-was-cleared)
 - [6. Acceptance Criteria](#6-acceptance-criteria)
 
 <!-- /toc -->
@@ -77,6 +79,8 @@ A few terms used throughout:
 - The effective state is the consent gate's effective consent state, as the consent-gate feature defines it.
 - A tab message is a message of the kind `'consent'` or `'reset'`, as the tab-sync feature defines it. It carries only its kind.
 - A development notice is a console message that only the development build shows, through the dev inspector.
+- The identity-cleared callback is `onIdentityCleared`, an optional function in the client's configuration, beside the consent options and not inside them. The client calls it with one argument, `{ reason }`, after it has applied a denial or a reset that did not come from a call in this tab: `reason` is `'consent-revoked'` for a missed denial and `'remote-reset'` for a missed reset. The argument carries no user identifier, no marker and no consent state. `cpt-frontx-telemetry-algo-consent-source-identity-cleared` defines when it is called.
+- A call in this tab is a `setConsent`, `resetIdentity` or `identify` call made in this tab, by the application or by a connector handler. A denial or a reset that such a call makes is an own change, and the callback is never called for it.
 
 How the parts connect:
 - The consent options carry `consentSource` and `consentWriter` beside `unsetCountsAsGranted` and `holdWhileUnknown`. The configuration type requires both when application connectors are supplied. A client without application connectors needs neither, and never reads or writes one it is given; nothing in this feature applies to it.
@@ -85,6 +89,7 @@ How the parts connect:
 - `setConsent` and `resetIdentity` take effect in this tab at once, through the consent gate. The client then stores the change through the consent write. After the write has finished, the client has tab sync announce it, unless a connector handler asked for it.
 - Tab sync hands the client every message from another tab, of either kind, at `inst-ap-consent` of `cpt-frontx-telemetry-algo-tab-sync-apply`. The client's entry for it, `cpt-frontx-telemetry-algo-consent-source-message-read`, runs the consent check. A message never sets the state or resets the identity by itself.
 - The consent gate has the client run the consent check before each release portion, before the page-hide pass, and before a record on the immediate path when the time of the last check is more than one second ago on the monotonic clock, as the consent-gate feature defines.
+- When a consent check or a consent write has applied a missed denial or a missed reset, the client calls the identity-cleared callback once, after the check or the write has finished its own steps and outside every gate operation. The application decides whether to identify the user again; the client never identifies the earlier user by itself. Only a client with application connectors whose gate is not locked runs checks and writes, so only such a client calls it.
 
 Why the read at start comes after the channel opens. A change another tab stores before the channel opens is visible in what the read returns, and a change stored after it arrives as a message once start has returned, or on the backup check.
 
@@ -117,8 +122,7 @@ Out of scope, each owned by the feature or decision named:
 - The consent gate's rules: the pending list, the release, the pause, the start pass and the consent change. The consent-gate feature defines them; this feature gives the gate a state, the lock and the result of each check.
 - Identifier storage modes, the identifier pair stored with its markers, and the new pair the store makes on every denial, which the identifier-storage feature owns.
 - Record generations. A missed denial and a missed reset the check or the consent write applies each start a new generation in the consent gate, which empties the pending list and drops every record made before it, as [ADR/0004](../../ADR/0004-record-generations.md) decides. The generation is owned by `cpt-frontx-telemetry-featstatus-consent-gate`, and what it does to a flow attempt by `cpt-frontx-telemetry-featstatus-flow-events`.
-- The `onIdentityCleared` callback after a denial or a reset that did not come from a call in this tab, which the client component of the DESIGN owns.
-- An `identify` with a user other than the one the client knows, which counts as a reset and is written as one, as the client component of the DESIGN states.
+- An `identify` with a user other than the one the client knows. It counts as the application's own reset followed by the identify, as `cpt-frontx-telemetry-featstatus-consent-gate` defines, and the consent write stores that reset as it stores a `resetIdentity()` call.
 - The tab channel itself: its name, opening, announcing, message check, receipt and close. The tab-sync feature defines them.
 - The catalog version and the event naming convention, which the declared-events feature owns, the flow sequence number, which the flow-events feature owns, and error kinds, which the interaction-error-events feature owns. None of them depends on the consent answer.
 
@@ -414,6 +418,26 @@ The client calls this at construction, before it builds tab sync and the consent
 9. [x] - `p1` - In the start pass, skip the hint notice of `inst-sp-check-hint` and `inst-sp-hint-notice` of `cpt-frontx-telemetry-algo-consent-gate-start-pass`, so the lock notice is the only development notice about consent. The start pass still passes every connector the denied state once - `inst-lk-no-hint`
 10. [x] - `p1` - **RETURN** locked - `inst-lk-return`
 
+### The Identity Cleared Callback
+
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-consent-source-identity-cleared`
+
+The consent check calls this at its end, after step `inst-chk-take-markers` and before `inst-chk-return` of `cpt-frontx-telemetry-algo-consent-source-check`. The consent write calls it at its end, after step `inst-wr-schedule` and before `inst-wr-return` of `cpt-frontx-telemetry-algo-consent-source-write`, also for a write that stored nothing because another tab's denial won, and for a write whose writer threw or returned a promise after its read. A check or a write calls it only when it applied a missed reset, at step `inst-chk-apply-reset` or as that step does, or a missed denial, at step `inst-chk-apply-denial` or as that step does. A check does not run inside a gate operation, and a write runs in a task of its own, so the call comes after the gate operation that applied the change has ended, and after connectors have been told the change: denied for a missed denial, and the cleared identity for a missed reset. A failed read applies nothing and calls nothing, so a pause calls nothing while it lasts; the read that ends a pause that began after the baseline was set is a check like any other and calls it when it applies a missed denial or a missed reset, and a denial or a reset the application asks for during the pause is its own and calls nothing. The read at start and the first successful read of a client that started paused set the baseline and replay nothing, so they call nothing. A denial or a reset that a call in this tab makes never calls it.
+
+**Input**: What the check or the write applied: a missed denial, a missed reset, both, or neither
+
+**Output**: The application's `onIdentityCleared` called once, or nothing
+
+**Steps**:
+1. [ ] - `p1` - **IF** the application supplied no `onIdentityCleared`, or the check or the write applied neither a missed denial nor a missed reset, **RETURN** nothing - `inst-ic-check-applied`
+2. [ ] - `p1` - **IF** the client is destroyed, **RETURN** nothing. A destroyed client calls no callback, as a consent write that finishes after destroy calls none at step `inst-wr-destroyed` - `inst-ic-check-destroyed`
+3. [ ] - `p1` - **IF** a missed denial was applied, with or without a missed reset, take `'consent-revoked'` as the reason - `inst-ic-revoked`
+4. [ ] - `p1` - **ELSE** take `'remote-reset'` as the reason - `inst-ic-reset`
+5. [ ] - `p1` - **TRY** call `onIdentityCleared({ reason })` once, outside every gate operation. A call the callback makes is an ordinary call of this tab, made as the application makes it: an `identify` is handled as any `identify`, so after a reset, which cleared the known user, it is no reset, and after a denial, which left the known user as it was, an `identify` of another user is a reset; a `setConsent` or a `resetIdentity` is an own change, written and announced as usual; a `destroy` destroys the client, and dispatch then drops whatever the caller of the check would pass. A promise the callback returns is not awaited - `inst-ic-call`
+6. [ ] - `p1` - **CATCH** a throw - `inst-ic-catch`
+   1. [ ] - `p1` - **IF** the build is the development build, show one development notice that the `onIdentityCleared` callback threw, with the error. Nothing reaches the caller of the check or the write, which has already finished its steps - `inst-ic-notice`
+7. [ ] - `p1` - **RETURN** nothing. The client never identifies the earlier user by itself; whether to identify the user again is the application's decision - `inst-ic-return`
+
 ## 4. States (CDSL)
 
 ### Consent Source Use State Machine
@@ -650,6 +674,21 @@ The package's checks **MUST** keep passing, and `cfs validate` **MUST** report n
 **Touches**:
 - Entities: `Record`
 
+### The Application Is Told Its User Was Cleared
+
+- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-consent-source-identity-cleared`
+
+The configuration **MUST** accept an optional `onIdentityCleared` function that takes `{ reason }`, with `reason` typed as `'consent-revoked' | 'remote-reset'`. In a client with application connectors whose gate is not locked, the client **MUST** call it once after each consent check or consent write that applied a missed denial or a missed reset: with `'consent-revoked'` when it applied a missed denial, also when it applied a missed reset too, and with `'remote-reset'` when it applied only a missed reset. The call **MUST** come after connectors have been told the change and after the gate operation has ended, so a call the callback makes into the client runs as an ordinary call. The client **MUST NOT** call it for a denial or a reset that a call in this tab made, for a failed read, at a read that sets the baseline, after destroy, in a locked client or in a client without application connectors, and **MUST NOT** identify the earlier user by itself. A callback that throws **MUST** be caught and **MUST** raise a development notice in the development build, and nothing **MUST** reach the caller.
+
+**Verification**: Unit tests link two clients on the fake source and writer, the Web Locks stand-in and the `BroadcastChannel` stand-in, give the second an `onIdentityCleared` that notes each call in one log with a test connector's calls, and run each case. A denial in the first tab, delivered by message and then with messages dropped and found by the backup check, gives one call with `'consent-revoked'` after the connector's change to denied. A reset in the first tab gives one call with `'remote-reset'` after the connector's cleared identity change. A denial and a reset stored before one check give one call with `'consent-revoked'`. A missed reset found by a consent write of the second tab, which read the changed marker inside its lock, gives one call with `'remote-reset'`. A pause in the second tab that ends at a read with a changed reset marker gives one call. A callback that calls `setConsent('granted')` has the connector receive the change before the callback returns, with a writer call and a post after it. A callback that calls `identify('b')` after `'remote-reset'` has the connector receive `'b'` and no cleared identity change, and one that calls `identify` of another user after `'consent-revoked'` starts a generation. A callback that calls `destroy()` during the check before a release portion has no pending record reach the connector. A callback that throws gives one notice under the development build-kind value and none under the production value, and nothing reaches the tab message handler or the timer. No call follows the second tab's own `setConsent('denied')`, its own `resetIdentity()`, its own `identify` of a different user, a call its connector handler makes, a failed read, the read at start, a write that finishes after destroy, a locked client, or a client without application connectors. A type test asserts that the configuration accepts the callback and rejects a `reason` outside the two values.
+
+**Implements**:
+- `cpt-frontx-telemetry-algo-consent-source-identity-cleared`
+- `cpt-frontx-telemetry-flow-consent-source-other-tab`
+
+**Touches**:
+- Entities: `Consent state`
+
 ## 6. Acceptance Criteria
 
 - [x] The consent options carry `consentSource` and `consentWriter`, and the configuration type requires both when application connectors are supplied; a client without application connectors needs neither and never uses one.
@@ -666,3 +705,4 @@ The package's checks **MUST** keep passing, and `cfs validate` **MUST** report n
 - [x] The tab-sync ordering test runs every client with a source and a writer over one shared snapshot, and a change in one tab takes effect in the others.
 - [x] A test helper that builds a client with application connectors supplies a source, a writer and the Web Locks stand-in.
 - [x] The package's checks pass and `cfs validate` reports no error.
+- [ ] After a consent check or a consent write applies a denial or a reset that did not come from a call in this tab, the application's `onIdentityCleared` is called once, with `'consent-revoked'` or `'remote-reset'`, after connectors were told and outside every gate operation; a callback that throws raises a development notice and reaches nothing, and the client never identifies the earlier user by itself.
