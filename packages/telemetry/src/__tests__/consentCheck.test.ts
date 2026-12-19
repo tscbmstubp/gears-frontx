@@ -749,7 +749,14 @@ describe('a record while a write is outstanding', () => {
 describe('the consent check on the module', () => {
   type GateStandIn = Parameters<typeof createConsentAnswer>[0]['gate'];
   const harness = (
-    options: { destroyed?: boolean; locked?: boolean; closed?: boolean; paused?: boolean; effective?: TelemetryConsentState } = {},
+    options: {
+      destroyed?: boolean;
+      locked?: boolean;
+      closed?: boolean;
+      paused?: boolean;
+      effective?: TelemetryConsentState;
+      store?: { markers: (...args: unknown[]) => void; settle: (...args: unknown[]) => void };
+    } = {},
   ) => {
     let snapshot: unknown = { state: 'granted', revocation: 'r0', reset: 'x0' };
     const state = { destroyed: options.destroyed ?? false, paused: options.paused ?? false };
@@ -789,6 +796,7 @@ describe('the consent check on the module', () => {
       gate,
       gateDeps: () => ({}) as ConsentChangeDeps,
       resetFound,
+      identifierStore: options.store,
       isDestroyed: () => state.destroyed,
     });
     return {
@@ -803,6 +811,43 @@ describe('the consent check on the module', () => {
       },
     };
   };
+
+  // The store's markers and its pair move together: the marker of a found reset or denial is handed
+  // to the store only once the gate has applied it, so a gate call that throws moves neither.
+  it('hands the store a found marker only after the gate applied the reset or the denial', () => {
+    const store = { markers: vi.fn(), settle: vi.fn() };
+    const h = harness({ store });
+    h.answer.readAtStart();
+    store.markers.mockClear();
+    h.resetFound.mockImplementation(() => {
+      throw new Error('gate failure');
+    });
+    h.set({ state: 'granted', revocation: 'r0', reset: 'x1' });
+    expect(() => h.answer.check()).toThrow('gate failure');
+    expect(store.markers).not.toHaveBeenCalled();
+
+    const denied = harness({ store });
+    denied.answer.readAtStart();
+    store.markers.mockClear();
+    denied.setConsent.mockImplementation((_state, _deps, origin) => {
+      if (origin === 'missed-denial') {
+        throw new Error('gate failure');
+      }
+    });
+    denied.set({ state: 'granted', revocation: 'r1', reset: 'x0' });
+    expect(() => denied.answer.check()).toThrow('gate failure');
+    expect(store.markers).not.toHaveBeenCalled();
+
+    const applied = harness({ store });
+    applied.answer.readAtStart();
+    store.markers.mockClear();
+    const order: string[] = [];
+    applied.resetFound.mockImplementation(() => void order.push('reset'));
+    store.markers.mockImplementation((given: unknown) => void order.push(`markers ${JSON.stringify(given)}`));
+    applied.set({ state: 'granted', revocation: 'r0', reset: 'x1' });
+    applied.answer.check();
+    expect(order.slice(0, 2)).toEqual(['reset', 'markers {"reset":"x1"}']);
+  });
 
   it('does nothing in a locked or closed gate, or in a destroyed client', () => {
     for (const options of [{ locked: true }, { closed: true }, { destroyed: true }]) {

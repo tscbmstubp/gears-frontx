@@ -189,10 +189,41 @@ export function createConsentAnswer(params: {
     }
   };
 
+  // Set when a dropped change carried the marker obligation of an own denial it superseded before
+  // that denial was written: the denial is then written in its place, see `replaceLostDenial`.
+  let lostDenial = false;
+  const noteDropped = (request: ConsentWriteRequest): void => {
+    if (request.kind === 'consent' && request.revoke === true) {
+      lostDenial = true;
+    }
+  };
+
+  // An own denial that changed this tab's effective state always gets a revocation marker stored.
+  // When a discard dropped the change that carried a superseded own denial's obligation, the tab
+  // asks for an own denial write in its place, with a new revocation marker, and stays denied until
+  // the user acts again. Returns whether it asked for one.
+  const replaceLostDenial = (): boolean => {
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-denial
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-compare
+    if (!lostDenial) {
+      return false;
+    }
+    lostDenial = false;
+    if (params.isDestroyed()) {
+      return false;
+    }
+    params.gate.setConsent('denied', params.gateDeps(), 'own');
+    return true;
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-compare
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-denial
+  };
+
   // An unsaved change the check drops: a missed denial discards an unsaved grant or unknown.
   const discardUnsaved = (drop: (request: ConsentWriteRequest) => boolean): void => {
     for (let index = unsaved.length - 1; index >= 0; index -= 1) {
-      if (drop(unsaved[index] as ConsentWriteRequest)) {
+      const request = unsaved[index] as ConsentWriteRequest;
+      if (drop(request)) {
+        noteDropped(request);
         unsaved.splice(index, 1);
       }
     }
@@ -242,8 +273,6 @@ export function createConsentAnswer(params: {
     if (applied !== undefined && read.reset !== applied.reset) {
       // @cpt-end:cpt-frontx-telemetry-algo-tab-sync-apply:p1:inst-ap-check-reset
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-reset
-      // The store takes the reset marker read as current before it makes the new pair.
-      params.identifierStore?.markers({ reset: read.reset }, ownOutstanding());
       // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-apply:p1:inst-ap-reset
       // @cpt-begin:cpt-frontx-telemetry-algo-tab-sync-apply:p1:inst-ap-own-pair
       // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-new-pair
@@ -253,6 +282,9 @@ export function createConsentAnswer(params: {
       // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-new-pair
       // @cpt-end:cpt-frontx-telemetry-algo-tab-sync-apply:p1:inst-ap-own-pair
       // @cpt-end:cpt-frontx-telemetry-algo-tab-sync-apply:p1:inst-ap-reset
+      // The store takes the reset marker read as current once the reset made its new pair, so a gate
+      // call that throws moves neither; the new pair is written at the handover of both markers.
+      params.identifierStore?.markers({ reset: read.reset }, ownOutstanding());
       // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-reset
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-check-reset
@@ -263,15 +295,22 @@ export function createConsentAnswer(params: {
   // unknown of this tab is discarded. Returns whether it applied one.
   const applyMissedDenial = (read: AppliedMarkers): boolean => {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-check-revocation
-    if (applied === undefined || read.revocation === applied.revocation || params.gate.effectiveState() === 'denied') {
+    if (applied === undefined || read.revocation === applied.revocation) {
+      return false;
+    }
+    // Already denied: no new pair, but the store takes the revocation marker read before the state
+    // read is applied, so a grant read next takes up no pair recorded under the earlier marker.
+    if (params.gate.effectiveState() === 'denied') {
+      params.identifierStore?.markers({ revocation: read.revocation }, ownOutstanding());
       return false;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-check-revocation
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-denial
     discardUnsaved((request) => request.kind === 'consent' && request.state !== 'denied');
-    // The store takes the revocation marker read as current before it makes the new pair.
-    params.identifierStore?.markers({ revocation: read.revocation }, ownOutstanding());
     params.gate.setConsent('denied', params.gateDeps(), 'missed-denial');
+    // The store takes the revocation marker read as current once the denial made its new pair, so a
+    // gate call that throws moves neither.
+    params.identifierStore?.markers({ revocation: read.revocation }, ownOutstanding());
     return true;
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-denial
   };
@@ -281,7 +320,9 @@ export function createConsentAnswer(params: {
   // the line, or is the write that waits for its lock now, which then stores nothing. None of them
   // saw the denial. The counter was raised before the denial was applied, so a change a handler
   // calls while it is applied is kept, on every path. A discarded change that carried a superseded
-  // denial's marker obligation loses nothing: the denial found has changed the revocation marker already.
+  // own denial's marker obligation is noted: that denial is written in its place, since the denial
+  // found makes absent only the pairs from before it, not those made between it and the own denial.
+  // The write running now is not dropped here: what happens to it is decided at its outcome.
   const discardAfterDenial = (): void => {
     const drop = (request: ConsentWriteRequest | undefined): request is ConsentWriteRequest =>
       request?.kind === 'consent' &&
@@ -294,6 +335,7 @@ export function createConsentAnswer(params: {
       const queued = line[index];
       if (drop(queued)) {
         superseded.add(queued);
+        noteDropped(queued);
         line.splice(index, 1);
         outstanding -= 1;
       }
@@ -331,9 +373,12 @@ export function createConsentAnswer(params: {
       // state this write stored, which a reset write read from the other tab; a consent write that
       // is not a denial never gets here with a changed marker, as it is refused inside the lock.
       learnRevocation(outcome.read);
+      // A discard that dropped a superseded own denial's obligation writes that denial instead.
       if (applyMissedDenial(outcome.read)) {
         discardAfterDenial();
-        params.gate.setConsent(outcome.stored.state, params.gateDeps(), 'source');
+        if (!replaceLostDenial()) {
+          params.gate.setConsent(outcome.stored.state, params.gateDeps(), 'source');
+        }
       }
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-compare
@@ -392,7 +437,10 @@ export function createConsentAnswer(params: {
       (askedUnder.get(request) ?? learnedDenials) < learnedDenials;
     if (droppedByDenial) {
       superseded.add(request);
+      noteDropped(request);
     }
+    // A dropped change that carried a superseded own denial's obligation: that denial is written instead.
+    replaceLostDenial();
     applied = read;
     params.identifierStore?.markers(read, stillOwn());
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store-failed
@@ -435,13 +483,19 @@ export function createConsentAnswer(params: {
       return;
     }
     const read: AppliedMarkers = { revocation: outcome.read.revocation, reset: outcome.read.reset };
+    // The refused change is dropped: if it carried a superseded own denial's obligation, that
+    // denial is written in its place and the tab stays denied.
+    noteDropped(request);
     applyMissedReset(read);
     learnRevocation(read);
     // The tab applies the denial it missed and then the state read, as the consent check does.
     if (applyMissedDenial(read)) {
       discardAfterDenial();
-      params.gate.setConsent(outcome.read.state, params.gateDeps(), 'source');
+      if (!replaceLostDenial()) {
+        params.gate.setConsent(outcome.read.state, params.gateDeps(), 'source');
+      }
     }
+    replaceLostDenial();
     // The store takes the markers read; with no own change left it settles under them, which is how
     // a store whose last own changes were discarded for another tab's denial settles.
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-build
@@ -746,6 +800,9 @@ export function createConsentAnswer(params: {
       if (applyMissedDenial(markers)) {
         discardAfterDenial();
       }
+      // A dropped change that carried a superseded own denial's obligation: that denial is written
+      // instead, and as an own denial on the line it keeps the tab denied below.
+      replaceLostDenial();
     }
     // The state read is applied last. An unsaved consent change of this tab with unchanged markers,
     // or an unsaved denial, is kept and written again ahead of later writes; it replaces the state

@@ -858,12 +858,18 @@ describe('identity reset', () => {
     expect(store.internals().resetMarker).toBe('applied');
   });
 
-  it('a reset from another tab writes the new pair at once with the reset marker read', () => {
+  // The reset marker follows the new pair, and the write waits for the handover of both markers
+  // that ends the check, after the state read has been applied.
+  it('a reset from another tab writes the new pair at the handover of both markers, with the reset marker read', () => {
     const { store, data, session, recorded, begin } = setup();
     begin('granted');
     store.refreshSession();
-    store.markers({ reset: 'x1' }, false);
+    const before = data.get(DEVICE_KEY);
     store.resetIdentity('found');
+    store.markers({ reset: 'x1' }, false);
+    expect(data.get(DEVICE_KEY)).toBe(before);
+    expect(store.internals().resetWriteOwed).toBe(true);
+    store.markers({ revocation: 'r0', reset: 'x1' }, false);
     expect(data.get(DEVICE_KEY)).toBe(store.getDeviceId());
     expect(session()?.id).toBe(store.getSession()?.id);
     expect(recorded()).toEqual({ revocation: 'r0', reset: 'x1' });
@@ -886,8 +892,9 @@ describe('identity reset', () => {
     begin('granted');
     store.refreshSession();
     fail.set = true;
-    store.markers({ reset: 'x1' }, false);
     store.resetIdentity('found');
+    store.markers({ reset: 'x1' }, false);
+    store.markers({ revocation: 'r0', reset: 'x1' }, false);
     expect(data.size).toBe(0);
     const held = store.getSession();
     expect(held).toBeDefined();
@@ -906,6 +913,7 @@ describe('identity reset', () => {
     fail.set = true;
     fail.remove = true;
     store.resetIdentity('found');
+    store.markers({ revocation: 'r0', reset: 'x1' }, false);
     // The session write, the device write, and the removal of each of the three keys.
     expect(logger.logError).toHaveBeenCalledTimes(5);
     expect(store.getSession()).toBeDefined();

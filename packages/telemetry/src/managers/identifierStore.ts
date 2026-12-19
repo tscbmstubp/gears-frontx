@@ -72,6 +72,8 @@ export type IdentifierStoreInternals = {
   writeOwed: boolean;
   /** The store gave up browser storage for the page. */
   givenUp: boolean;
+  /** A reset found from another tab owes the write of its new pair to the next handover of both markers. */
+  resetWriteOwed: boolean;
 };
 
 export type IdentifierStore = {
@@ -184,6 +186,9 @@ export function createIdentifierStore(params: {
   let starting = false;
   // An adoption whose markers write has not succeeded yet: the adopted pair is kept and adopted again.
   let adoptionUnmarked = false;
+  // A reset found from another tab in browser-storage mode: its new pair is written at the next
+  // handover of both markers, after the state read of the same check or write has been applied.
+  let resetWriteOwed = false;
   // The consent answer read at start, which adoption needs to be granted itself.
   let startAnswer: TelemetryConsentState | undefined;
   // The collector-only client reads the device identifier once, at the device plugin's setup.
@@ -215,6 +220,7 @@ export function createIdentifierStore(params: {
       deviceStillToWrite,
       writeOwed,
       givenUp,
+      resetWriteOwed,
     }),
   };
 
@@ -525,6 +531,16 @@ export function createIdentifierStore(params: {
       settle(current);
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-markers:p1:inst-mk-settle
+    // The write a found reset owes, made here once what the read found has been applied, and only
+    // in browser-storage mode, settled, outside a pause.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write
+    if (resetWriteOwed && given.revocation !== undefined && given.reset !== undefined) {
+      resetWriteOwed = false;
+      if (mode === 'storage' && !unsettled && !paused) {
+        writeFoundReset();
+      }
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-markers:p1:inst-mk-return
     return;
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-markers:p1:inst-mk-return
@@ -555,6 +571,8 @@ export function createIdentifierStore(params: {
     // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-settle
     unsettled = false;
     resetApplied = true;
+    // The settle writes the held pair, which carries a found reset's new pair too.
+    resetWriteOwed = false;
     if (mode === 'not-started') {
       return;
     }
@@ -587,6 +605,19 @@ export function createIdentifierStore(params: {
     const equal = !!parsed && !!current && parsed.revocation === current.revocation && parsed.reset === current.reset;
     heldDeviceId ??= crypto.randomUUID();
     return write({ session: true, device: true, overStale: !equal });
+  }
+
+  // The owed write of a found reset: the new pair over the stored one, which counts as absent. When it
+  // fails, browser storage keeps no pair from before the reset; the next refresh writes the new one.
+  function writeFoundReset() {
+    const ok = write({ session: true, device: true });
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write-failed
+    if (!ok && mode === 'storage') {
+      removeKeys();
+      writeFailed = true;
+      deviceStillToWrite = true;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write-failed
   }
 
   // @cpt-algo:cpt-frontx-telemetry-algo-identifier-storage-pause:p1
@@ -1168,22 +1199,14 @@ export function createIdentifierStore(params: {
     // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-storage-storage
     // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-pause:p1:inst-pm-reset
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-paused
+    // Nothing is written here: the state read of the same check or write may not be granted. The
+    // write is owed to the handover of both markers that ends it.
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-check-storage
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-storage-storage
     if (mode === 'storage') {
-      // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write
-      // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-storage-storage
-      const ok = write({ session: true, device: true });
-      // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-storage-storage
-      // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write
-      // Browser storage keeps no pair from before the reset; the next refresh writes the new one.
-      // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write-failed
-      if (!ok) {
-        removeKeys();
-        writeFailed = true;
-        deviceStillToWrite = true;
-      }
-      // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write-failed
+      resetWriteOwed = true;
     }
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-storage-storage
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-check-storage
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-memory-remove
     // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-memory-memory

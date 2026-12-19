@@ -24,10 +24,17 @@
 //   the stored reset marker is not one the other tab wrote: an own reset is never dropped because
 //   another tab's reset was found;
 // - no call throws;
-// - the identifier oracle: no record a connector of this tab receives carries a session identifier
-//   or a device identifier that records carried before a reset or a denial this tab applied before
-//   the record was made: after a reset, no identifier of the earlier user's records; after a denial
-//   followed by a grant, not the pair records carried before the denial. Records of both tabs count.
+// - the identifier oracle: no record a connector of either tab receives carries a session identifier
+//   or a device identifier that a received record carried before a reset or a denial that tab applied
+//   before the record was made: after a reset, no identifier of the earlier user's records; after a
+//   denial followed by a grant, not the pair records carried before the denial. Records of both tabs
+//   count, and each tab is judged by the resets and denials it applied, its own and the other's;
+// - at quiescence, the second tab's next record is judged by every own reset and every own denial of
+//   this tab that changed its effective state, as the second tab has had its check since;
+// - the storage oracle, at quiescence: while the stored answer is not granted, browser storage holds
+//   none of the three keys; while it is granted, the pair stored under the stored answer's markers is
+//   not one a received record carried before the last reset or denial either tab applied.
+// Browser-storage writes fail at random steps, for every key or for one key.
 // The other tab is two things: writes to the shared stored answer the walk makes directly, and a
 // second live client on the same browser storage and stored answer that follows that answer, makes
 // records and writes its pair back, with the markers it has applied, interleaved with this tab's steps.
@@ -46,11 +53,11 @@ import { channelStandIn } from './helpers/channelStandIn';
 import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
 import { installMessageChannel } from './helpers/messageChannel';
 import { settle } from './helpers/settle';
-import { storageStandIn } from './helpers/storageStandIn';
+import { DEVICE_KEY, MARKERS_KEY, SESSION_KEY, storageStandIn } from './helpers/storageStandIn';
 import { currentWebLocks, installWebLocks } from './helpers/webLocks';
 
 // Walks per option set, and steps per walk. Two option sets give 2 × WALKS walks.
-const WALKS = 1500;
+const WALKS = 6000;
 const STEPS = 60;
 
 beforeEach(() => {
@@ -106,20 +113,22 @@ function generationViolations(trace: readonly GenerationEvent[]): string[] {
 }
 
 // The identifier oracle's trace, in the order the harness sees it: a record made, the origin of a
-// reset or a denial (the step that made it), this tab applying one (keyed by the origin), and a
-// connector receiving a record with the identifiers it carries. Only records of this tab are judged.
+// reset or a denial (the step that made it; `sameAs` names an earlier origin a marker belongs to),
+// a tab applying one (keyed by the origin), and a connector receiving a record with the identifiers
+// it carries. `tab` is 'main' for this tab and 'T' for the second live tab; each tab's records are
+// judged by the resets and denials that tab applied.
 type IdentifierEvent =
   | { kind: 'make'; name: string }
-  | { kind: 'origin'; key: string }
-  | { kind: 'apply'; key: string; what: string }
-  | { kind: 'receive'; name: string; tag: string; session?: unknown; device?: unknown; judged: boolean };
+  | { kind: 'origin'; key: string; sameAs?: string }
+  | { kind: 'apply'; key: string; what: string; tab?: string }
+  | { kind: 'receive'; name: string; tag: string; session?: unknown; device?: unknown; judged: boolean; tab?: string };
 
-// Every record of this tab a connector received that carries an identifier some record carried
-// before the origin of a reset or a denial this tab applied before the record was made.
+// Every judged record a connector received that carries an identifier some record carried before
+// the origin of a reset or a denial its tab applied before the record was made.
 function identifierViolations(trace: readonly IdentifierEvent[]): string[] {
   const made = new Map<string, number>();
   const origins = new Map<string, number>();
-  const applied: { index: number; origin: number; what: string }[] = [];
+  const applied: { index: number; origin: number; what: string; tab: string }[] = [];
   // Each identifier with the first index at which a received record carried it.
   const carried = new Map<string, number>();
   const found: string[] = [];
@@ -127,16 +136,16 @@ function identifierViolations(trace: readonly IdentifierEvent[]): string[] {
     if (event.kind === 'make') {
       made.set(event.name, index);
     } else if (event.kind === 'origin') {
-      origins.set(event.key, index);
+      origins.set(event.key, (event.sameAs !== undefined ? origins.get(event.sameAs) : undefined) ?? index);
     } else if (event.kind === 'apply') {
-      applied.push({ index, origin: origins.get(event.key) ?? index, what: event.what });
+      applied.push({ index, origin: origins.get(event.key) ?? index, what: event.what, tab: event.tab ?? 'main' });
     } else {
       const at = made.get(event.name) ?? index;
       if (event.judged) {
         // The latest origin among the resets and denials applied before the record was made.
         let last: { origin: number; what: string } | undefined;
         for (const apply of applied) {
-          if (apply.index < at && (last === undefined || apply.origin > last.origin)) {
+          if (apply.tab === (event.tab ?? 'main') && apply.index < at && (last === undefined || apply.origin > last.origin)) {
             last = apply;
           }
         }
@@ -160,13 +169,75 @@ function identifierViolations(trace: readonly IdentifierEvent[]): string[] {
   return found;
 }
 
+// The storage oracle, at quiescence: while the stored answer is not granted, none of the three keys is
+// in browser storage; while it is granted, the pair stored under the stored answer's markers is not
+// one a received record carried before the last reset or denial either tab applied.
+function storageViolations(
+  trace: readonly IdentifierEvent[],
+  data: ReadonlyMap<string, string>,
+  stored: TelemetryConsentSnapshot,
+  unset: boolean,
+): string[] {
+  const granted = unset ? stored.state !== 'denied' : stored.state === 'granted';
+  const keys = [SESSION_KEY, DEVICE_KEY, MARKERS_KEY].filter((key) => data.has(key));
+  if (!granted) {
+    return keys.length > 0 ? [`at quiescence the stored answer is ${stored.state} and browser storage holds ${keys.join(', ')}`] : [];
+  }
+  let recorded: { revocation?: unknown; reset?: unknown } | undefined;
+  try {
+    recorded = JSON.parse(data.get(MARKERS_KEY) ?? 'null') as typeof recorded;
+  } catch {
+    recorded = undefined;
+  }
+  if (recorded?.revocation !== stored.revocation || recorded?.reset !== stored.reset) {
+    return [];
+  }
+  const origins = new Map<string, number>();
+  const carried = new Map<string, number>();
+  let last: { origin: number; what: string } | undefined;
+  trace.forEach((event, index) => {
+    if (event.kind === 'origin') {
+      origins.set(event.key, (event.sameAs !== undefined ? origins.get(event.sameAs) : undefined) ?? index);
+    } else if (event.kind === 'apply') {
+      const origin = origins.get(event.key) ?? index;
+      if (last === undefined || origin > last.origin) {
+        last = { origin, what: event.what };
+      }
+    } else if (event.kind === 'receive') {
+      for (const value of [event.session, event.device]) {
+        if (typeof value === 'string' && !carried.has(value)) {
+          carried.set(value, index);
+        }
+      }
+    }
+  });
+  let session: unknown;
+  try {
+    session = (JSON.parse(data.get(SESSION_KEY) ?? 'null') as { id?: unknown } | null)?.id;
+  } catch {
+    session = undefined;
+  }
+  const found: string[] = [];
+  for (const [field, value] of [
+    ['session', session],
+    ['device', data.get(DEVICE_KEY)],
+  ] as const) {
+    const first = typeof value === 'string' ? carried.get(value) : undefined;
+    if (last !== undefined && first !== undefined && first < last.origin) {
+      found.push(`at quiescence browser storage holds the ${field} identifier ${String(value)}, carried before the ${last.what}`);
+    }
+  }
+  return found;
+}
+
 const STATES: TelemetryConsentState[] = ['unknown', 'granted', 'denied'];
 
 function walk(seed: number, unset: boolean): Failure | undefined {
   installWebLocks();
   installMessageChannel();
   // A fresh browser storage for every walk, shared by this tab and the second live tab.
-  vi.stubGlobal('localStorage', storageStandIn().storage);
+  const storage = storageStandIn();
+  vi.stubGlobal('localStorage', storage.storage);
   const channel = channelStandIn();
   vi.stubGlobal('BroadcastChannel', channel.BroadcastChannel);
   // The other tab's end of the channel.
@@ -195,11 +266,13 @@ function walk(seed: number, unset: boolean): Failure | undefined {
   const otherMarkers = new Set<string>();
   const returnedMarkers = new Set<string>();
   let toldA: TelemetryConsentState | undefined;
-  // The identifier oracle's trace.
+  // The identifier oracle's trace, and the origins of this tab's last own denial and reset.
   const ids: IdentifierEvent[] = [];
+  let lastOwnDenial: string | undefined;
+  let lastOwnReset: string | undefined;
   // The stored-reset oracle: the order of this tab's own reset calls and the other tab's resets.
   let order = 0;
-  let lastOwnReset = -1;
+  let lastOwnResetOrder = -1;
   let lastOtherReset = -1;
   // Users identified before an own reset: none of them may reach a connector again.
   const gone = new Set<string>();
@@ -226,10 +299,16 @@ function walk(seed: number, unset: boolean): Failure | undefined {
   const ownConsent = (state: TelemetryConsentState) => {
     if (state !== 'denied') {
       readWhenCalled = new Set(answer.reads.map((read) => read.revocation));
-    } else if (toldA !== 'denied') {
-      trace.push({ kind: 'break', what: 'own denial' });
+    } else {
+      // Every own denial call is the origin of the marker its write, or the write of a change that
+      // superseded it, stores; it is applied here only when it changes this tab's effective state.
       counter += 1;
-      ids.push({ kind: 'origin', key: `own${counter}` }, { kind: 'apply', key: `own${counter}`, what: 'own denial' });
+      lastOwnDenial = `own${counter}`;
+      ids.push({ kind: 'origin', key: lastOwnDenial });
+      if (toldA !== 'denied') {
+        trace.push({ kind: 'break', what: 'own denial' });
+        ids.push({ kind: 'apply', key: lastOwnDenial, what: 'own denial' });
+      }
     }
     telemetry.setConsent(state);
   };
@@ -274,10 +353,23 @@ function walk(seed: number, unset: boolean): Failure | undefined {
     // A marker the tab made itself counts as read; one it kept from the stored answer does not.
     if (snapshot.revocation !== stored.revocation) {
       ownMarkers.add(snapshot.revocation);
+      // The marker of an own denial: the second tab applying it applies that denial.
+      ids.push({ kind: 'origin', key: snapshot.revocation, sameAs: lastOwnDenial });
+    }
+    if (snapshot.reset !== stored.reset) {
+      ids.push({ kind: 'origin', key: snapshot.reset, sameAs: lastOwnReset });
     }
   };
   const receiveIds = (tag: string, record: { name: string; context_session_id?: unknown; context_device_id?: unknown }, judged: boolean) =>
-    ids.push({ kind: 'receive', name: record.name, tag, session: record.context_session_id, device: record.context_device_id, judged });
+    ids.push({
+      kind: 'receive',
+      name: record.name,
+      tag,
+      session: record.context_session_id,
+      device: record.context_device_id,
+      judged,
+      tab: tag === 'T' ? 'T' : 'main',
+    });
   const connectors: TelemetryConnector[] = [
     {
       onRecord: (record) => {
@@ -327,14 +419,30 @@ function walk(seed: number, unset: boolean): Failure | undefined {
   // `unsetCountsAsGranted` setting. It follows the stored answer through its own consent checks,
   // makes records and writes its pair back; it makes no consent change of its own.
   let tab2Log: (() => void) | undefined;
+  // The second tab reads the same stored answer, without counting as this tab's reads; a marker it
+  // reads for the first time after its baseline is a reset or a denial it applies.
+  const tab2Returned = new Set<string>();
+  const tab2Source = () => {
+    const before = answer.reads.length;
+    const read = answer.consentSource();
+    answer.reads.splice(before);
+    const baseline = tab2Returned.size === 0;
+    for (const key of [read.reset, read.revocation]) {
+      if (!baseline && !tab2Returned.has(key)) {
+        ids.push({ kind: 'apply', key, what: `reset or denial ${key} the second tab applied`, tab: 'T' });
+      }
+      tab2Returned.add(key);
+    }
+    return read;
+  };
   const tab2 = createTelemetryWithBuildKind(
     {
       appName: 'app',
       appVersion: '1',
       autocapture: false,
       navigationCapture: false,
-      connectors: [{ onRecord: (record) => void receiveIds('T', record, false) }],
-      consent: consentOptions(answer, unset ? { unsetCountsAsGranted: true } : {}),
+      connectors: [{ onRecord: (record) => void receiveIds('T', record, true) }],
+      consent: consentOptions({ consentSource: tab2Source, consentWriter: answer.consentWriter }, unset ? { unsetCountsAsGranted: true } : {}),
     } as TelemetryConfig,
     'production',
   ).plugin({
@@ -354,10 +462,11 @@ function walk(seed: number, unset: boolean): Failure | undefined {
       gone.add(current);
     }
     current = undefined;
-    lastOwnReset = ++order;
+    lastOwnResetOrder = ++order;
     trace.push({ kind: 'break', what: 'own reset' });
     counter += 1;
-    ids.push({ kind: 'origin', key: `own${counter}` }, { kind: 'apply', key: `own${counter}`, what: 'own reset' });
+    lastOwnReset = `own${counter}`;
+    ids.push({ kind: 'origin', key: lastOwnReset }, { kind: 'apply', key: lastOwnReset, what: 'own reset' });
     telemetry.resetIdentity();
   };
   const identify = () => {
@@ -440,16 +549,29 @@ function walk(seed: number, unset: boolean): Failure | undefined {
     step('start the second tab', () => tab2.start());
     for (let index = 0; index < STEPS && violations.length === 0 && !destroyed; index += 1) {
       const roll = next();
-      if (roll < 0.16) {
+      if (roll < 0.13) {
         const state = pick(STATES);
         step(`own ${state}`, () => ownConsent(state));
+      } else if (roll < 0.16) {
+        // The user denies and grants again at once, before any lock is granted.
+        step('own denied then granted', () => {
+          ownConsent('denied');
+          ownConsent('granted');
+        });
       } else if (roll < 0.22) {
         step('own reset', reset);
       } else if (roll < 0.28) {
         step('identify', identify);
       } else if (roll < 0.38) {
-        const kind = pick(['deny', 'grant', 'unknown', 'reset'] as const);
-        step(`other ${kind}`, () => otherTab(kind));
+        const kind = pick(['deny', 'grant', 'unknown', 'reset', 'deny-regrant'] as const);
+        step(`other ${kind}`, () => {
+          if (kind === 'deny-regrant') {
+            otherTab('deny');
+            otherTab('grant');
+          } else {
+            otherTab(kind);
+          }
+        });
       } else if (roll < 0.42) {
         const on = next() < 0.5;
         step(`writes fail ${on}`, () => answer.failWrites(on));
@@ -469,8 +591,18 @@ function walk(seed: number, unset: boolean): Failure | undefined {
         counter += 1;
         const name = `e${counter}`;
         step(`record ${name}`, () => makeRecord(name));
-      } else if (roll < 0.88) {
+      } else if (roll < 0.86) {
         step('second tab record', tab2Record);
+      } else if (roll < 0.88) {
+        // Browser-storage writes fail from now on, for every key or for one, or work again.
+        const kind = pick(['all', 'session', 'device', 'markers', 'off', 'off'] as const);
+        step(`storage writes fail ${kind}`, () => {
+          storage.fail.set = kind === 'all';
+          storage.failKeys.set.clear();
+          if (kind === 'session' || kind === 'device' || kind === 'markers') {
+            storage.failKeys.set.add(kind === 'session' ? SESSION_KEY : kind === 'device' ? DEVICE_KEY : MARKERS_KEY);
+          }
+        });
       } else if (roll < 0.93) {
         const action = pick([
           'consent',
@@ -517,6 +649,8 @@ function walk(seed: number, unset: boolean): Failure | undefined {
       steps.push('quiesce');
       answer.failWrites(false);
       answer.restoreReads();
+      storage.fail.set = false;
+      storage.failKeys.set.clear();
       for (let round = 0; round < 6; round += 1) {
         channel.deliverAll();
         currentWebLocks()?.grantAll();
@@ -527,13 +661,32 @@ function walk(seed: number, unset: boolean): Failure | undefined {
         settle();
       }
       handlerActions.length = 0;
+      // Activity in both tabs, so each refreshes and writes its session where it may.
+      window.dispatchEvent(new Event('click'));
+      vi.advanceTimersByTime(200);
+      settle();
       checkDelivery();
       checkGenerations();
+      // A connector handler may have destroyed this tab during the quiescence; then only the second
+      // tab follows the stored answer, and the storage oracle does not apply.
+      if (!destroyed) {
+        violations.push(...storageViolations(ids, storage.data, answer.stored(), unset));
+        // Every own reset and every own denial that changed this tab's effective state has reached
+        // the second tab by now, its check included: its next record is judged by them too.
+        for (const event of [...ids]) {
+          if (event.kind === 'apply' && (event.tab ?? 'main') === 'main' && event.key.startsWith('own')) {
+            ids.push({ kind: 'apply', key: event.key, what: `${event.what} of the first tab`, tab: 'T' });
+          }
+        }
+        tab2Record();
+        settle();
+        checkGenerations();
+      }
       const pending = currentWebLocks()?.pending() ?? 0;
       if (pending > 0) {
         violations.push(`${pending} lock requests still pending at quiescence`);
       }
-      if (!destroyed && lastOwnReset > lastOtherReset && otherMarkers.has(answer.stored().reset)) {
+      if (!destroyed && lastOwnResetOrder > lastOtherReset && otherMarkers.has(answer.stored().reset)) {
         violations.push(`an own reset later than the other tab's last reset was never stored; the stored reset is the other tab's ${answer.stored().reset}`);
       }
       if (!destroyed) {
@@ -712,6 +865,6 @@ describe('a seeded random walk of one client and another tab', () => {
       }
       expect(failures).toEqual([]);
     },
-    90_000,
+    180_000,
   );
 });

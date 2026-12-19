@@ -378,6 +378,97 @@ describe('the unsettled store between two clients', () => {
   });
 });
 
+describe('an own denial always gets its marker stored', () => {
+  // The reviewer's sequence: the user's denial in the first tab is superseded by a grant that carries
+  // its marker obligation, and that grant is discarded for another tab's denial and regrant.
+  it('a denial then a grant discarded behind another tab\'s deny and regrant still stores a marker made for the denial', () => {
+    const w = world({}, { state: 'granted', revocation: 'r0', reset: 'x0' });
+    const a = w.client('a');
+    const t = w.client('t');
+    a.start();
+    t.start();
+    a.record();
+    t.record();
+    // A grant set again, its write outstanding: the first tab's checks wait for it.
+    a.set('granted');
+    w.answer.store({ state: 'denied', revocation: 'rr1', reset: 'x0' });
+    w.answer.store({ state: 'granted', revocation: 'rr1', reset: 'x0' });
+    // The second tab's check learns rr1 and makes a new pair; the first tab's check waits for its write.
+    w.tick();
+    const before = pairOf(t.record());
+    // The user denies and grants again before any lock is granted: the grant supersedes the denial.
+    a.set('denied');
+    a.set('granted');
+    for (let i = 0; i < 6; i += 1) {
+      settle();
+      w.tick();
+      settle();
+    }
+    const stored = w.answer.stored();
+    expect(stored.revocation).not.toBe('rr1');
+    expect(stored.revocation).not.toBe('r0');
+    // The marker was made by a write of the first tab that stored a denial.
+    expect(w.answer.writes.some((write) => write.state === 'denied' && write.revocation === stored.revocation)).toBe(true);
+    expect(a.states.at(-1)).toBe('denied');
+    for (let i = 0; i < 2; i += 1) {
+      const later = pairOf(t.record());
+      expect(later.device).not.toBe(before.device);
+      expect(later.session).not.toBe(before.session);
+      w.tick();
+    }
+  });
+});
+
+describe('a tab already denied when it learns another tab\'s denial', () => {
+  it('takes up no pair recorded under the markers from before that denial when it reads the grant after it', () => {
+    const w = world({}, { state: 'denied', revocation: 'r0', reset: 'x0' });
+    const t = w.client('t');
+    t.start();
+    const own = pairOf(t.record());
+    // Another tab granted, wrote its pair under the markers of that time, then denied and granted again.
+    w.data.set(DEVICE_KEY, 'before-device');
+    w.data.set(SESSION_KEY, storedSession('before-session', Date.now()));
+    w.data.set(MARKERS_KEY, storedMarkers('r0', 'x0'));
+    w.answer.store({ state: 'granted', revocation: 'rr2', reset: 'x0' });
+    w.tick();
+    const made = pairOf(t.record());
+    expect(made.device).not.toBe('before-device');
+    expect(made.session).not.toBe('before-session');
+    expect(made.device).toBe(own.device);
+    expect(w.recorded()).toEqual({ revocation: 'rr2', reset: 'x0' });
+  });
+});
+
+describe('a reset found by a check', () => {
+  it.each([false, true])('with a state read that is not granted writes nothing to browser storage at any point (removal throws: %s)', (removalThrows) => {
+    const w = world({}, { state: 'granted' });
+    const a = w.client('a');
+    a.start();
+    a.record();
+    if (removalThrows) {
+      w.fail.remove = true;
+    }
+    w.calls.length = 0;
+    w.answer.store({ ...w.answer.stored(), state: 'unknown', reset: 'x-other' });
+    w.tick();
+    expect(w.calls.filter((call) => call.op === 'set')).toEqual([]);
+  });
+
+  it('under a granted state ends with the new pair stored under the reset marker read', () => {
+    const w = world({}, { state: 'granted' });
+    const a = w.client('a');
+    a.start();
+    const before = pairOf(a.record());
+    w.answer.store({ ...w.answer.stored(), reset: 'x-other' });
+    w.tick();
+    const stored = w.stored();
+    expect(stored.device).not.toBe(before.device);
+    expect(stored.session).not.toBe(before.session);
+    expect(w.recorded()).toEqual({ revocation: '', reset: 'x-other' });
+    expect(pairOf(a.record())).toEqual(stored);
+  });
+});
+
 describe('adoption of a pair from an earlier version', () => {
   const earlier = { [DEVICE_KEY]: 'earlier-device', [SESSION_KEY]: storedSession('earlier-session', T0 - MINUTE) };
 
