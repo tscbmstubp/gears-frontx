@@ -16,7 +16,9 @@
 // - no record made before a reset or an applied denial reaches a connector after it, judged from the
 //   harness side, for the shell's records and for a microfrontend's: a reporter wired to the client's
 //   `reportContext()` records at random steps and hands its batches over at random later steps, by a
-//   flush, its timer, a full buffer or pagehide, and its record counts as made when its call runs: a reset when the walk calls `resetIdentity()` or when a read the client uses returns
+//   flush, its timer, a full buffer or pagehide, and its record counts as made when its call runs;
+//   and no record a connector receives names as its cause a page view made before the last reset or
+//   applied denial noted before the record was received (the walk navigates at random steps): a reset when the walk calls `resetIdentity()` or when a read the client uses returns
 //   a reset marker the other tab stored that no such read returned before; a denial when the walk
 //   calls `setConsent('denied')` while the client's effective state, as its connectors were last
 //   told it, is not denied, or when a read the client uses returns a revocation marker the other tab
@@ -95,7 +97,8 @@ type GenerationEvent =
   | { kind: 'make'; name: string }
   | { kind: 'break'; what: string }
   | { kind: 'handOver'; names: string[] }
-  | { kind: 'receive'; name: string; tag: string };
+  | { kind: 'pageView'; id: string }
+  | { kind: 'receive'; name: string; tag: string; cause?: unknown };
 
 // Every record a connector received that was made before a reset or a denial noted before it was
 // received, whichever path it took. A record the walk did not make, such as one a plugin made at
@@ -114,6 +117,27 @@ function generationViolations(trace: readonly GenerationEvent[]): string[] {
       const at = made.get(event.name);
       if (at !== undefined && lastBreak !== undefined && at < lastBreak.index) {
         found.push(`${event.tag} received ${event.name}, made before the ${lastBreak.what} noted after it`);
+      }
+    }
+  });
+  return found;
+}
+
+// Every record a connector received whose cause is a page view made before the last reset or denial
+// noted before the record was received: its page reference should have been cleared.
+function causeViolations(trace: readonly GenerationEvent[]): string[] {
+  const views = new Map<string, number>();
+  let lastBreak: { index: number; what: string } | undefined;
+  const found: string[] = [];
+  trace.forEach((event, index) => {
+    if (event.kind === 'pageView') {
+      views.set(event.id, index);
+    } else if (event.kind === 'break') {
+      lastBreak = { index, what: event.what };
+    } else if (event.kind === 'receive' && typeof event.cause === 'string') {
+      const at = views.get(event.cause);
+      if (at !== undefined && lastBreak !== undefined && at < lastBreak.index) {
+        found.push(`${event.tag} received ${event.name} caused by page view ${event.cause}, made before the ${lastBreak.what}`);
       }
     }
   });
@@ -381,7 +405,7 @@ function walk(seed: number, unset: boolean): Failure | undefined {
   const connectors: TelemetryConnector[] = [
     {
       onRecord: (record) => {
-        trace.push({ kind: 'receive', name: record.name, tag: 'A' });
+        trace.push({ kind: 'receive', name: record.name, tag: 'A', cause: record.caused_by_id });
         receiveIds('A', record, true);
         note(`A rec:${record.name}:${String((record as { context_user_id?: unknown }).context_user_id)}`);
         if (record.name.startsWith('h')) {
@@ -396,7 +420,7 @@ function walk(seed: number, unset: boolean): Failure | undefined {
     },
     {
       onRecord: (record) => {
-        trace.push({ kind: 'receive', name: record.name, tag: 'B' });
+        trace.push({ kind: 'receive', name: record.name, tag: 'B', cause: record.caused_by_id });
         receiveIds('B', record, true);
         note(`B rec:${record.name}:${String((record as { context_user_id?: unknown }).context_user_id)}`);
       },
@@ -416,12 +440,21 @@ function walk(seed: number, unset: boolean): Failure | undefined {
       appName: 'app',
       appVersion: '1',
       autocapture: false,
-      navigationCapture: false,
+      navigationCapture: true,
       connectors,
       consent: consentOptions({ consentSource, consentWriter }, unset ? { unsetCountsAsGranted: true } : {}),
     } as TelemetryConfig,
     'production',
-  );
+  ).plugin({
+    // Notes each page view when it is made, before the gate sees it.
+    name: 'page-view-probe',
+    setup: (context) =>
+      context.addHook('event', (record) => {
+        if (record.name === 'page_view') {
+          trace.push({ kind: 'pageView', id: record.id });
+        }
+      }),
+  });
   // A microfrontend in this tab: its reporter reads the client's report context for each record and
   // hands its batches to the client's receiver; the shell accepts reports.
   // Its catalog type only fixes the namespace; the walk names each record on its own.
@@ -570,6 +603,7 @@ function walk(seed: number, unset: boolean): Failure | undefined {
   const checkGenerations = () => {
     violations.push(...generationViolations(trace));
     violations.push(...identifierViolations(ids));
+    violations.push(...causeViolations(trace));
   };
 
   try {
@@ -666,7 +700,11 @@ function walk(seed: number, unset: boolean): Failure | undefined {
           } else void otherTab(action === 'other-deny' ? 'deny' : 'reset');
         });
         step(`record ${name}`, () => makeRecord(name));
-      } else if (roll < 0.965) {
+      } else if (roll < 0.95) {
+        counter += 1;
+        const path = `/walk-${seed}-${counter}`;
+        step(`navigate ${path}`, () => window.history.pushState({}, '', path));
+      } else if (roll < 0.97) {
         step('pagehide', () => window.dispatchEvent(new Event('pagehide')));
       } else {
         step('hidden', () => {
@@ -853,6 +891,36 @@ describe('the generation oracle', () => {
       { kind: 'receive', name: 'session_start', tag: 'A' },
     ];
     expect(generationViolations(trace)).toEqual([]);
+  });
+});
+
+describe('the cause oracle', () => {
+  it('reports a record whose cause is a page view made before a reset or a denial noted before it was received', () => {
+    const trace: GenerationEvent[] = [
+      { kind: 'pageView', id: 'p1' },
+      { kind: 'receive', name: 'e1', tag: 'A', cause: 'p1' },
+      { kind: 'break', what: 'own reset' },
+      { kind: 'receive', name: 'e2', tag: 'A', cause: 'p1' },
+      { kind: 'pageView', id: 'p2' },
+      { kind: 'break', what: 'own denial' },
+      { kind: 'receive', name: 'mfe.m3', tag: 'B', cause: 'p2' },
+    ];
+    expect(causeViolations(trace)).toEqual([
+      'A received e2 caused by page view p1, made before the own reset',
+      'B received mfe.m3 caused by page view p2, made before the own denial',
+    ]);
+  });
+
+  it('reports nothing for a cause made after the last break, or a record with no cause', () => {
+    const trace: GenerationEvent[] = [
+      { kind: 'pageView', id: 'p1' },
+      { kind: 'break', what: 'own reset' },
+      { kind: 'receive', name: 'e1', tag: 'A' },
+      { kind: 'pageView', id: 'p2' },
+      { kind: 'receive', name: 'e2', tag: 'A', cause: 'p2' },
+      { kind: 'receive', name: 'mfe.m3', tag: 'A', cause: 'not-a-page-view-the-walk-saw' },
+    ];
+    expect(causeViolations(trace)).toEqual([]);
   });
 });
 

@@ -235,7 +235,7 @@ export type TelemetryContext = {
    * copy. `generation` is the one the record was made in and `marked` the
    * microfrontend mark; both travel beside the record and are never fields of it.
    */
-  gateStage: (record: TelemetryRecord, generation: number, marked?: boolean) => void;
+  gateStage: (record: TelemetryRecord, generation: number, marked?: boolean) => boolean | void;
   /** The consent gate's current generation, read for each record the events manager builds. */
   generation: () => number;
   /** The dev inspector; a no-op in the production build. */

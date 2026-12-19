@@ -532,8 +532,8 @@ records nothing when the declaration's step list is missing, empty or not a list
 
 Every record is stamped, when it is made, with the shell's report context: `reportContext` returns
 the shell client's `reportContext()`, `{ generation, page }`, the consent gate's generation and the
-record identifier of the current page view (`null` with navigation capture off or before the first
-page view). A record the reporter cannot stamp, because the function is missing, throws or returns no
+record identifier of the current page view (`null` with navigation capture off, before the first
+page view, and after a reset or a denial until the next page view). A record the reporter cannot stamp, because the function is missing, throws or returns no
 numeric `generation`, is dropped silently, so in a shell whose client has no `reportContext()` every
 record is dropped. Each payload states `protocol_version: 1`.
 

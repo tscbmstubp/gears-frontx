@@ -195,6 +195,7 @@ export type ConsentGate = {
    * `busyOnArrival` says whether a gate operation was running when the record arrived, read before
    * the stage marks the gate busy, or the consent check before the record did not succeed; the
    * immediate path needs neither. `generation` is the one the record was made in, carried beside it.
+   * Returns true when the record was passed at once or held, false when it was dropped on arrival.
    */
   applyRules: (
     record: TelemetryRecord,
@@ -202,7 +203,7 @@ export type ConsentGate = {
     generation: number,
     marked?: boolean,
     busyOnArrival?: boolean,
-  ) => void;
+  ) => boolean;
   /** Marks the gate busy for a never-queued operation (record rules, start pass, destroy drop). */
   runBusy: (operation: () => void) => void;
   /** The consent change, run through the queue. A state the consent check applies comes in as `source` or `missed-denial`. */
@@ -572,10 +573,10 @@ export function createConsentGate(params: {
     generation: number,
     marked = false,
     busyOnArrival = false,
-  ): void => {
+  ): boolean => {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-check-closed
     if (state.closed) {
-      return;
+      return false;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-check-closed
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-read-state
@@ -585,19 +586,19 @@ export function createConsentGate(params: {
     // applied carries an older generation and is dropped here, uncopied.
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-check-generation
     if (generation !== currentGeneration()) {
-      return;
+      return false;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-check-generation
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-check-paused
     if (state.paused) {
-      return;
+      return false;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-check-paused
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-check-drop
     if (effective === 'denied' || (effective === 'unknown' && !state.options.holdWhileUnknown)) {
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-drop
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-return-dropped
-      return;
+      return false;
       // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-return-dropped
       // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-drop
     }
@@ -605,7 +606,7 @@ export function createConsentGate(params: {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-copy
     const copy = frozenCopy(record, deps.logger);
     if (copy === undefined) {
-      return;
+      return false;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-copy
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-strip
@@ -644,7 +645,7 @@ export function createConsentGate(params: {
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-check-hold
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-return
-    return;
+    return true;
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-return
   };
 
@@ -1711,11 +1712,11 @@ export function createGateStage(
   isDestroyed: () => boolean,
   /** The client's consent answer, for the stale check before a record on the immediate path. */
   staleCheck?: () => { lastCheckTime: () => number | undefined; writeOutstanding: () => boolean; check: () => boolean } | undefined,
-): (record: TelemetryRecord, generation: number, marked?: boolean) => void {
+): (record: TelemetryRecord, generation: number, marked?: boolean) => boolean {
   const hasRecordHandler = connectors.some((connector) => !!connector.onRecord);
   // The generation the record was made in and its microfrontend mark travel beside it, never as
   // fields of it, so the frozen copy a connector receives carries neither.
-  const rules = (record: TelemetryRecord, generation: number, marked?: boolean) => {
+  const rules = (record: TelemetryRecord, generation: number, marked?: boolean): boolean => {
     // The stale check runs before the gate is marked busy: the record would pass at once under a
     // grant, and the last check is more than a second old, so the check runs first and the rules
     // then read the effective state again.
@@ -1745,7 +1746,12 @@ export function createGateStage(
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-stale-check
     // Read before the stage marks the gate busy: the immediate path needs an idle gate and a check that succeeded.
     const busyOnArrival = gate.accessor.busy() || checkFailed;
-    gate.runBusy(() => gate.applyRules(record, { dispatchRecord, logger, isDestroyed }, generation, marked, busyOnArrival));
+    // Whether the rules kept the record, passed at once or held, or dropped it on arrival.
+    let kept = false;
+    gate.runBusy(() => {
+      kept = gate.applyRules(record, { dispatchRecord, logger, isDestroyed }, generation, marked, busyOnArrival);
+    });
+    return kept;
   };
   return (record, generation, marked = false) =>
     passThroughRecord(record, (r, m) => rules(r, generation, m), hasRecordHandler, marked);
@@ -1754,19 +1760,20 @@ export function createGateStage(
 // @cpt-algo:cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through:p1
 export function passThroughRecord<T extends object>(
   data: T,
-  applyRules: (record: T, marked?: boolean) => void,
+  applyRules: (record: T, marked?: boolean) => boolean | void,
   hasRecordHandler = true,
   marked = false,
-): void {
+): boolean {
   // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through:p1:inst-skip-without-record-handlers
   if (!hasRecordHandler) {
-    return;
+    return true;
   }
   // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through:p1:inst-skip-without-record-handlers
   // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through:p1:inst-pass-at-once
-  applyRules(data, marked);
+  // False only when the rules dropped the record on arrival.
+  const kept = applyRules(data, marked) !== false;
   // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through:p1:inst-pass-at-once
   // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through:p1:inst-return-passed
-  return;
+  return kept;
   // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through:p1:inst-return-passed
 }

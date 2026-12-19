@@ -177,12 +177,16 @@ export function createEventsManager({
       pageLink.stated.set(record, mark.page);
     }
     // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-page
+    // Its generation and whether it was dropped on arrival, for the navigation plugin's page views.
+    const arrival = { generation, dropped: false };
+    pageLink.arrivals.set(record, arrival);
 
     // Nothing would deliver a record queued now: the visibility listener is gone, and a new
     // timer would POST after the application asked for teardown.
     // @cpt-begin:cpt-frontx-telemetry-algo-event-collection-record-build:p1:inst-check-closed
     // @cpt-begin:cpt-frontx-telemetry-state-event-collection-client-lifecycle:p2:inst-destroyed-drops-events
     if (closed) {
+      arrival.dropped = true;
       // @cpt-begin:cpt-frontx-telemetry-algo-event-collection-record-build:p1:inst-log-dropped
       logger.logError('Telemetry has been destroyed; the event was not sent.', name);
       // @cpt-end:cpt-frontx-telemetry-algo-event-collection-record-build:p1:inst-log-dropped
@@ -197,6 +201,7 @@ export function createEventsManager({
     // Dropped before enrichment, so a handler cannot loop through record, gate and dispatch.
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-record-handoff:p1:inst-check-in-handler
     if (dispatch.getDepth() > 0) {
+      arrival.dropped = true;
       // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-record-handoff:p1:inst-notice-in-handler
       if (buildKind === 'development') {
         inspector.notice(`A record made inside a connector handler was dropped: ${name}`);
@@ -236,6 +241,7 @@ export function createEventsManager({
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-record-handoff:p1:inst-recheck-teardown
     // @cpt-begin:cpt-frontx-telemetry-algo-event-collection-record-build:p1:inst-recheck-closed
     if (closed) {
+      arrival.dropped = true;
       // @cpt-begin:cpt-frontx-telemetry-algo-event-collection-record-build:p1:inst-log-dropped-by-hook
       logger.logError('Telemetry has been destroyed; the event was not sent.', name);
       // @cpt-end:cpt-frontx-telemetry-algo-event-collection-record-build:p1:inst-log-dropped-by-hook
@@ -276,7 +282,7 @@ export function createEventsManager({
         // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-deliver
         // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-carry-mark
         // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-record-generation:p1:inst-rgen-carry
-        gateStage(record, generation, mark !== undefined);
+        arrival.dropped = gateStage(record, generation, mark !== undefined) === false;
         // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-record-generation:p1:inst-rgen-carry
         // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-carry-mark
         // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-deliver

@@ -112,30 +112,38 @@ describe('reportContext()', () => {
     const { telemetry } = client();
     telemetry.start();
     const before = telemetry.reportContext();
-    window.history.pushState({}, '', nextPath());
     telemetry.resetIdentity();
     settle();
+    window.history.pushState({}, '', nextPath());
     expect(before).toEqual({ generation: 0, page: null });
     expect(telemetry.reportContext()).toEqual({ generation: 1, page: expect.stringMatching(RECORD_ID) });
   });
 
-  it('after a reset, the page reference stays the current page view', () => {
+  it('after a reset or an applied denial, no page reference until the next page view', () => {
     const { telemetry, records } = client();
     telemetry.start();
     window.history.pushState({}, '', nextPath());
-    const view = records.find((r) => r.name === 'page_view');
     telemetry.resetIdentity();
     settle();
-    expect(telemetry.reportContext()).toEqual({ generation: 1, page: view?.id });
+    expect(telemetry.reportContext()).toEqual({ generation: 1, page: null });
+    window.history.pushState({}, '', nextPath());
+    const views = records.filter((r) => r.name === 'page_view');
+    expect(telemetry.reportContext()).toEqual({ generation: 1, page: views[views.length - 1]?.id });
+    telemetry.setConsent('denied');
+    settle();
+    telemetry.setConsent('granted');
+    settle();
+    expect(telemetry.reportContext()).toEqual({ generation: 2, page: null });
   });
 
   it('after destroy: the values as they stood', () => {
     const { telemetry, records } = client();
     telemetry.start();
-    window.history.pushState({}, '', nextPath());
     telemetry.resetIdentity();
     settle();
+    window.history.pushState({}, '', nextPath());
     const view = records.find((r) => r.name === 'page_view');
+    expect(view).toBeDefined();
     telemetry.destroy();
     expect(telemetry.reportContext()).toEqual({ generation: 1, page: view?.id });
     window.history.pushState({}, '', nextPath());
@@ -148,9 +156,9 @@ describe('reportContext()', () => {
     window.history.pushState({}, '', nextPath());
     const context = telemetry.reportContext();
     expect(Number.isInteger(context.generation)).toBe(true);
-    // A locked gate is denied: connectors get nothing, yet the page view was recorded.
+    // A locked gate is denied: it drops the page view on arrival, so it is not the page reference.
     expect(records).toEqual([]);
-    expect(context.page).toMatch(RECORD_ID);
+    expect(context.page).toBeNull();
     telemetry.resetIdentity();
     settle();
     expect(telemetry.reportContext().generation).toBe(context.generation + 1);

@@ -33,7 +33,7 @@ import { createUserInfoManager } from '../managers/userInfo';
 import { telemetryAppInfoPlugin } from '../plugins/appInfo';
 import { autocapturePlugin } from '../plugins/autocapture/autocapture';
 import { devicePlugin } from '../plugins/device';
-import { createPageLink, navigationPlugin } from '../plugins/navigation';
+import { createPageLink, currentPage, navigationPlugin } from '../plugins/navigation';
 import { sessionPlugin } from '../plugins/session';
 import type { CatalogName, TelemetryNoCatalog } from '../catalog/types';
 import type {
@@ -226,7 +226,8 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     inspector,
     // The navigation plugin's current page view and a microfrontend record's page reference; no
     // public method and no other plugin reaches it.
-    pageLink: createPageLink(),
+    // It reads the gate's generation, so a reset or an applied denial clears the page reference.
+    pageLink: createPageLink(gate.accessor.generation),
   };
   // @cpt-end:cpt-frontx-telemetry-flow-event-collection-instrument:p1:inst-normalize-config
   // @cpt-begin:cpt-frontx-telemetry-flow-event-collection-instrument:p1:inst-construct-managers
@@ -330,12 +331,8 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
   // lifecycle is set to DESTROYED right after destroy's shipped guards, before any teardown step.
   // Calls `call` only once start has reached the consent start pass; before that it does nothing,
   // as dispatch does while it waits.
-  function fromStartPass<Args extends unknown[]>(call: (...args: Args) => void): (...args: Args) => void {
-    return (...args) => {
-      if (startPassReached) {
-        call(...args);
-      }
-    };
+  function fromStartPass<Args extends unknown[], R>(call: (...args: Args) => R): (...args: Args) => R | undefined {
+    return (...args) => (startPassReached ? call(...args) : undefined);
   }
   // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-start-read:p1:inst-sr-keep-records
   function keptUntilStartPass(stage: TelemetryContext['gateStage']): TelemetryContext['gateStage'] {
@@ -391,7 +388,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-report-context:p1:inst-ctx-generation
     // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-report-context:p1:inst-ctx-page
     // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-report-context:p1:inst-ctx-no-navigation
-    const page = config.navigationCapture ? context.pageLink.current : null;
+    const page = config.navigationCapture ? currentPage(context.pageLink) : null;
     // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-report-context:p1:inst-ctx-no-navigation
     // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-report-context:p1:inst-ctx-page
     // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-report-context:p1:inst-ctx-return
