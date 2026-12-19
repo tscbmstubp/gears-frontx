@@ -426,7 +426,8 @@ lives in memory, so a reload starts over with a new attempt.
 
 `resetIdentity()`, in this tab or another, ends every open attempt of the shell's trackers with no
 record, so one attempt never spans two users: call `start()` again for the next user. A tracker in
-a microfrontend is not told of a reset, and its attempt goes on.
+a microfrontend reads the shell's generation through its reporter's report context, so a reset or
+an applied denial in the shell ends its open attempt the same way.
 
 ## Two builds
 
@@ -449,13 +450,17 @@ connectors received. In production `getRecords()` returns `[]`.
 - Microfrontend reporter: the entry `@gears-frontx/telemetry/reporter` exports
   `createTelemetryReporter(options)`, which lets a microfrontend hand declared events to the shell
   through the host's channel. It stays silent and prints nothing when the shell does not accept
-  reports. A size check keeps its minified and gzipped build at most 1300 bytes. The reporter entry has
+  reports. A size check keeps its minified and gzipped build at most 1400 bytes. The reporter entry has
   no development build.
 - Payload schema: `telemetryReportPayloadSchema` and the `TelemetryReportPayload` type describe
   what a reporter sends.
 - Receiver: the client's `receiveReport(payload)` checks a payload and records each accepted entry
   with declared attribution, adding `context_mfe_namespace`, `context_mfe_produced_time` and
   `context_mfe_attribution: 'declared'` to the record.
+- Report context: the client's `reportContext()` returns `{ generation, page }` (the
+  `TelemetryReportContext` type), which a reporter stamps on each record when it makes it. A payload
+  states `protocol_version: 1`; the receiver refuses any other version and drops an entry made before
+  a reset or an applied denial.
 - Consent hold: records from microfrontends have their own limit of 500 in the hold, separate from
   the 1000 for the shell's own records.
 - Identifier storage: a client with connectors keeps the device id and the session in
@@ -502,6 +507,8 @@ const reporter = createTelemetryReporter<BillingEvents>({
   entryId: 'billing-entry',
   send: (payload) => bridge.send(payload),
   acceptsReportsSource: (listener) => bridge.onAcceptsReports(listener),
+  // The shell client's report context, read for each record the reporter makes.
+  reportContext: () => bridge.reportContext(),
 });
 reporter.record('billing.invoice_opened', { id: 42 });
 
@@ -523,8 +530,21 @@ checks each flow entry's values and drops one that fails on its own. For a decla
 accepts, the shell and the microfrontend number the same calls the same way. The reporter's tracker
 records nothing when the declaration's step list is missing, empty or not a list.
 
+Every record is stamped, when it is made, with the shell's report context: `reportContext` returns
+the shell client's `reportContext()`, `{ generation, page }`, the consent gate's generation and the
+record identifier of the current page view (`null` with navigation capture off or before the first
+page view). A record the reporter cannot stamp, because the function is missing, throws or returns no
+numeric `generation`, is dropped silently, so in a shell whose client has no `reportContext()` every
+record is dropped. Each payload states `protocol_version: 1`.
+
 On the shell side, the handler passes each payload to `client.receiveReport(payload)`. The receiver
-refuses the whole payload for the shell's own namespace, a second entry identity for a namespace
+refuses the whole payload whose `protocol_version` is missing, not a positive integer or not 1 (with a
+development notice, once per version, for another version), before it reads anything else. It drops,
+each on its own, an entry whose `generation` is not the shell's current one, so a record made before
+a reset or an applied denial never reaches a connector after it, and logs the count once per
+payload; and an entry whose `page` is present and not a record identifier. An accepted record's
+`caused_by_id` is the page its entry states. Both values are declared by the microfrontend and not
+verified. The receiver also refuses the whole payload for the shell's own namespace, a second entry identity for a namespace
 that is already held, more than 64 namespaces, a namespace that breaks the namespace rule (see
 *Declared events*) or is reserved, and an entry identity over 256 characters. An entry whose event
 name is over 128 characters or whose data is over 2 KB is dropped on its own while the rest of the

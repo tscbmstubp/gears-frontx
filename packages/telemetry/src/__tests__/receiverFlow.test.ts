@@ -6,6 +6,7 @@ import type { TelemetryRecord } from '../utils/eventTypes';
 import { pageTime } from '../utils/pageTime';
 import type { TelemetryConsentOptions } from '../utils/types';
 import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
+import { receive } from './helpers/report';
 import { settle } from './helpers/settle';
 
 const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({}) });
@@ -81,7 +82,7 @@ describe("the receiver's flow names", () => {
   it('accepts the eight names only as package entries, in payload order', () => {
     quietConsole();
     const { telemetry, records } = client();
-    telemetry.receiveReport(
+    receive(telemetry,
       payload([
         valid[0],
         pkg('frontx.flow_abandoned', common),
@@ -99,7 +100,7 @@ describe('the flow field allowlist', () => {
     quietConsole();
     const { telemetry, records } = client();
     const extra = { value: 'jane@example.com', message: 'Please enter a valid email', label: 'Email', nested: { a: { b: 1 } } };
-    telemetry.receiveReport(payload(valid.map((e) => ({ ...e, data: { ...extra, ...e.data } }))));
+    receive(telemetry, payload(valid.map((e) => ({ ...e, data: { ...extra, ...e.data } }))));
     expect(ours(records).map((r) => r.data)).toEqual(valid.map((e) => e.data));
   });
 
@@ -139,7 +140,7 @@ describe('the flow field allowlist', () => {
     const spies = quietConsole();
     const { telemetry, records } = client({ verbose: true });
     spies.error.mockClear();
-    telemetry.receiveReport(payload([bad, valid[1], { kind: 'declared', name: 'billing.paid', time_produced: 1 }]));
+    receive(telemetry, payload([bad, valid[1], { kind: 'declared', name: 'billing.paid', time_produced: 1 }]));
     expect(spies.error).toHaveBeenCalledTimes(1);
     const text = spies.error.mock.calls[0].map((arg) => String(arg)).join(' ');
     if (value) {
@@ -161,7 +162,7 @@ describe('the flow field allowlist', () => {
         return reads === 1 ? 2 : 99;
       },
     };
-    telemetry.receiveReport(payload([pkg('frontx.flow_step_viewed', data)]));
+    receive(telemetry, payload([pkg('frontx.flow_step_viewed', data)]));
     expect(ours(records).map((r) => r.data)).toEqual([common]);
     expect(reads).toBe(1);
   });
@@ -177,7 +178,7 @@ describe('the flow field allowlist', () => {
     telemetry.setConsent('granted');
     settle();
     vi.advanceTimersByTime(10);
-    telemetry.receiveReport(payload([madeWhileDenied, pkg('frontx.flow_step_failed', common, pageTime())]));
+    receive(telemetry, payload([madeWhileDenied, pkg('frontx.flow_step_failed', common, pageTime())]));
     expect(ours(records).map((r) => r.name)).toEqual(['frontx.flow_step_failed']);
   });
 });
@@ -186,7 +187,7 @@ describe('microfrontend flow records and attribution', () => {
   it('each of the eight carries the namespace, the reported time and declared attribution', () => {
     quietConsole();
     const { telemetry, records } = client();
-    telemetry.receiveReport(payload(valid));
+    receive(telemetry, payload(valid));
     const got = ours(records);
     expect(got).toHaveLength(8);
     for (const record of got) {
@@ -203,7 +204,7 @@ describe('microfrontend flow records and attribution', () => {
     const { telemetry, records } = client({ consent: consentOptions(sharedAnswer()) });
     const entries = Array.from({ length: 501 }, (_, i) => pkg('frontx.flow_step_failed', { ...common, sequence_number: i + 1 }));
     for (let i = 0; i < entries.length; i += 100) {
-      telemetry.receiveReport(payload(entries.slice(i, i + 100)));
+      receive(telemetry, payload(entries.slice(i, i + 100)));
     }
     expect(ours(records)).toEqual([]);
     telemetry.setConsent('granted');
@@ -217,7 +218,7 @@ describe('microfrontend flow records and attribution', () => {
     const { telemetry, records } = client();
     const flowEntries = Array.from({ length: 40 }, (_, i) => pkg('frontx.flow_step_failed', { ...common, sequence_number: i + 1 }));
     const errorEntries = Array.from({ length: 10 }, () => pkg('frontx.error_occurred', { error_kind: 'invoice_load_failed' }));
-    telemetry.receiveReport(payload([...flowEntries, ...errorEntries]));
+    receive(telemetry, payload([...flowEntries, ...errorEntries]));
     expect(ours(records)).toHaveLength(50);
   });
 });

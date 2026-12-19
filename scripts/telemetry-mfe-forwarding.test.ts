@@ -211,6 +211,8 @@ async function wire(answer: boolean, separateReceiver = false) {
             listener = undefined;
           };
         },
+        // The template wiring makes the shell client's report context reachable from the microfrontend.
+        reportContext: () => client.reportContext(),
       });
     },
     onUnmount: () => {
@@ -269,7 +271,7 @@ afterEach(() => {
 
 describe('microfrontend reporting through the real runtime', () => {
   it('a declared event recorded in the microfrontend reaches a shell connector with its namespace', async () => {
-    const { records, reporter } = await wire(true);
+    const { records, reporter, sends } = await wire(true);
 
     reporter().record('billing.paid', { amount: 3 });
     reporter().flush();
@@ -278,6 +280,11 @@ describe('microfrontend reporting through the real runtime', () => {
     const got = received(records);
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ name: 'billing.paid', context_mfe_namespace: NAMESPACE });
+    // The payload the registered schema accepted states the protocol version and each entry its stamp.
+    expect(sends).toHaveLength(1);
+    expect(sends[0].protocol_version).toBe(1);
+    expect(sends[0].entries.map((e) => [e.generation, e.page])).toEqual([[0, null]]);
+    expect(got[0]).not.toHaveProperty('generation');
   });
 
   it('dialog and error calls in the microfrontend reach a shell connector with their fields and namespace', async () => {

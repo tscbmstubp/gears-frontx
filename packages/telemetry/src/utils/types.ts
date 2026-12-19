@@ -9,6 +9,7 @@ import type {
 import type { ConnectorDispatch } from '../connectors/dispatch';
 import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
 import type { Inspector } from '../inspector/inspector';
+import type { PageLink } from '../plugins/navigation';
 import type { DerivedTelemetryState } from '../services/state';
 import type { TelemetryLogEventParams, TelemetryRecord } from './eventTypes';
 import type { HooksManager, TelemetryHooksService } from './hooks';
@@ -239,4 +240,6 @@ export type TelemetryContext = {
   generation: () => number;
   /** The dev inspector; a no-op in the production build. */
   inspector: Inspector;
+  /** The internal path between the events manager, the navigation plugin and `reportContext()`. */
+  pageLink: PageLink;
 };

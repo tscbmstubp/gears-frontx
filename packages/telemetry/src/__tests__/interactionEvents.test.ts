@@ -9,6 +9,7 @@ import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import type { TelemetryConsentOptions } from '../utils/types';
 import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
+import { receive } from './helpers/report';
 import { settle } from './helpers/settle';
 
 const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({}) });
@@ -572,13 +573,13 @@ describe('the error allowance', () => {
       connector: {
         onRecord: (record) => {
           records.push(record);
-          if (record.name === 'trigger') telemetry.receiveReport(report(10));
+          if (record.name === 'trigger') receive(telemetry, report(10));
         },
       },
     });
     telemetry.logEvent('trigger');
     expect(errorKinds(records)).toEqual([]);
-    telemetry.receiveReport(report(1));
+    receive(telemetry, report(1));
     expect(errorKinds(records)).toEqual(['invoice_load_failed']);
   });
 

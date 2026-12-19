@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { createTelemetryReporter } from '../reporter';
 import type { TelemetryReportsSource } from '../reporter';
+import { generationZero } from './helpers/report';
 
 const source: TelemetryReportsSource = () => undefined;
 const base = {
   entryId: 'billing-mfe',
   send: () => undefined,
   acceptsReportsSource: source,
+  reportContext: generationZero,
 };
 
 type BillingCatalog = {
@@ -52,6 +54,11 @@ function negatives() {
   void reporter.setConsent;
   // @ts-expect-error no resetIdentity member
   void reporter.resetIdentity;
+  const { reportContext: _omitted, ...withoutContext } = base;
+  // @ts-expect-error the report-context function is required
+  createTelemetryReporter<BillingCatalog>({ ...withoutContext, namespace: 'billing' });
+  // @ts-expect-error it returns the shell client's report context, a generation and a page reference
+  createTelemetryReporter<BillingCatalog>({ ...base, namespace: 'billing', reportContext: () => ({ generation: '0', page: null }) });
 }
 
 describe('reporter types', () => {

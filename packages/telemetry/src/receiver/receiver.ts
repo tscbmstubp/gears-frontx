@@ -8,9 +8,12 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-allowance:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-denied-period:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-flow-events-mfe-records:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-generation-check:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-generation-walk:p1
 
 // The report receipt: checks a payload, records each accepted entry through the events manager as a
 // call from a new surface, and asks for another flush and a collector drain on a hidden page.
+import type { MfeMark } from '../managers/events';
 import type { TelemetryEventRecord, TelemetryRecord } from '../utils/eventTypes';
 import type { TelemetryLoggerService } from '../utils/logger';
 import type { ErrorAllowance } from '../interaction/errorAllowance';
@@ -27,8 +30,13 @@ export type ReceiverDeps = {
   checks: ReceiverChecksState;
   logger: Pick<TelemetryLoggerService, 'logError'>;
   isDestroyed: () => boolean;
-  /** The events manager's record path, called with a call from the 'new' surface. */
-  record: (call: TelemetryEventRecord, marked: boolean) => TelemetryRecord | undefined;
+  /**
+   * The events manager's record path, called with a call from the 'new' surface and the
+   * microfrontend mark, which carries the entry's generation and page reference beside the record.
+   */
+  record: (call: TelemetryEventRecord, mark: MfeMark) => TelemetryRecord | undefined;
+  /** The consent gate's current generation, read for each entry. */
+  generation: () => number;
   requestFlush: () => void;
   drainNow: () => void;
   /** The microfrontend allowance, shared by every microfrontend; never the shell's. */
@@ -65,10 +73,15 @@ function buildCall(namespace: string, accepted: AcceptedEntry): MarkedCall {
   // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-build-call
 }
 
-function passMarked(deps: ReceiverDeps, call: MarkedCall): boolean {
+// The generation and the page reference the entry states travel beside the call, never in it. The
+// generation passed is the stamped one, which the receipt found current, not one read again here.
+function passMarked(deps: ReceiverDeps, call: MarkedCall, accepted: AcceptedEntry): boolean {
   // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-pass
   // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-handoff
-  const record = deps.record(call, true);
+  const record = deps.record(call, {
+    generation: accepted.generation as number,
+    page: accepted.page,
+  });
   // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-handoff
   // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-pass
   // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-return
@@ -82,7 +95,7 @@ function recordAccepted(
   namespace: string,
   accepted: AcceptedEntry,
 ): boolean {
-  return passMarked(deps, buildCall(namespace, accepted));
+  return passMarked(deps, buildCall(namespace, accepted), accepted);
 }
 
 // A dialog, action or error entry: an error entry passes the microfrontend allowance first, which
@@ -108,7 +121,7 @@ function recordPackageEntry(
   // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-receiver-record:p1:inst-pr-build
   // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-receiver-record:p1:inst-pr-record
   // @cpt-begin:cpt-frontx-telemetry-algo-interaction-error-events-receiver-record:p1:inst-pr-return
-  return passMarked(deps, call);
+  return passMarked(deps, call, accepted);
   // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-receiver-record:p1:inst-pr-return
   // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-receiver-record:p1:inst-pr-record
 }
@@ -145,6 +158,7 @@ export function createReceiver(deps: ReceiverDeps): (payload: unknown) => void {
       // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-check-claim
       let recorded = 0;
       let deniedPeriod = 0;
+      let otherGeneration = 0;
       // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-each-entry
       for (const entry of checked.entries) {
         // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-stop-destroyed
@@ -163,6 +177,15 @@ export function createReceiver(deps: ReceiverDeps): (payload: unknown) => void {
             continue;
           }
           // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-drop-denied-period
+          // An entry made before a reset or an applied denial is never recorded, so it never reaches
+          // a connector with the next user's identity or without one. The generation is read for each
+          // entry, and every value but the current one drops the entry, before any allowance.
+          // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-drop-generation
+          if (accepted !== undefined && accepted.generation !== deps.generation()) {
+            otherGeneration += 1;
+            continue;
+          }
+          // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-drop-generation
           if (accepted !== undefined) {
             // A flow entry takes the plain marked path: it uses no allowance.
             // @cpt-begin:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1:inst-mf-record
@@ -186,6 +209,13 @@ export function createReceiver(deps: ReceiverDeps): (payload: unknown) => void {
       }
       // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-each-entry
       // One log line per payload with the count; no part of an entry is in it.
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-log-generation
+      if (otherGeneration > 0) {
+        deps.logger.logError(
+          `Telemetry: ${otherGeneration} microfrontend ${otherGeneration === 1 ? 'entry was' : 'entries were'} dropped, not of the current generation.`,
+        );
+      }
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-log-generation
       // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-receipt:p1:inst-rc-log-denied-period
       if (deniedPeriod > 0) {
         deps.logger.logError(

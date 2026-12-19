@@ -33,7 +33,7 @@ import { createUserInfoManager } from '../managers/userInfo';
 import { telemetryAppInfoPlugin } from '../plugins/appInfo';
 import { autocapturePlugin } from '../plugins/autocapture/autocapture';
 import { devicePlugin } from '../plugins/device';
-import { navigationPlugin } from '../plugins/navigation';
+import { createPageLink, navigationPlugin } from '../plugins/navigation';
 import { sessionPlugin } from '../plugins/session';
 import type { CatalogName, TelemetryNoCatalog } from '../catalog/types';
 import type {
@@ -63,6 +63,7 @@ import { consentSourceUse, lockNotice, type ConsentLockCause } from '../connecto
 import { createInspector } from '../inspector/inspector';
 import { createReceiverChecksState } from '../receiver/checks';
 import { createReceiver } from '../receiver/receiver';
+import type { TelemetryReportContext } from '../reporting/payload';
 import { createErrorAllowance } from '../interaction/errorAllowance';
 import { createErrorListeners } from '../interaction/errorListeners';
 import { createInteractionRecorders } from '../interaction/recorders';
@@ -223,6 +224,9 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-set-consent:p1:inst-set-record-events
     // @cpt-end:cpt-frontx-telemetry-flow-connector-delivery-connect-backend:p1:inst-deliver-record
     inspector,
+    // The navigation plugin's current page view and a microfrontend record's page reference; no
+    // public method and no other plugin reaches it.
+    pageLink: createPageLink(),
   };
   // @cpt-end:cpt-frontx-telemetry-flow-event-collection-instrument:p1:inst-normalize-config
   // @cpt-begin:cpt-frontx-telemetry-flow-event-collection-instrument:p1:inst-construct-managers
@@ -249,7 +253,9 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     }),
     logger,
     isDestroyed,
-    record: (call, marked) => eventsManager.record([call], 'new', marked),
+    record: (call, mark) => eventsManager.record([call], 'new', mark),
+    // Read for each entry: an entry of another generation is dropped.
+    generation: gate.accessor.generation,
     requestFlush: () => passThenFlush(),
     drainNow: () => eventsManager.drainNow(),
     mfeAllowance,
@@ -282,6 +288,9 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     resetIdentity,
     // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-create-client
     acceptsReports,
+    // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-report-context
+    reportContext,
+    // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-report-context
     // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-create-client
     receiveReport,
     recordDialogOpened: recorders.recordDialogOpened,
@@ -372,6 +381,23 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-return
   }
   // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-call
+
+  // Both values as they stand, read on each call: no rule for the lifecycle or a locked or paused gate.
+  // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-report-context:p1
+  // @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-report-context:p1
+  function reportContext(): TelemetryReportContext {
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-report-context:p1:inst-ctx-generation
+    const generation = gate.accessor.generation();
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-report-context:p1:inst-ctx-generation
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-report-context:p1:inst-ctx-page
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-report-context:p1:inst-ctx-no-navigation
+    const page = config.navigationCapture ? context.pageLink.current : null;
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-report-context:p1:inst-ctx-no-navigation
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-report-context:p1:inst-ctx-page
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-report-context:p1:inst-ctx-return
+    return { generation, page };
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-report-context:p1:inst-ctx-return
+  }
 
   // @cpt-flow:cpt-frontx-telemetry-flow-connector-delivery-accepts-reports:p1
   // @cpt-begin:cpt-frontx-telemetry-flow-connector-delivery-accepts-reports:p1:inst-read-accepts-reports
@@ -767,7 +793,7 @@ export function createTelemetryWithBuildKind<C extends object = TelemetryNoCatal
     plugin(
       sessionPlugin(),
       devicePlugin(identifierStore),
-      config.navigationCapture && navigationPlugin(),
+      config.navigationCapture && navigationPlugin(context.pageLink),
       telemetryAppInfoPlugin(),
       autocapturePlugin(),
     );

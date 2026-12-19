@@ -14,7 +14,9 @@
 //   connector, and once it has read another tab's reset, no record carries a user's identifier,
 //   judged from what the walk stored and the source returned, not from what connectors were told;
 // - no record made before a reset or an applied denial reaches a connector after it, judged from the
-//   harness side: a reset when the walk calls `resetIdentity()` or when a read the client uses returns
+//   harness side, for the shell's records and for a microfrontend's: a reporter wired to the client's
+//   `reportContext()` records at random steps and hands its batches over at random later steps, by a
+//   flush, its timer, a full buffer or pagehide, and its record counts as made when its call runs: a reset when the walk calls `resetIdentity()` or when a read the client uses returns
 //   a reset marker the other tab stored that no such read returned before; a denial when the walk
 //   calls `setConsent('denied')` while the client's effective state, as its connectors were last
 //   told it, is not denied, or when a read the client uses returns a revocation marker the other tab
@@ -45,8 +47,10 @@
 // cpt-frontx-telemetry-dod-consent-source-other-tab
 // cpt-frontx-telemetry-dod-consent-gate-generation-walk
 // cpt-frontx-telemetry-dod-identifier-storage-identifier-oracle
+// cpt-frontx-telemetry-dod-microfrontend-reporting-generation-walk
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
+import { createTelemetryReporter } from '../reporter';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryConfig, TelemetryConsentSnapshot } from '../utils/types';
 import { channelStandIn } from './helpers/channelStandIn';
@@ -84,15 +88,19 @@ function random(seed: number): () => number {
 
 type Failure = { seed: number; unset: boolean; violations: string[]; steps: string[]; tail: string[] };
 
-// The generation oracle's trace, in the order the harness sees it: the walk making a record, a reset
-// or an applied denial the walk notes, and a connector receiving a record.
+// The generation oracle's trace, in the order the harness sees it: the walk making a record (for a
+// microfrontend record, when the reporter's call runs), a reset or an applied denial the walk notes,
+// a reporter handing a batch to the shell, and a connector receiving a record.
 type GenerationEvent =
   | { kind: 'make'; name: string }
   | { kind: 'break'; what: string }
+  | { kind: 'handOver'; names: string[] }
   | { kind: 'receive'; name: string; tag: string };
 
 // Every record a connector received that was made before a reset or a denial noted before it was
-// received. A record the walk did not make, such as one a plugin made at start, is not judged.
+// received, whichever path it took. A record the walk did not make, such as one a plugin made at
+// start, is not judged. A hand-over changes nothing: a microfrontend record is made when the
+// reporter's call runs, not when its batch reaches the shell.
 function generationViolations(trace: readonly GenerationEvent[]): string[] {
   const made = new Map<string, number>();
   let lastBreak: { index: number; what: string } | undefined;
@@ -102,7 +110,7 @@ function generationViolations(trace: readonly GenerationEvent[]): string[] {
       made.set(event.name, index);
     } else if (event.kind === 'break') {
       lastBreak = { index, what: event.what };
-    } else {
+    } else if (event.kind === 'receive') {
       const at = made.get(event.name);
       if (at !== undefined && lastBreak !== undefined && at < lastBreak.index) {
         found.push(`${event.tag} received ${event.name}, made before the ${lastBreak.what} noted after it`);
@@ -414,6 +422,20 @@ function walk(seed: number, unset: boolean): Failure | undefined {
     } as TelemetryConfig,
     'production',
   );
+  // A microfrontend in this tab: its reporter reads the client's report context for each record and
+  // hands its batches to the client's receiver; the shell accepts reports.
+  // Its catalog type only fixes the namespace; the walk names each record on its own.
+  const reporter = createTelemetryReporter<{ 'mfe.m': Record<string, never> }>({
+    namespace: 'mfe',
+    entryId: 'mfe-entry',
+    send: (payload) => {
+      trace.push({ kind: 'handOver', names: payload.entries.map((entry) => entry.name) });
+      telemetry.receiveReport(payload);
+    },
+    acceptsReportsSource: (listener) => listener(true),
+    reportContext: () => telemetry.reportContext(),
+  });
+  const reportRecord = reporter.record as unknown as (name: string, data: Record<string, unknown>) => undefined;
 
   // The second live tab: a client on the same browser storage and stored answer, with the same
   // `unsetCountsAsGranted` setting. It follows the stored answer through its own consent checks,
@@ -539,6 +561,12 @@ function walk(seed: number, unset: boolean): Failure | undefined {
     ids.push({ kind: 'make', name });
     telemetry.logEvent(name);
   };
+  // A microfrontend record: made when the reporter's call runs, whenever its batch is handed over.
+  const makeReport = (name: string) => {
+    trace.push({ kind: 'make', name });
+    ids.push({ kind: 'make', name });
+    reportRecord(name, {});
+  };
   const checkGenerations = () => {
     violations.push(...generationViolations(trace));
     violations.push(...identifierViolations(ids));
@@ -584,13 +612,19 @@ function walk(seed: number, unset: boolean): Failure | undefined {
         step('settle', settle);
       } else if (roll < 0.64) {
         step('deliver tab messages', () => channel.deliverAll());
-      } else if (roll < 0.74) {
+      } else if (roll < 0.72) {
         const ms = pick([10, 500, 1000, 1500]);
         step(`advance ${ms}`, () => vi.advanceTimersByTime(ms));
-      } else if (roll < 0.82) {
+      } else if (roll < 0.74) {
+        step('microfrontend flush', () => reporter.flush());
+      } else if (roll < 0.79) {
         counter += 1;
         const name = `e${counter}`;
         step(`record ${name}`, () => makeRecord(name));
+      } else if (roll < 0.82) {
+        counter += 1;
+        const name = `mfe.m${counter}`;
+        step(`microfrontend record ${name}`, () => makeReport(name));
       } else if (roll < 0.86) {
         step('second tab record', tab2Record);
       } else if (roll < 0.88) {
@@ -734,6 +768,8 @@ function walk(seed: number, unset: boolean): Failure | undefined {
       // A failure was recorded already.
     }
   }
+  // Removes its page listeners and timer, so no walk's reporter outlives it.
+  reporter.dispose();
   try {
     tab2.destroy();
   } catch {
@@ -766,6 +802,45 @@ describe('the generation oracle', () => {
       { kind: 'receive', name: 'e2', tag: 'B' },
     ];
     expect(generationViolations(trace)).toEqual(["B received e2, made before the other tab's denial rr3 noted after it"]);
+  });
+
+  it('reports a microfrontend record made before a reset, handed over and received after it', () => {
+    const trace: GenerationEvent[] = [
+      { kind: 'make', name: 'mfe.m1' },
+      { kind: 'break', what: 'own reset' },
+      { kind: 'make', name: 'mfe.m2' },
+      { kind: 'handOver', names: ['mfe.m1', 'mfe.m2'] },
+      { kind: 'receive', name: 'mfe.m1', tag: 'A' },
+      { kind: 'receive', name: 'mfe.m2', tag: 'A' },
+    ];
+    expect(generationViolations(trace)).toEqual(['A received mfe.m1, made before the own reset noted after it']);
+  });
+
+  it('reports a microfrontend record made before a denial, received after a later grant', () => {
+    const trace: GenerationEvent[] = [
+      { kind: 'make', name: 'mfe.m1' },
+      { kind: 'break', what: 'own denial' },
+      // The grant starts no generation and notes no break; the hand-over comes after it.
+      { kind: 'handOver', names: ['mfe.m1'] },
+      { kind: 'receive', name: 'mfe.m1', tag: 'B' },
+    ];
+    expect(generationViolations(trace)).toEqual(['B received mfe.m1, made before the own denial noted after it']);
+  });
+
+  it('judges a microfrontend record by when it was made, not when its batch was handed over', () => {
+    const trace: GenerationEvent[] = [
+      { kind: 'make', name: 'mfe.m1' },
+      { kind: 'handOver', names: ['mfe.m1'] },
+      { kind: 'break', what: 'own reset' },
+      { kind: 'receive', name: 'mfe.m1', tag: 'A' },
+      { kind: 'make', name: 'mfe.m2' },
+      { kind: 'break', what: 'own denial' },
+      { kind: 'handOver', names: ['mfe.m2'] },
+      { kind: 'make', name: 'mfe.m3' },
+      { kind: 'handOver', names: ['mfe.m3'] },
+      { kind: 'receive', name: 'mfe.m3', tag: 'A' },
+    ];
+    expect(generationViolations(trace)).toEqual(['A received mfe.m1, made before the own reset noted after it']);
   });
 
   it('reports nothing for a record received before the break, or made after it', () => {

@@ -52,8 +52,12 @@ export const PACKAGE_DEFINED_NAMES: ReadonlySet<string> = new Set<string>([
 const FLOW_NAMES: ReadonlySet<string> = new Set<string>(FLOW_EVENT_NAMES);
 const [, , FLOW_STEP_VALIDATION_FAILED, , FLOW_STEP_COMPLETED, , FLOW_COMPLETED] = FLOW_EVENT_NAMES;
 
-// The form of `crypto.randomUUID()`: lower-case hexadecimal in groups of 8, 4, 4, 4 and 12.
-const ATTEMPT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// The protocol version this receiver supports.
+export const PROTOCOL_VERSION = 1 as const;
+
+// The form of `crypto.randomUUID()`: lower-case hexadecimal in groups of 8, 4, 4, 4 and 12. A flow's
+// attempt identity and a record identifier, the page reference, both have it.
+const RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function isIntegerIn(value: unknown, min: number, max: number): value is number {
   return Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= max;
@@ -64,6 +68,10 @@ export type AcceptedEntry = {
   name: string;
   data?: Record<string, unknown>;
   time_produced: number;
+  /** As the entry states it, whatever its value: the receipt compares it with the current one. */
+  generation: unknown;
+  /** The page reference the entry states, of the record identifier's form, or `null` for none. */
+  page: string | null;
 };
 
 export type ReceiverChecksState = {
@@ -80,6 +88,7 @@ export type ReceiverChecksState = {
     taken: NoticeKeys;
     longName: NoticeKeys;
     oversize: NoticeKeys;
+    version: NoticeKeys;
   };
 };
 
@@ -103,6 +112,7 @@ export function createReceiverChecksState(options: {
       taken: keys(),
       longName: keys(),
       oversize: keys(),
+      version: keys(),
     },
   };
 }
@@ -136,6 +146,36 @@ export function checkPayload(
     refusal = 'it is not an object';
   }
   // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check:p1:inst-pc-check-object
+  // The version first: a payload refused for it has no other field read, so a payload of another
+  // major version is never misread.
+  if (payload) {
+    const version = payload.protocol_version;
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check:p1:inst-pc-check-version
+    if (!isIntegerIn(version, 1, Number.MAX_SAFE_INTEGER)) {
+      state.logger.logError(
+        'Telemetry: microfrontend payload refused, its protocol version is missing or not a positive integer',
+      );
+      return undefined;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check:p1:inst-pc-check-version
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check:p1:inst-pc-check-supported
+    if (version !== PROTOCOL_VERSION) {
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check:p1:inst-pc-version-notice
+      if (state.notices.version.firstTime(String(version))) {
+        state.inspector.notice(
+          `Telemetry: a microfrontend payload of protocol version ${version} was refused; this shell supports protocol version ${PROTOCOL_VERSION}`,
+        );
+      }
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check:p1:inst-pc-version-notice
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check:p1:inst-pc-refuse-version
+      state.logger.logError(
+        `Telemetry: microfrontend payload refused, its protocol version ${version} is not supported`,
+      );
+      return undefined;
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check:p1:inst-pc-refuse-version
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check:p1:inst-pc-check-supported
+  }
   const namespace = payload?.namespace;
   const entryId = payload?.mfe_entry_id;
   const entries = payload?.entries;
@@ -186,6 +226,7 @@ export function checkPayload(
   // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check:p1:inst-pc-refuse
   // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check:p1:inst-pc-ignore-unknown
   const accepted = {
+    protocol_version: PROTOCOL_VERSION,
     namespace: namespace as string,
     mfe_entry_id: entryId as string,
     entries: entries as TelemetryReportEntry[],
@@ -392,7 +433,7 @@ function rebuildFlowData(
     invalidField = 'step_position';
     // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-position
     // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-attempt
-  } else if (typeof rebuilt.attempt_id !== 'string' || !ATTEMPT_ID.test(rebuilt.attempt_id)) {
+  } else if (typeof rebuilt.attempt_id !== 'string' || !RECORD_ID.test(rebuilt.attempt_id)) {
     invalidField = 'attempt_id';
     // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-attempt
     // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-sequence
@@ -436,6 +477,8 @@ export function checkEntry(
   const name = entry.name;
   const timeProduced = entry.time_produced;
   const rawData = entry.data;
+  const generation: unknown = entry.generation;
+  const page: unknown = entry.page;
   if (
     typeof name !== 'string' ||
     typeof timeProduced !== 'number' ||
@@ -527,9 +570,16 @@ export function checkEntry(
     return dropOversize(state, namespace, name);
   }
   // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1:inst-ec-drop-oversize
+  // Missing, undefined and null alike are no page reference. The log names the field, never its value.
+  // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1:inst-ec-check-page
+  if (page !== undefined && page !== null && (typeof page !== 'string' || !RECORD_ID.test(page))) {
+    return drop(state, 'its field page is not a record identifier');
+  }
+  // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1:inst-ec-check-page
   // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1:inst-ec-return
+  const stated = { generation, page: (page as string | null | undefined) ?? null };
   return data === undefined
-    ? { kind, name, time_produced: timeProduced }
-    : { kind, name, data, time_produced: timeProduced };
+    ? { kind, name, time_produced: timeProduced, ...stated }
+    : { kind, name, data, time_produced: timeProduced, ...stated };
   // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1:inst-ec-return
 }

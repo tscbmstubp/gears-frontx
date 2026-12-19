@@ -4,7 +4,7 @@ description: "Feature specification of microfrontend reporting: the reporter in 
 
 # Feature: Microfrontend Reporting
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-microfrontend-reporting`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-microfrontend-reporting`
 
 <!-- toc -->
 
@@ -79,7 +79,7 @@ Covers how records made inside a microfrontend reach the shell's connectors. A m
 
 A few terms used throughout:
 - The generation is the number the shell's consent gate keeps for the page load, from 0, as the consent-gate feature defines it. A reset the client applies and a denial that changes its effective state to denied each start a new one. It is an integer.
-- The page reference is the record identifier of the shell's current page view, which the navigation plugin keeps. It is `null` when navigation capture is off, and while the plugin has recorded no page view yet. A record identifier is a string from `crypto.randomUUID()`: 36 characters, lower-case hexadecimal digits in groups of 8, 4, 4, 4 and 12 separated by `-`. It names a record, not an address, so no part of the page's URL is in it.
+- The page reference is the record identifier of the shell's current page view, which the navigation plugin keeps. It is `null` when navigation capture is off, and until the plugin records its first page view, which it does at the first history change after start, not at start. A record identifier is a string from `crypto.randomUUID()`: 36 characters, lower-case hexadecimal digits in groups of 8, 4, 4, 4 and 12 separated by `-`. It names a record, not an address, so no part of the page's URL is in it.
 - The report context is what the shell's client tells a reporter when the reporter makes a record: `reportContext()` returns `{ generation, page }`, the current generation and the page reference.
 - The template wiring is code in the templates repository, not in this package. It creates the reporter in a microfrontend, binds its send function to a transport, gives it a function that returns the shell client's report context, registers the payload's schema with that transport, and in the shell registers a handler that calls the receiver.
 - A stamp is the generation and the page reference the reporter puts on a record when it makes it, from one call of the report-context function, the function the template wiring gives the reporter to read the shell's report context. A record the reporter cannot stamp is one for which no report context answered: the function is missing, throws, or returns no generation.
@@ -94,7 +94,7 @@ A few terms used throughout:
 The public names are:
 - The second entry point is `@gears-frontx/telemetry/reporter`. It exports `createTelemetryReporter(options)`, which returns a reporter with `record(name, data)`, `flush()` and `dispose()`. The options are `namespace`, `entryId`, `send(payload)`, `acceptsReportsSource` and `reportContext`.
 - `acceptsReportsSource` is a subscribe function. The reporter passes it a listener and gets back a function that removes the listener. The source calls the listener with each answer, `true` or `false`, and calls it at once with the latest answer if it has one.
-- `reportContext` is the report-context function. The reporter calls it with no argument once for each record it makes, and once more for each call on a flow tracker it created. It returns the shell client's report context, `{ generation, page }`. The option's type requires it. At runtime the reporter treats a missing one, one that throws and one that returns no generation as no report context.
+- `reportContext` is the report-context function. The reporter calls it with no argument once for each record it makes, for its stamp. A flow tracker it created also reads it through the reporter: a call made while an attempt is open reads it once to compare the generation, a `start()` reads it once more to take the generation, and a call other than `start()` made with no open attempt reads none, so a `start()` while an attempt is open reads it twice before the stamp of its record. It returns the shell client's report context, `{ generation, page }`. The option's type requires it. At runtime the reporter treats a missing one, one that throws and one that returns no generation as no report context.
 - The main entry exports `telemetryReportPayloadSchema`, the payload's JSON Schema as plain data, and the type `TelemetryReportPayload`. The client gains `receiveReport(payload)` and `reportContext()`.
 - A record the receiver accepts carries three fields beside the shell's own: `context_mfe_namespace`, `context_mfe_produced_time` and `context_mfe_attribution`, whose value `'declared'` says that the microfrontend stated the first two and nothing verified them. Its `caused_by_id`, which the navigation plugin sets, is the page reference its entry states, or absent when the entry states none.
 
@@ -106,7 +106,7 @@ Limits, each with its consequence. They are stated here and not removed by this 
 - Declared, not verified. The DESIGN states it for the receiver: "The generation and the page reference are declared by the microfrontend, like the namespace, and are not verified: a payload built by hand can state the current generation. The check keeps an honest reporter's late records from before a reset or a denial away from connectors; it is not a control against a microfrontend that misstates what it declares." A microfrontend that states the current generation on an old record gets it delivered, under the identity the shell has when it arrives.
 - Records the user allowed are lost. A record still in a reporter's buffer when the shell applies a reset or a denial is dropped on arrival, also when it was made under a grant.
 - A report context that lags behind the shell only makes the receiver drop the record. No report context makes the reporter drop it. Neither lets a record pass under another user.
-- A record made before the shell's first page view, or while navigation capture is off, has no page reference, so its record has no `caused_by_id`.
+- A record a microfrontend makes before the shell's first history change after start, or while navigation capture is off, has no page reference, because the navigation plugin records no page view at start, so its record has no `caused_by_id`.
 - Versions. A reporter of an older version writes no `protocol_version` and no `generation`: this receiver refuses its payloads, so its records are lost until the microfrontend is rebuilt with this version. A reporter of this version in a shell whose client offers no `reportContext()`, such as an older one, gets no report context and drops every record. An older receiver that does get this reporter's payloads ignores `protocol_version`, `generation` and `page` as unknown fields, so it applies neither check.
 
 Out of scope, and touched only where a step meets them:
@@ -167,7 +167,7 @@ This feature attaches the microfrontend limit to the consent-gate feature's hold
 
 ### Microfrontend Reports Its Events
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-microfrontend-reporting-report-events`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-microfrontend-reporting-report-events`
 
 **Actor**: `cpt-frontx-telemetry-actor-microfrontend`
 
@@ -187,7 +187,7 @@ This feature attaches the microfrontend limit to the consent-gate feature's hold
 - A call after dispose: it is ignored.
 
 **Steps**:
-1. [ ] - `p1` - Template wiring creates the reporter with `createTelemetryReporter`, giving the namespace, the entry identity, a send function bound to its transport, the accepts-reports source, and a report-context function that returns the shell client's `reportContext()` - `inst-rep-create`
+1. [x] - `p1` - Template wiring creates the reporter with `createTelemetryReporter`, giving the namespace, the entry identity, a send function bound to its transport, the accepts-reports source, and a report-context function that returns the shell client's `reportContext()` - `inst-rep-create`
 2. [x] - `p1` - System starts the reporter with no answer, subscribes to the source with `cpt-frontx-telemetry-algo-microfrontend-reporting-answer`, and, where `window` exists, adds one listener for the page becoming hidden and one for pagehide; each runs `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over`. A subscribe call that throws is discarded and leaves the reporter with no answer: it holds up to 100 records, drops them at dispose, and prints nothing - `inst-rep-init`
 3. [x] - `p1` - Developer writes the microfrontend's catalog and records a declared event through `record(name, data)`. The type checker applies `cpt-frontx-telemetry-algo-declared-events-catalog-rules` with the reporter's namespace, and `cpt-frontx-telemetry-algo-declared-events-typed-call-check` to the call - `inst-rep-record-call`
 4. [x] - `p1` - **IF** the catalog, the namespace or the call breaks a rule, **RETURN** a type error before the microfrontend is built - `inst-rep-type-error`
@@ -197,7 +197,7 @@ This feature attaches the microfrontend limit to the consent-gate feature's hold
 
 ### Shell Receives A Report
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report`
 
 **Actor**: `cpt-frontx-telemetry-actor-shell`
 
@@ -218,8 +218,8 @@ This feature attaches the microfrontend limit to the consent-gate feature's hold
 - The client has not started: each accepted record goes through the record hand-off as the shell's own records do before start, so it is queued for the collector where the collector is on and reaches no connector. The namespace claim is still made.
 
 **Steps**:
-1. [ ] - `p1` - Shell creates its client with its namespace and connectors, and sets the accepts-reports signal from `acceptsReports()`, as the connector-delivery feature specifies - `inst-rcv-create-client`
-   1. [ ] - `p1` - Shell's client offers `reportContext()`, which runs `cpt-frontx-telemetry-algo-microfrontend-reporting-report-context`; the template wiring gives each microfrontend's reporter a function that returns it - `inst-rcv-report-context`
+1. [x] - `p1` - Shell creates its client with its namespace and connectors, and sets the accepts-reports signal from `acceptsReports()`, as the connector-delivery feature specifies - `inst-rcv-create-client`
+   1. [x] - `p1` - Shell's client offers `reportContext()`, which runs `cpt-frontx-telemetry-algo-microfrontend-reporting-report-context`; the template wiring gives each microfrontend's reporter a function that returns it - `inst-rcv-report-context`
 2. [x] - `p1` - Shell starts the client. At step `inst-sp-hint-notice` of `cpt-frontx-telemetry-algo-consent-gate-start-pass`, with unknown and holding on, the development notice names both limits: up to 1000 of the shell's own records and up to 500 microfrontend records. Its other cases stay as they are - `inst-rcv-start-notice`
 3. [x] - `p1` - Template wiring registers `telemetryReportPayloadSchema` with its transport and a handler that calls `receiveReport(payload)` - `inst-rcv-register`
 4. [x] - `p1` - Handler calls `receiveReport(payload)`; system runs `cpt-frontx-telemetry-algo-microfrontend-reporting-receipt` - `inst-rcv-call`
@@ -252,7 +252,7 @@ This feature attaches the microfrontend limit to the consent-gate feature's hold
 
 ### Reporter Record
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record`
 
 **Input**: A declared name and its data, already accepted by the type check, and the reporter's state
 
@@ -260,10 +260,10 @@ This feature attaches the microfrontend limit to the consent-gate feature's hold
 
 **Steps**:
 1. [x] - `p1` - **IF** the reporter is disposed, **RETURN** nothing; the call is ignored - `inst-rr-check-disposed`
-2. [ ] - `p1` - **TRY** the steps below - `inst-rr-try`
+2. [x] - `p1` - **TRY** the steps below - `inst-rr-try`
    1. [x] - `p1` - **IF** the reporter is silent, because the last answer was false, **RETURN** nothing; the record is dropped at once - `inst-rr-check-silent`
-   2. [ ] - `p1` - Stamp the record, using `cpt-frontx-telemetry-algo-microfrontend-reporting-stamp`. **IF** it gives no stamp, **RETURN** nothing: the record is dropped at once and never buffered, whether the reporter has an answer or not, and nothing is sent or printed - `inst-rr-stamp`
-   3. [ ] - `p1` - Make an entry with `kind` `'declared'`, the name, the data, `time_produced` set to the current time on the page's monotonic clock, and `generation` and `page` set to the stamp's generation and page reference - `inst-rr-make-entry`
+   2. [x] - `p1` - Stamp the record, using `cpt-frontx-telemetry-algo-microfrontend-reporting-stamp`. **IF** it gives no stamp, **RETURN** nothing: the record is dropped at once and never buffered, whether the reporter has an answer or not, and nothing is sent or printed - `inst-rr-stamp`
+   3. [x] - `p1` - Make an entry with `kind` `'declared'`, the name, the data, `time_produced` set to the current time on the page's monotonic clock, and `generation` and `page` set to the stamp's generation and page reference - `inst-rr-make-entry`
    4. [x] - `p1` - **IF** the buffer already holds 100 entries, which can happen only while there is no answer, drop the oldest entry - `inst-rr-evict-oldest`
    5. [x] - `p1` - Add the entry at the end of the buffer, so entries keep the order they were made in - `inst-rr-add`
    6. [x] - `p1` - **IF** the reporter is sending - `inst-rr-check-sending`
@@ -274,7 +274,7 @@ This feature attaches the microfrontend limit to the consent-gate feature's hold
 
 ### Reporter Hand-Over
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over`
 
 **Input**: One trigger: the timer, a full buffer, a call to `flush()`, the page becoming hidden, pagehide, or a true answer
 
@@ -285,7 +285,7 @@ This feature attaches the microfrontend limit to the consent-gate feature's hold
 2. [x] - `p1` - **IF** the trigger is a visibility change and the page is not hidden, **RETURN** nothing - `inst-ho-check-hidden`
 3. [x] - `p1` - Stop the timer if it is running - `inst-ho-stop-timer`
 4. [x] - `p1` - **IF** the buffer is empty, **RETURN** nothing - `inst-ho-check-empty`
-5. [ ] - `p1` - Take every entry out of the buffer and clear it, then build one payload: `protocol_version` 1, `namespace`, `mfe_entry_id` and `entries` in the order made. Each entry keeps the stamp it got when it was made; the hand-over reads no report context. The buffer never holds more than 100 entries, so one payload carries them all - `inst-ho-build`
+5. [x] - `p1` - Take every entry out of the buffer and clear it, then build one payload: `protocol_version` 1, `namespace`, `mfe_entry_id` and `entries` in the order made. Each entry keeps the stamp it got when it was made; the hand-over reads no report context. The buffer never holds more than 100 entries, so one payload carries them all - `inst-ho-build`
 6. [x] - `p1` - **TRY** call the send function with the payload, synchronously, so a hand-over inside unmount or inside a page event happens before it returns. **IF** it returns a promise, attach a rejection handler that discards the rejection, and do not wait for it - `inst-ho-send`
 7. [x] - `p1` - **CATCH** a thrown value: discard it; the batch is lost and nothing is printed - `inst-ho-catch`
 8. [x] - `p1` - **RETURN** nothing - `inst-ho-return`
@@ -328,7 +328,7 @@ This feature attaches the microfrontend limit to the consent-gate feature's hold
 
 ### Reporter Stamp
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-stamp`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-stamp`
 
 The reporter runs this once for each record it makes, at step `inst-rr-stamp` of `cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record`, and once for each read a flow tracker it created makes, through `cpt-frontx-telemetry-algo-microfrontend-reporting-tracker-generation`. Each run calls the report-context function again, so a record made after the shell started a new generation or recorded a new page view carries the new values. It checks only that a generation was given; the receiver checks the values.
 
@@ -337,16 +337,16 @@ The reporter runs this once for each record it makes, at step `inst-rr-stamp` of
 **Output**: A stamp, the generation and the page reference as the function gave them, or no stamp
 
 **Steps**:
-1. [ ] - `p1` - **TRY** the steps below - `inst-st-try`
-   1. [ ] - `p1` - **IF** the reporter has no report-context function, because the option is missing or is not a function, **RETURN** no stamp - `inst-st-check-function`
-   2. [ ] - `p1` - Call the report-context function once, with no argument - `inst-st-call`
-   3. [ ] - `p1` - **IF** the result is not an object, or its `generation` is not a number, **RETURN** no stamp: no report context answered - `inst-st-check-generation`
-   4. [ ] - `p1` - **RETURN** a stamp: the result's `generation` and its `page`, each as given - `inst-st-return`
-2. [ ] - `p1` - **CATCH** a thrown value: discard it, print nothing, and **RETURN** no stamp - `inst-st-catch`
+1. [x] - `p1` - **TRY** the steps below - `inst-st-try`
+   1. [x] - `p1` - **IF** the reporter has no report-context function, because the option is missing or is not a function, **RETURN** no stamp - `inst-st-check-function`
+   2. [x] - `p1` - Call the report-context function once, with no argument - `inst-st-call`
+   3. [x] - `p1` - **IF** the `generation` read from the result is not a number, or the read throws because the result is `undefined` or `null`, **RETURN** no stamp: no report context answered. A result that is not an object has no numeric `generation` unless a prototype was altered, which the reporter does not guard against - `inst-st-check-generation`
+   4. [x] - `p1` - **RETURN** a stamp: the result's `generation` and its `page`, each as given - `inst-st-return`
+2. [x] - `p1` - **CATCH** a thrown value: discard it, print nothing, and **RETURN** no stamp - `inst-st-catch`
 
 ### Tracker Generation
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-tracker-generation`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-tracker-generation`
 
 The reporter gives this read to every flow tracker it creates, at step `inst-rk-generation` of `cpt-frontx-telemetry-algo-flow-events-reporter-tracker`. The tracker calls it at `start()`, at step `inst-tc-open` of `cpt-frontx-telemetry-algo-flow-events-tracker-call`, and on every later call, at step `inst-tc-reset-ended`, before the call takes a number. When the value differs from the one the attempt took at `start()`, that step ends the attempt with no record, and every call but `start()` is refused until the next `start()`. A reset and an applied denial in the shell each change the generation the report context gives, so one attempt identity never carries two users inside a microfrontend.
 
@@ -355,13 +355,13 @@ The reporter gives this read to every flow tracker it creates, at step `inst-rk-
 **Output**: The generation of the shell's report context, or none
 
 **Steps**:
-1. [ ] - `p1` - Run `cpt-frontx-telemetry-algo-microfrontend-reporting-stamp` - `inst-tg-stamp`
-2. [ ] - `p1` - **IF** it gives a stamp, **RETURN** the stamp's generation - `inst-tg-return-generation`
-3. [ ] - `p1` - **ELSE RETURN** none. None counts as a value of its own. An attempt that started with none stays open while the read gives none, and each record it makes is dropped at step `inst-rr-stamp`; it ends at the first call whose read gives a generation. An attempt that started with a generation ends at the first call whose read gives none or another generation - `inst-tg-return-none`
+1. [x] - `p1` - Run `cpt-frontx-telemetry-algo-microfrontend-reporting-stamp` - `inst-tg-stamp`
+2. [x] - `p1` - **IF** it gives a stamp, **RETURN** the stamp's generation - `inst-tg-return-generation`
+3. [x] - `p1` - **ELSE RETURN** none. None counts as a value of its own. An attempt that started with none stays open while the read gives none, and each record it makes is dropped at step `inst-rr-stamp`; it ends at the first call whose read gives a generation. An attempt that started with a generation ends at the first call whose read gives none or another generation - `inst-tg-return-none`
 
 ### Report Context
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-report-context`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-report-context`
 
 The shell's client runs this on each `reportContext()` call. The template wiring gives each reporter a function that calls it. This feature gives it no rule for the client's lifecycle or for a locked or paused gate: it returns the two values as they stand.
 
@@ -370,14 +370,14 @@ The shell's client runs this on each `reportContext()` call. The template wiring
 **Output**: `{ generation, page }`
 
 **Steps**:
-1. [ ] - `p1` - Read the current generation, using `cpt-frontx-telemetry-algo-consent-gate-generation` - `inst-ctx-generation`
-2. [ ] - `p1` - **IF** navigation capture is on, read the record identifier of the current page view that the navigation plugin keeps, through the client's internal path, which no public method and no other plugin can reach; it is `null` while the plugin has recorded no page view - `inst-ctx-page`
-3. [ ] - `p1` - **ELSE** the page reference is `null` - `inst-ctx-no-navigation`
-4. [ ] - `p1` - **RETURN** `{ generation, page }` - `inst-ctx-return`
+1. [x] - `p1` - Read the current generation, using `cpt-frontx-telemetry-algo-consent-gate-generation` - `inst-ctx-generation`
+2. [x] - `p1` - **IF** navigation capture is on, read the record identifier of the current page view that the navigation plugin keeps, through the client's internal path, which no public method and no other plugin can reach; it is `null` while the plugin has recorded no page view - `inst-ctx-page`
+3. [x] - `p1` - **ELSE** the page reference is `null` - `inst-ctx-no-navigation`
+4. [x] - `p1` - **RETURN** `{ generation, page }` - `inst-ctx-return`
 
 ### Payload Check
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check`
 
 **Input**: The value the handler passed to `receiveReport`
 
@@ -385,10 +385,10 @@ The shell's client runs this on each `reportContext()` call. The template wiring
 
 **Steps**:
 1. [x] - `p1` - **IF** the value is not a plain object, refuse it - `inst-pc-check-object`
-2. [ ] - `p1` - **IF** the value is a plain object and its `protocol_version` is missing or is not a positive safe integer, such as `0`, `-1`, `1.5`, `null` or the string `'1'`, refuse the payload as malformed: report it through the shipped logger, without the value, and **RETURN** refused. No other field is read - `inst-pc-check-version`
-3. [ ] - `p1` - **ELSE IF** the value is a plain object and its `protocol_version` is not 1, the one version this receiver supports - `inst-pc-check-supported`
-   1. [ ] - `p1` - Raise a development notice that names the version and says the shell supports version 1, at most once for each version, within the 100-key limit of `cpt-frontx-telemetry-dod-microfrontend-reporting-dev-notices` - `inst-pc-version-notice`
-   2. [ ] - `p1` - Report the refusal through the shipped logger, and **RETURN** refused. No other field is read, so a payload of another major version is never misread - `inst-pc-refuse-version`
+2. [x] - `p1` - **IF** the value is a plain object and its `protocol_version` is missing or is not a positive safe integer, such as `0`, `-1`, `1.5`, `null` or the string `'1'`, refuse the payload as malformed: report it through the shipped logger, without the value, and **RETURN** refused. No other field is read - `inst-pc-check-version`
+3. [x] - `p1` - **ELSE IF** the value is a plain object and its `protocol_version` is not 1, the one version this receiver supports - `inst-pc-check-supported`
+   1. [x] - `p1` - Raise a development notice that names the version and says the shell supports version 1, at most once for each version, within the 100-key limit of `cpt-frontx-telemetry-dod-microfrontend-reporting-dev-notices` - `inst-pc-version-notice`
+   2. [x] - `p1` - Report the refusal through the shipped logger, and **RETURN** refused. No other field is read, so a payload of another major version is never misread - `inst-pc-refuse-version`
 4. [x] - `p1` - **IF** `namespace` is not a string of 1 to 64 characters that starts with a lower-case letter and holds only lower-case letters, digits, `_` and `-`, or is reserved (`frontx`, `page_view`, `session_start`, or starting with `autocapture_`), refuse the payload - `inst-pc-check-namespace`
    1. [x] - `p1` - **IF** the namespace is a string longer than 64 characters, raise a development notice that names it, at most once for each namespace, within the 100-key limit of `cpt-frontx-telemetry-dod-microfrontend-reporting-dev-notices` - `inst-pc-long-namespace-notice`
 5. [x] - `p1` - **IF** `mfe_entry_id` is not a non-empty string of at most 256 characters, refuse the payload - `inst-pc-check-entry-id`
@@ -421,7 +421,7 @@ The shell's client runs this on each `reportContext()` call. The template wiring
 
 ### Entry Check
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`
 
 **Input**: One entry from an allowed payload, and the payload's namespace
 
@@ -441,12 +441,12 @@ The shell's client runs this on each `reportContext()` call. The template wiring
    5. [x] - `p1` - For every entry that passed the kind checks, whatever its kind: **IF** data is present, make its JSON-like copy by the copy rules of step `inst-deep-copy` of `cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through`, which the consent gate uses for records, so no `toJSON` method is called. The copy stops after 2048 visited values; an entry whose data has more values is dropped as over the data cap, as in the next step. **IF** the copy fails for any other reason, drop the entry. Otherwise use the copy as the record's data, serialize it as JSON and measure it in UTF-8 bytes. Absent data measures 0 bytes - `inst-ec-measure`
    6. [x] - `p1` - For every entry that passed the kind checks, whatever its kind: **IF** the data is larger than 2048 bytes, or the copy stopped at its value budget, drop the entry, and raise a development notice that names the namespace and the event name, at most once for each event name - `inst-ec-drop-oversize`
 5. [x] - `p1` - **ELSE** the kind is unknown: drop the entry - `inst-ec-drop-unknown-kind`
-6. [ ] - `p1` - **IF** the entry was not dropped and its `page` is present, that is neither missing, `undefined` nor `null`, and is not a string of the record identifier's form, 36 characters of lower-case hexadecimal digits in groups of 8, 4, 4, 4 and 12 separated by `-`, drop the entry. This drops a number, an empty string, a longer string, an upper-case identifier and a path alike; the log line names the field and not its value - `inst-ec-check-page`
-7. [ ] - `p1` - **RETURN** the accepted kind, name, data, production time, generation and page reference, each read once from the entry, with the generation as given, whatever its value, for the receipt to check; a dropped entry is reported through the shipped logger only - `inst-ec-return`
+6. [x] - `p1` - **IF** the entry was not dropped and its `page` is present, that is neither missing, `undefined` nor `null`, and is not a string of the record identifier's form, 36 characters of lower-case hexadecimal digits in groups of 8, 4, 4, 4 and 12 separated by `-`, drop the entry. This drops a number, an empty string, a longer string, an upper-case identifier and a path alike; the log line names the field and not its value - `inst-ec-check-page`
+7. [x] - `p1` - **RETURN** the accepted kind, name, data, production time, generation and page reference, each read once from the entry, with the generation as given, whatever its value, for the receipt to check; a dropped entry is reported through the shipped logger only - `inst-ec-return`
 
 ### Report Receipt
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-receipt`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-receipt`
 
 **Input**: A call to `receiveReport(payload)` on the shell's client
 
@@ -454,16 +454,16 @@ The shell's client runs this on each `reportContext()` call. The template wiring
 
 **Steps**:
 1. [x] - `p1` - **IF** the client is destroyed, **RETURN** nothing at once; the payload is dropped silently - `inst-rc-check-destroyed`
-2. [ ] - `p1` - **TRY** the steps below - `inst-rc-try`
+2. [x] - `p1` - **TRY** the steps below - `inst-rc-try`
    1. [x] - `p1` - Check the payload, using `cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check`. **IF** it is refused, **RETURN** nothing - `inst-rc-check-payload`
    2. [x] - `p1` - Check the namespace claim, using `cpt-frontx-telemetry-algo-microfrontend-reporting-namespace-claim`. **IF** it is refused, **RETURN** nothing - `inst-rc-check-claim`
-   3. [ ] - `p1` - **FOR EACH** entry, in payload order, each on its own, so a payload whose entries carry different generations keeps those of the current one - `inst-rc-each-entry`
+   3. [x] - `p1` - **FOR EACH** entry, in payload order, each on its own, so a payload whose entries carry different generations keeps those of the current one - `inst-rc-each-entry`
       1. [x] - `p1` - **IF** the client was destroyed during this loop, stop - `inst-rc-stop-destroyed`
-      2. [ ] - `p1` - **TRY** check the entry, using `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`, and record an accepted one that the steps below do not drop, using `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record` - `inst-rc-record-entry`
+      2. [x] - `p1` - **TRY** check the entry, using `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`, and record an accepted one that the steps below do not drop, using `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record` - `inst-rc-record-entry`
          1. [x] - `p1` - **IF** the client has application connectors, the consent gate has a denied-end time, read through its internal accessor for each entry as `cpt-frontx-telemetry-algo-consent-gate-denied-end` gives it, and the accepted entry's production time is at or before that time, drop the entry and count it. This runs for declared and package-defined entries alike and before anything else is done with the entry, so a dropped error entry uses no microfrontend allowance. A collector-only client skips this step - `inst-rc-drop-denied-period`
-         2. [ ] - `p1` - **IF** the accepted entry's generation is not the client's current generation, read for each entry using `cpt-frontx-telemetry-algo-consent-gate-generation`, drop the entry and count it. Every value other than the current generation drops it: a missing value, one that is not a number, a fraction, a negative number, an older generation and a larger one alike. The receiver trusts the value as declared and checks only that it equals the current one. This runs for declared and package-defined entries alike, in every client, a collector-only one included, and before the entry uses any allowance or reaches the consent gate. An entry dropped here is never recorded, so it is never passed with the next user's identity and never without one. Because the generation is read for each entry, a reset or a denial that a connector handler applies while the payload is handled drops the entries after it - `inst-rc-drop-generation`
+         2. [x] - `p1` - **IF** the accepted entry's generation is not the client's current generation, read for each entry using `cpt-frontx-telemetry-algo-consent-gate-generation`, drop the entry and count it. Every value other than the current generation drops it: a missing value, one that is not a number, a fraction, a negative number, an older generation and a larger one alike. The receiver trusts the value as declared and checks only that it equals the current one. This runs for declared and package-defined entries alike, in every client, a collector-only one included, and before the entry uses any allowance or reaches the consent gate. An entry dropped here is never recorded, so it is never passed with the next user's identity and never without one. Because the generation is read for each entry, a reset or a denial that a connector handler applies while the payload is handled drops the entries after it - `inst-rc-drop-generation`
       3. [x] - `p1` - **CATCH** a failure for that entry: report it through the shipped logger and go on to the next entry - `inst-rc-catch-entry`
-   4. [ ] - `p1` - **IF** step `inst-rc-drop-generation` dropped at least one entry of the payload, report the count once through the shipped logger, which prints only when verbose logging is on, as a count of entries not of the current generation. The report holds no part of an entry, and raises no development notice - `inst-rc-log-generation`
+   4. [x] - `p1` - **IF** step `inst-rc-drop-generation` dropped at least one entry of the payload, report the count once through the shipped logger, which prints only when verbose logging is on, as a count of entries not of the current generation. The report holds no part of an entry, and raises no development notice - `inst-rc-log-generation`
    5. [x] - `p1` - **IF** step `inst-rc-drop-denied-period` dropped at least one entry of the payload, report the count once through the shipped logger, which prints only when verbose logging is on. The report holds no part of an entry - `inst-rc-log-denied-period`
    6. [x] - `p1` - **IF** at least one entry was recorded, the client is not destroyed, and the page is hidden - `inst-rc-check-hidden`
       1. [x] - `p1` - Ask connector dispatch for another flush, through its flush-request entry, step `inst-flush-on-request` of `cpt-frontx-telemetry-algo-connector-delivery-page-flush` - `inst-rc-request-flush`
@@ -473,7 +473,7 @@ The shell's client runs this on each `reportContext()` call. The template wiring
 
 ### Marked Record Path
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record`
 
 The client's internal record path for the receiver. No public client method offers it, so nothing outside the receiver can set or clear the mark, the generation or the page reference it carries.
 
@@ -483,10 +483,10 @@ The client's internal record path for the receiver. No public client method offe
 
 **Steps**:
 1. [x] - `p1` - Build the record call from the name, the data, `context_mfe_namespace` set to the payload's namespace, `context_mfe_produced_time` set to the entry's production time, and `context_mfe_attribution` set to `'declared'`, for every accepted entry. Nothing else from the entry or the payload reaches the record - `inst-mr-build-call`
-2. [ ] - `p1` - Pass the call, the mark, the entry's generation and its page reference to the events manager as a call from a surface this design adds. The generation and the page reference stay beside the record and never become record fields. The record path assigns the record identifier and the trigger time after these fields, as steps `inst-normalize-params` to `inst-apply-identity-last` of `cpt-frontx-telemetry-algo-event-collection-record-build` say, so the reported time never replaces the trigger time - `inst-mr-pass`
+2. [x] - `p1` - Pass the call, the mark, the entry's generation and its page reference to the events manager as a call from a surface this design adds. The generation and the page reference stay beside the record and never become record fields. The record path assigns the record identifier and the trigger time after these fields, as steps `inst-normalize-params` to `inst-apply-identity-last` of `cpt-frontx-telemetry-algo-event-collection-record-build` say, so the reported time never replaces the trigger time - `inst-mr-pass`
 3. [x] - `p1` - Run `cpt-frontx-telemetry-algo-connector-delivery-record-handoff`. Enrichment is contained, using `cpt-frontx-telemetry-algo-declared-events-contained-enrichment`. The collector queue and the dev inspector receive the record without the mark - `inst-mr-handoff`
-4. [ ] - `p1` - At step `inst-rgen-stamp` of `cpt-frontx-telemetry-algo-consent-gate-record-generation`, the events manager keeps the generation passed with the call beside the record, in place of reading the current one. The other steps of that algorithm apply as they are, so the consent gate drops the record on arrival when a reset or a denial started a new generation after the receiver checked the entry - `inst-mr-generation`
-5. [ ] - `p1` - During enrichment, the navigation plugin reads the page reference passed with the call, through the client's internal path, and sets `caused_by_id` from it in place of the current page view: to the page reference when the entry states one, and to nothing when it states none. No other plugin can read it, and the plugin hook contract does not change. Every other context field is added by the shell's plugins as for any record - `inst-mr-page`
+4. [x] - `p1` - At step `inst-rgen-stamp` of `cpt-frontx-telemetry-algo-consent-gate-record-generation`, the events manager keeps the generation passed with the call beside the record, in place of reading the current one. The other steps of that algorithm apply as they are, so the consent gate drops the record on arrival when a reset or a denial started a new generation after the receiver checked the entry - `inst-mr-generation`
+5. [x] - `p1` - During enrichment, the navigation plugin reads the page reference passed with the call, through the client's internal path, and sets `caused_by_id` from it in place of the current page view: to the page reference when the entry states one, and to nothing when it states none. No other plugin can read it, and the plugin hook contract does not change. Every other context field is added by the shell's plugins as for any record - `inst-mr-page`
 6. [x] - `p1` - At step `inst-hand-toward-connectors` of that hand-off, pass the mark with the record to the gate's stage. Its step `inst-pass-at-once` passes the mark to `cpt-frontx-telemetry-algo-consent-gate-apply-rules` - `inst-mr-carry-mark`
 7. [x] - `p1` - The consent rules treat the record as any record: they drop it, pass its frozen copy to dispatch without the mark, or at step `inst-rules-hold` hold the copy with its mark, using `cpt-frontx-telemetry-algo-microfrontend-reporting-mfe-limit` - `inst-mr-rules`
 8. [x] - `p1` - **RETURN** nothing - `inst-mr-return`
@@ -513,23 +513,23 @@ This attaches to `cpt-frontx-telemetry-algo-consent-gate-hold` and runs at its s
 
 ### Reporter State Machine
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-state-microfrontend-reporting-reporter`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-state-microfrontend-reporting-reporter`
 
 **States**: NO_ANSWER, SENDING, SILENT, DISPOSED
 
 **Initial State**: NO_ANSWER
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** NO_ANSWER **TO** NO_ANSWER **WHEN** a record is made and stamped; it is held, at most 100 entries with the oldest dropped first, and nothing is sent - `inst-rs-hold`
+1. [x] - `p1` - **FROM** NO_ANSWER **TO** NO_ANSWER **WHEN** a record is made and stamped; it is held, at most 100 entries with the oldest dropped first, and nothing is sent - `inst-rs-hold`
 2. [x] - `p1` - **FROM** NO_ANSWER **TO** SENDING **WHEN** the source answers `true`; what is held is handed over at once as one payload - `inst-rs-no-answer-sending`
 3. [x] - `p1` - **FROM** NO_ANSWER **TO** SILENT **WHEN** the source answers `false`; what is held is dropped - `inst-rs-no-answer-silent`
-4. [ ] - `p1` - **FROM** SENDING **TO** SENDING **WHEN** a record is made and stamped, or a hand-over trigger fires; payloads go to the send function - `inst-rs-sending`
+4. [x] - `p1` - **FROM** SENDING **TO** SENDING **WHEN** a record is made and stamped, or a hand-over trigger fires; payloads go to the send function - `inst-rs-sending`
 5. [x] - `p1` - **FROM** SENDING **TO** SILENT **WHEN** the source answers `false`; the buffer is dropped and the timer stopped - `inst-rs-sending-silent`
 6. [x] - `p1` - **FROM** SILENT **TO** SILENT **WHEN** a record is made; it is dropped at once, and nothing is sent or printed - `inst-rs-silent`
 7. [x] - `p1` - **FROM** SILENT **TO** SENDING **WHEN** the source answers `true`; records made from then on are sent - `inst-rs-silent-sending`
 8. [x] - `p1` - **FROM** NO_ANSWER, SENDING or SILENT **TO** DISPOSED **WHEN** `dispose()` is called - `inst-rs-dispose`
 9. [x] - `p1` - **FROM** DISPOSED **TO** DISPOSED **WHEN** any call or answer arrives; it is ignored - `inst-rs-disposed`
-10. [ ] - `p1` - **FROM** NO_ANSWER or SENDING **TO** the same state **WHEN** a record is made and no report context answers; the record is dropped at once and never held, and nothing is sent or printed. In SILENT the record is dropped before the report context is read, by transition `inst-rs-silent` - `inst-rs-unstamped`
+10. [x] - `p1` - **FROM** NO_ANSWER or SENDING **TO** the same state **WHEN** a record is made and no report context answers; the record is dropped at once and never held, and nothing is sent or printed. In SILENT the record is dropped before the report context is read, by transition `inst-rs-silent` - `inst-rs-unstamped`
 
 ### Microfrontend Limit Notice State Machine
 
@@ -568,7 +568,7 @@ The package **MUST** add the export `./reporter` to its manifest, with declarati
 
 ### The Reporter's Size
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-size`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-size`
 
 The reporter entry **MUST** stay small. Its budget targets 2 kB minified and gzipped. The package build **MUST** include a size check that minifies and gzips the reporter's module build and fails when it exceeds 1400 bytes. 1400 bytes is the limit the DESIGN fixes for `cpt-frontx-telemetry-nfr-unused-cost`: the measured size of the entry with the stamp, the protocol version and the flow tracker's generation read, rounded up to a multiple of 100 bytes. The size check runs in the package build after the reporter bundle is built, beside the existing post-build check, prints the measured size, and fails the build above the limit. The size check script, `scripts/check-reporter-size.mjs`, holds the limit.
 
@@ -634,11 +634,11 @@ While the accepts-reports source has no answer, the reporter **MUST** hold at mo
 
 ### The Shell's Report Context
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-report-context`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-report-context`
 
 The client **MUST** offer `reportContext()`, which returns `{ generation, page }`: the consent gate's current generation, and the record identifier of the current page view the navigation plugin keeps, or `null` when navigation capture is off or no page view has been recorded. It **MUST** read both on each call, so its answer follows a reset, an applied denial and a navigation at once. No public method or plugin other than this one and the navigation plugin **MUST** reach the page view's identifier through the client's internal path.
 
-**Verification**: Unit tests assert that after start with navigation capture on, `reportContext()` returns generation 0 and the identifier of the first page view record; that after a `pushState` to another path the page reference is the new page view record's identifier; that the generation rises by one after `resetIdentity()` and after an applied denial, and not after a grant or a change to unknown; and that with navigation capture off the page reference is `null`.
+**Verification**: Unit tests assert that after start with navigation capture on and no history change yet, `reportContext()` returns generation 0 and a `null` page reference; that after the first history change the page reference is the identifier of that page view record, and after a `pushState` to another path the new page view record's identifier; that the generation rises by one after `resetIdentity()` and after an applied denial, and not after a grant or a change to unknown; and that with navigation capture off the page reference is `null`.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-microfrontend-reporting-report-context`
@@ -649,7 +649,7 @@ The client **MUST** offer `reportContext()`, which returns `{ generation, page }
 
 ### The Reporter Stamps Each Record
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-stamp`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-stamp`
 
 The reporter **MUST** call its report-context function once for each record it makes, when it makes it, and **MUST** put the generation and the page reference it returns on that record's entry, as given. A record it cannot stamp, because the function is missing, throws, or returns a value whose `generation` is not a number, **MUST** be dropped at once and **MUST NOT** be buffered, whether the reporter has an answer or not, with nothing sent and nothing printed. While the accepts-reports source has no answer, it **MUST** hold only records it stamped. The hand-over **MUST NOT** read the report context again. This DoD covers, with `cpt-frontx-telemetry-dod-microfrontend-reporting-accepts-reports`, the reporter's half of `cpt-frontx-telemetry-constraint-silent-without-telemetry`.
 
@@ -701,7 +701,7 @@ The reporter **MUST NOT** offer an identify, reset or consent operation, **MUST 
 
 ### The Payload Schema
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-payload-schema`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-payload-schema`
 
 The main entry **MUST** export `telemetryReportPayloadSchema`, the payload's JSON Schema as plain data, and the type `TelemetryReportPayload`. The schema **MUST** use JSON Schema draft 2020-12, with `$schema` set to `https://json-schema.org/draft/2020-12/schema`, the draft the runtime's type system uses. It **MUST** require `protocol_version`, `namespace`, `mfe_entry_id` and `entries` with 1 to 100 items, and each entry's `kind`, `name` and `time_produced`. It **MUST** allow additional properties at payload and entry level. The schema **MUST NOT** restrict a field's value more than the receiver's own checks do:
 - `protocol_version` is an integer of at least 1, with no fixed value, so a payload of another major version passes the transport and reaches the receiver's refusal and its notice;
@@ -742,7 +742,7 @@ The receiver **MUST** refuse, as a whole, a payload that is not an object. It **
 
 ### The Protocol Version
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-protocol-version`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-protocol-version`
 
 Every payload the reporter hands over **MUST** state `protocol_version` 1. The receiver **MUST** refuse, as a whole, a payload whose `protocol_version` is missing or is not a positive integer, logged like its other refusals and with no development notice. It **MUST** refuse, as a whole, a payload whose `protocol_version` is a positive integer other than 1, with a development notice that names the version, at most once for each version. It **MUST** read no other field of a payload it refuses for its version. It **MUST** ignore top-level fields it does not know, and **MUST NOT** copy them into a record.
 
@@ -887,7 +887,7 @@ In a client with application connectors, the receiver **MUST** drop each entry w
 
 ### Entries Of Another Generation Are Dropped
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-generation-check`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-generation-check`
 
 The receiver **MUST** drop each entry whose `generation` is not the client's current generation, read for each entry, whatever the value: missing, not a number, a fraction, negative, older, or larger than the current one. It **MUST** decide for each entry on its own, so a payload whose entries carry different generations keeps the entries of the current one. It **MUST** decide before the entry uses any allowance and before it reaches the consent gate, in every client, a collector-only one included. A drop **MUST** be reported through the shipped logger once per payload with the count and no part of an entry. An accepted record **MUST** keep the generation its entry states beside it, so the consent gate compares that generation and never the one current when the payload arrived. So a record a reporter made before a reset **MUST NOT** reach a connector after it, with the next user's identity or without one, and a record made before an applied denial **MUST NOT** reach a connector after a later grant. The check trusts the value as declared, as the DESIGN states: a payload built by hand can state the current generation.
 
@@ -903,11 +903,11 @@ The receiver **MUST** drop each entry whose `generation` is not the client's cur
 
 ### The Page A Record Was Made On
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-page-reference`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-page-reference`
 
 The receiver **MUST** drop an entry whose `page` is present, that is neither missing, `undefined` nor `null`, and is not a string of the record identifier's form, and **MUST** log the drop through the shipped logger with the field's name and not its value. For an accepted record, the navigation plugin **MUST** set `caused_by_id` from the page reference its entry states, in place of the current page view, and **MUST** set none when the entry states none. The page reference **MUST NOT** become any other record field. Every other context field **MUST** still be added in the shell when the record arrives.
 
-**Verification**: Unit tests send entries whose `page` is a number, an empty string, a string of 37 characters, an identifier in upper case and a path such as `/orders/42`, and assert that each is dropped on its own with one logger line that does not hold the value. Unit tests assert that an entry without `page`, and one with `page` `null`, is accepted with no `caused_by_id`. A unit test records in a microfrontend through a reporter wired to the client's `reportContext()`, moves the shell to another path with `pushState` before the batch is handed over, and asserts that the connector's record carries the first page view's identifier as `caused_by_id`, and the session, device and locale fields the shell has at receipt. A unit test asserts that no record the connector receives holds the page reference under any key but `caused_by_id`.
+**Verification**: Unit tests send entries whose `page` is a number, an empty string, a string of 37 characters, an identifier in upper case and a path such as `/orders/42`, and assert that each is dropped on its own with one logger line that does not hold the value. Unit tests assert that an entry without `page`, and one with `page` `null`, is accepted with no `caused_by_id`. A unit test records in a microfrontend through a reporter wired to the client's `reportContext()`, moves the shell to another path with `pushState` before the batch is handed over, and asserts that the connector's record carries the identifier of the page view current when the record was made as `caused_by_id`, and the session, device and locale fields the shell has at receipt. A unit test asserts that no record the connector receives holds the page reference under any key but `caused_by_id`.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check`
@@ -918,7 +918,7 @@ The receiver **MUST** drop an entry whose `page` is present, that is neither mis
 
 ### A Flow Attempt In A Microfrontend Never Spans Two Users
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-tracker-generation`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-tracker-generation`
 
 A flow tracker the reporter creates **MUST** take the generation from the report context at `start()` and read it again on every later call, before the call takes a number. When the two differ, the attempt **MUST** end with no record, neither flow discarded nor flow completed, and every call but `start()` **MUST** be refused until the next `start()`. No report context counts as a value of its own: an attempt started with none **MUST** end at the first call whose read gives a generation, and one started with a generation **MUST** end at the first call whose read gives none. So one attempt identity **MUST NOT** carry two users.
 
@@ -963,7 +963,7 @@ In the development build, a marked record dropped because the microfrontend limi
 
 ### Development Notices
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-dev-notices`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-dev-notices`
 
 The dev inspector **MUST** show these notices, in the development build only:
 - the receiver's notice for a refused namespace claim;
@@ -990,7 +990,7 @@ The four length limits and their notices are those `cpt-frontx-telemetry-compone
 
 ### Forwarding Through The Runtime
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-runtime-forwarding`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-runtime-forwarding`
 
 The reporter and the receiver **MUST** work end to end through the real microfrontend runtime and type system, with the test standing in for the template wiring, which gives the reporter a report-context function that returns the shell client's `reportContext()`. This proves `cpt-frontx-telemetry-fr-mfe-reporting` across the real boundary, and `cpt-frontx-telemetry-fr-mfe-no-loss-on-removal` for a reporter that has its answer.
 
@@ -1010,7 +1010,7 @@ The test lives in the repository's `scripts/` directory and runs in the repo-scr
 
 ### The Page-Close Hand-Over
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-page-close`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-page-close`
 
 The page-close hand-over is best effort, and unit tests cannot show browser timing, so the package's browser end-to-end test **MUST** measure it. This feature brings that test. It runs outside the unit test run, in a real browser, from its own package script.
 
@@ -1027,7 +1027,7 @@ The test uses Playwright (`@playwright/test`) with Chromium, a development depen
 
 ### The Random Walk Includes Microfrontend Records
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-generation-walk`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-microfrontend-reporting-generation-walk`
 
 The seeded random-walk test **MUST** make records in a microfrontend through a reporter wired to the walk's client's `reportContext()` and hand them over at random later steps. Its existing generation oracle **MUST** judge them as it judges the shell's records: no record made before a reset or an applied denial reaches a connector after it. The oracle's own test **MUST** show that it reports such a microfrontend record.
 
@@ -1042,20 +1042,20 @@ The seeded random-walk test **MUST** make records in a microfrontend through a r
 
 ## 6. Acceptance Criteria
 
-- [ ] `@gears-frontx/telemetry/reporter` is built to both module formats with declarations, imports neither the client, the events manager, the consent gate, a connector nor the receiver, and passes a size check whose limit is 1400 bytes, minified and gzipped.
+- [x] `@gears-frontx/telemetry/reporter` is built to both module formats with declarations, imports neither the client, the events manager, the consent gate, a connector nor the receiver, and passes a size check whose limit is 1400 bytes, minified and gzipped.
 - [x] A microfrontend's catalog whose names do not start with its namespace fails to compile, and each entry carries its production time.
 - [x] The reporter hands over one payload of at most 100 entries after one second, at 100 entries, on `flush()`, when the page becomes hidden, and on pagehide.
 - [x] With no answer, the reporter holds at most 100 entries and drops the oldest; on `true` it sends them; on `false` it drops them, sends nothing and prints nothing.
 - [x] The reporter has no identify, reset or consent operation, installs no error listener, never prints and never throws; `dispose()` removes its listeners and timer.
-- [ ] The main entry exports the payload's JSON Schema as plain data, which requires the protocol version as a positive integer without fixing its value and allows additional properties at payload and entry level.
+- [x] The main entry exports the payload's JSON Schema as plain data, which requires the protocol version as a positive integer without fixing its value and allows additional properties at payload and entry level.
 - [x] The receiver refuses a malformed payload, a payload over 100 entries, a payload in the shell's namespace, and a second entry identity for a taken namespace, and accepts a remount.
-- [ ] Every payload states protocol version 1. The receiver refuses a payload with a missing or malformed protocol version, refuses one with another version with a development notice, and ignores unknown top-level fields.
-- [ ] The client's `reportContext()` returns the current generation and the current page view's record identifier, or `null` for the page.
-- [ ] Every record a reporter makes carries the shell's generation and page reference from the moment it is made. A record the reporter cannot stamp is dropped at once and silently, and in a shell without telemetry every record is.
-- [ ] The receiver drops each entry whose generation is not the shell's current one, before it uses any allowance, and logs the count once per payload, so no record made before a reset or an applied denial reaches a connector after it, with the next user's identity or without one.
-- [ ] An accepted record's `caused_by_id` is the page it was made on, and an entry with a malformed page reference is dropped on its own.
-- [ ] A flow attempt in a microfrontend ends with no record when the generation the report context gives changes, so one attempt identity never carries two users.
-- [ ] The seeded random-walk test makes microfrontend records, hands them over at random later steps, and its generation oracle finds none received after a reset or an applied denial made after them.
+- [x] Every payload states protocol version 1. The receiver refuses a payload with a missing or malformed protocol version, refuses one with another version with a development notice, and ignores unknown top-level fields.
+- [x] The client's `reportContext()` returns the current generation and the current page view's record identifier, or `null` for the page.
+- [x] Every record a reporter makes carries the shell's generation and page reference from the moment it is made. A record the reporter cannot stamp is dropped at once and silently, and in a shell without telemetry every record is.
+- [x] The receiver drops each entry whose generation is not the shell's current one, before it uses any allowance, and logs the count once per payload, so no record made before a reset or an applied denial reaches a connector after it, with the next user's identity or without one.
+- [x] An accepted record's `caused_by_id` is the page it was made on, and an entry with a malformed page reference is dropped on its own.
+- [x] A flow attempt in a microfrontend ends with no record when the generation the report context gives changes, so one attempt identity never carries two users.
+- [x] The seeded random-walk test makes microfrontend records, hands them over at random later steps, and its generation oracle finds none received after a reset or an applied denial made after them.
 - [x] The receiver drops, each on its own, every package-defined entry whose name is not in the fixed list, a declared entry with a reserved or shipped name or outside its namespace, and declared data over 2048 bytes. The fixed list's names come from the interaction-error-events feature, the dialog, action and error names, and from the flow-events feature, the eight flow names.
 - [x] An accepted record carries the declared namespace, the reported time and `'declared'` attribution, with a shell-assigned identifier and trigger time.
 - [x] Every accepted record reaches the consent gate with the microfrontend mark, which no plugin, collector, inspector or connector sees.

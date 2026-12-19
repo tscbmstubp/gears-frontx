@@ -4,7 +4,7 @@ description: Feature specification of the telemetry flow events: the flow tracke
 
 # Feature: Flow Events
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-flow-events`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-featstatus-flow-events`
 
 <!-- toc -->
 
@@ -243,7 +243,7 @@ This feature adds `createFlowTracker` to the client and to the reporter, and one
 
 ### Microfrontend Tracks A Flow
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-flow-flow-events-microfrontend`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-flow-flow-events-microfrontend`
 
 **Actor**: `cpt-frontx-telemetry-actor-microfrontend`
 
@@ -312,7 +312,7 @@ The client runs this for each `createFlowTracker` call. It may run before or aft
 
 ### Reporter Tracker
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-algo-flow-events-reporter-tracker`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-flow-events-reporter-tracker`
 
 The reporter runs this for each `createFlowTracker` call. It checks no name and prints nothing; the receiver checks every entry. Steps `inst-rk-try`, `inst-rk-check-steps` and `inst-rk-catch` run in the shared module's factory, which the shell's tracker also runs; a declaration the shell's check accepted always passes them, and given no declaration they return the inert tracker of step `inst-ss-refuse` of `cpt-frontx-telemetry-algo-flow-events-shell-tracker`.
 
@@ -321,11 +321,11 @@ The reporter runs this for each `createFlowTracker` call. It checks no name and 
 **Output**: A tracker over the shared module, inert when the step list cannot give a first step
 
 **Steps**:
-1. [ ] - `p1` - **TRY** the steps below - `inst-rk-try`
+1. [x] - `p1` - **TRY** the steps below - `inst-rk-try`
    1. [x] - `p1` - **IF** the declaration's `steps` is not an array with at least one item, **RETURN** an inert tracker, with nothing printed - `inst-rk-check-steps`
-   2. [ ] - `p1` - Build a tracker over the shared module with the flow identity and a copy of the step identities, as given. Its sink runs `cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record` with the name and the data, making an entry of kind `'package'` through the same helper as step `inst-rp-record` of `cpt-frontx-telemetry-algo-interaction-error-events-reporter-call`. The reporter-record algorithm's disposed check, its silent drop, its stamp with its drop of a record it cannot stamp, its buffer limit, its timer and its hand-over apply as they are - `inst-rk-build`
+   2. [x] - `p1` - Build a tracker over the shared module with the flow identity and a copy of the step identities, as given. Its sink runs `cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record` with the name and the data, making an entry of kind `'package'` through the same helper as step `inst-rp-record` of `cpt-frontx-telemetry-algo-interaction-error-events-reporter-call`. The reporter-record algorithm's disposed check, its silent drop, its stamp with its drop of a record it cannot stamp, its buffer limit, its timer and its hand-over apply as they are - `inst-rk-build`
    3. [x] - `p1` - Give the tracker no check-and-log part, so `validationFailed` passes its values as given and a refused call is not printed - `inst-rk-no-check`
-   4. [ ] - `p1` - Give the tracker the reporter's read of the generation, `cpt-frontx-telemetry-algo-microfrontend-reporting-tracker-generation`, which the tracker calls at `start()` and on every later call, so an attempt ends with no record when the shell's generation changes - `inst-rk-generation`
+   4. [x] - `p1` - Give the tracker the reporter's read of the generation, `cpt-frontx-telemetry-algo-microfrontend-reporting-tracker-generation`, which the tracker calls at `start()` and on every later call, so an attempt ends with no record when the shell's generation changes - `inst-rk-generation`
 2. [x] - `p1` - **CATCH** a failure: discard it and return an inert tracker - `inst-rk-catch`
 3. [x] - `p1` - **RETURN** the tracker - `inst-rk-return`
 
@@ -417,7 +417,7 @@ The receiver's fixed list of package-defined names includes `frontx.flow_started
 
 ### Tracker State Machine
 
-- [ ] `p1` - **ID**: `cpt-frontx-telemetry-state-flow-events-tracker`
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-state-flow-events-tracker`
 
 One machine per tracker that creation does not make inert, in the shell and in a microfrontend. The attempt that the open state holds is described in section 1.1. The table under `cpt-frontx-telemetry-algo-flow-events-tracker-call` gives every call in every state. A tracker whose declaration the client's declaration check or the reporter's step-list check refuses, or whose creation fails, is inert from creation and has no transitions: every call on it records nothing and logs nothing.
 
@@ -430,7 +430,7 @@ One machine per tracker that creation does not make inert, in the shell and in a
 2. [x] - `p1` - **FROM** attempt open **TO** attempt open **WHEN** an accepted step call is made; an accepted `stepViewed` sets the current step and its start time, and the call records with the next sequence number - `inst-fst-step`
 3. [x] - `p1` - **FROM** attempt open **TO** attempt open **WHEN** `start()` is called; the open attempt ends with no record, and another opens with flow started, sequence number 1 - `inst-fst-restart`
 4. [x] - `p1` - **FROM** attempt open **TO** attempt closed **WHEN** `complete()` or `cancel()` is called; flow completed or flow discarded is recorded - `inst-fst-close`
-5. [ ] - `p1` - **FROM** attempt open **TO** attempt closed **WHEN** the generation the tracker's sink gives differs from the one the attempt took at `start()`. In the shell, the client starts a new generation when it applies a reset, its own or one its consent check or its consent write found, or a denial that changes its effective state to denied, whoever found it. In a microfrontend, the read is the shell's report context through the reporter, as `cpt-frontx-telemetry-algo-microfrontend-reporting-tracker-generation` gives it. Nothing is recorded, neither flow discarded nor flow completed, and the tracker sees it at its next call, before that call takes a number - `inst-fst-reset`
+5. [x] - `p1` - **FROM** attempt open **TO** attempt closed **WHEN** the generation the tracker's sink gives differs from the one the attempt took at `start()`. In the shell, the client starts a new generation when it applies a reset, its own or one its consent check or its consent write found, or a denial that changes its effective state to denied, whoever found it. In a microfrontend, the read is the shell's report context through the reporter, as `cpt-frontx-telemetry-algo-microfrontend-reporting-tracker-generation` gives it. Nothing is recorded, neither flow discarded nor flow completed, and the tracker sees it at its next call, before that call takes a number - `inst-fst-reset`
 6. [x] - `p1` - **FROM** attempt closed **TO** attempt open **WHEN** `start()` is called; flow started is recorded with sequence number 1 - `inst-fst-reopen`
 7. [x] - `p1` - **FROM** no attempt yet **TO** no attempt yet **WHEN** any call other than `start()` is made; the call is refused - `inst-fst-refuse-unstarted`
 8. [x] - `p1` - **FROM** attempt closed **TO** attempt closed **WHEN** any call other than `start()` is made; the call is refused - `inst-fst-refuse-closed`

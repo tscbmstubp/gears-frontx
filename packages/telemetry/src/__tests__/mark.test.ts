@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TelemetryConnector } from '../connectors/types';
 import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
+import { receive } from './helpers/report';
 import { settle } from './helpers/settle';
 import { telemetryElementHookKey } from '../plugins/autocapture/elementHook';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
@@ -55,7 +56,7 @@ describe('the microfrontend mark through the client', () => {
   it('501 reported entries while consent is unknown release the newest 500 in order on a grant', () => {
     const { telemetry, records } = setup();
     telemetry.start();
-    for (let i = 0; i < 501; i += 1) telemetry.receiveReport(report(`billing.e${i}`));
+    for (let i = 0; i < 501; i += 1) receive(telemetry, report(`billing.e${i}`));
     expect(records.filter((r) => r.name.startsWith('billing.'))).toEqual([]);
     telemetry.setConsent('granted');
     settle();
@@ -76,7 +77,7 @@ describe('the microfrontend mark through the client', () => {
     });
     telemetry.start();
     telemetry.logEvent('shell.one');
-    telemetry.receiveReport(report('billing.one'));
+    receive(telemetry, report('billing.one'));
     const keysOf = (name: string) => Object.keys(records.find((r) => r.name === name) as object);
     const shellKeys = keysOf('shell.one');
     const mfeKeys = keysOf('billing.one');
@@ -90,7 +91,7 @@ describe('the microfrontend mark through the client', () => {
     const { telemetry } = setup({ connectors: [] });
     telemetry.start();
     telemetry.logEvent('shell.one');
-    telemetry.receiveReport(report('billing.one'));
+    receive(telemetry, report('billing.one'));
     telemetry.destroy();
     const sent: TelemetryApiPayload = JSON.parse(fetchMock.mock.calls[0][1].body);
     const values = Object.fromEntries(sent.records.map((r) => [r.value.name, Object.keys(r.value)]));
@@ -117,7 +118,7 @@ describe('the microfrontend mark through the client', () => {
     telemetry.start();
     telemetry.logEvent('shell.before');
     clickInside();
-    telemetry.receiveReport(report('billing.mid'));
+    receive(telemetry, report('billing.mid'));
     telemetry.logEvent('shell.after');
     telemetry.setConsent('granted');
     settle();

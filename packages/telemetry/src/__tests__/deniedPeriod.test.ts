@@ -13,6 +13,7 @@ import { pageTime } from '../utils/pageTime';
 import type { TelemetryConsentOptions } from '../utils/types';
 import { channelStandIn } from './helpers/channelStandIn';
 import { consentOptions, sharedAnswer, type SharedAnswer } from './helpers/consentAnswer';
+import { receive } from './helpers/report';
 import { settle } from './helpers/settle';
 
 const T0 = new Date('2030-01-01T00:00:00Z').getTime();
@@ -89,7 +90,7 @@ describe('a reported entry made while consent was denied', () => {
     telemetry.setConsent('granted');
     settle();
     vi.advanceTimersByTime(10);
-    telemetry.receiveReport(payload([entry('during-denial', produced)]));
+    receive(telemetry, payload([entry('during-denial', produced)]));
     expect(delivered(records)).toEqual([]);
   });
 
@@ -104,7 +105,7 @@ describe('a reported entry made while consent was denied', () => {
     settle();
     vi.advanceTimersByTime(10);
     const afterGrant = pageTime();
-    telemetry.receiveReport(payload([entry('during-denial', produced), entry('after-grant', afterGrant)]));
+    receive(telemetry, payload([entry('during-denial', produced), entry('after-grant', afterGrant)]));
     expect(delivered(records)).toEqual(['after-grant']);
   });
 
@@ -117,16 +118,16 @@ describe('a reported entry made while consent was denied', () => {
     telemetry.setConsent('granted');
     settle();
     vi.advanceTimersByTime(10);
-    telemetry.receiveReport(payload([entry('before-denial', produced)]));
+    receive(telemetry, payload([entry('before-denial', produced)]));
     expect(delivered(records)).toEqual([]);
   });
 
   it('is delivered when consent was never denied', () => {
     const answer = sharedAnswer({ state: 'granted' });
     const { telemetry, records } = client({ answer });
-    telemetry.receiveReport(payload([entry('old', 1000), entry('now', pageTime())]));
+    receive(telemetry, payload([entry('old', 1000), entry('now', pageTime())]));
     vi.advanceTimersByTime(10);
-    telemetry.receiveReport(payload([entry('later', pageTime() - 5)]));
+    receive(telemetry, payload([entry('later', pageTime() - 5)]));
     expect(delivered(records)).toEqual(['old', 'now', 'later']);
     expect(deniedLogs()).toEqual([]);
   });
@@ -142,7 +143,7 @@ describe('a reported entry made while consent was denied', () => {
     vi.advanceTimersByTime(5);
     const afterGrant = pageTime();
     vi.advanceTimersByTime(5);
-    telemetry.receiveReport(
+    receive(telemetry,
       payload([entry('before', duringDenial), entry('after', afterGrant), entry('before-2', duringDenial)]),
     );
     expect(delivered(records)).toEqual(['after']);
@@ -156,7 +157,7 @@ describe('a reported entry made while consent was denied', () => {
     settle();
     const grantedAt = pageTime();
     vi.advanceTimersByTime(10);
-    telemetry.receiveReport(payload([entry('at', grantedAt), entry('one-later', grantedAt + 1)]));
+    receive(telemetry, payload([entry('at', grantedAt), entry('one-later', grantedAt + 1)]));
     expect(delivered(records)).toEqual(['one-later']);
   });
 
@@ -170,7 +171,7 @@ describe('a reported entry made while consent was denied', () => {
     vi.advanceTimersByTime(5);
     const whileUnknown = pageTime();
     vi.advanceTimersByTime(5);
-    telemetry.receiveReport(payload([entry('denied', duringDenial), entry('unknown', whileUnknown)]));
+    receive(telemetry, payload([entry('denied', duringDenial), entry('unknown', whileUnknown)]));
     expect(delivered(records)).toEqual([]);
     telemetry.setConsent('granted');
     settle();
@@ -194,7 +195,7 @@ describe('a reported entry made while consent was denied', () => {
     channel.deliverAll();
     vi.advanceTimersByTime(5);
     const afterGrant = pageTime();
-    here.telemetry.receiveReport(payload([entry('denied', duringDenial), entry('granted', afterGrant)]));
+    receive(here.telemetry, payload([entry('denied', duringDenial), entry('granted', afterGrant)]));
     expect(delivered(here.records)).toEqual(['granted']);
   });
 
@@ -213,7 +214,7 @@ describe('a reported entry made while consent was denied', () => {
     channel.deliverAll();
     vi.advanceTimersByTime(5);
     const afterCheck = pageTime();
-    here.telemetry.receiveReport(payload([entry('before', beforeCheck), entry('after', afterCheck)]));
+    receive(here.telemetry, payload([entry('before', beforeCheck), entry('after', afterCheck)]));
     expect(delivered(here.records)).toEqual(['after']);
   });
 
@@ -226,9 +227,9 @@ describe('a reported entry made while consent was denied', () => {
     telemetry.setConsent('granted');
     settle();
     vi.advanceTimersByTime(10);
-    telemetry.receiveReport(payload(Array.from({ length: 20 }, () => errorEntry(duringDenial))));
+    receive(telemetry, payload(Array.from({ length: 20 }, () => errorEntry(duringDenial))));
     const afterGrant = pageTime();
-    telemetry.receiveReport(payload(Array.from({ length: 12 }, () => errorEntry(afterGrant))));
+    receive(telemetry, payload(Array.from({ length: 12 }, () => errorEntry(afterGrant))));
     const errorRecords = records.filter((r) => r.name === 'frontx.error_occurred');
     expect(errorRecords.map((r) => r.context_mfe_produced_time)).toEqual(Array.from({ length: 10 }, () => afterGrant));
   });
@@ -242,7 +243,7 @@ describe('a reported entry made while consent was denied', () => {
     telemetry.setConsent('granted');
     settle();
     vi.advanceTimersByTime(10);
-    telemetry.receiveReport(payload([entry('secret-a', duringDenial), entry('secret-b', duringDenial)]));
+    receive(telemetry, payload([entry('secret-a', duringDenial), entry('secret-b', duringDenial)]));
     const logs = deniedLogs();
     expect(logs).toHaveLength(1);
     expect(logs[0]).toHaveLength(1);
@@ -269,7 +270,7 @@ describe('a reported entry made while consent was denied', () => {
     vi.advanceTimersByTime(10);
     telemetry.setConsent('granted');
     settle();
-    telemetry.receiveReport(payload([entry('collected', duringDenial)]));
+    receive(telemetry, payload([entry('collected', duringDenial)]));
     telemetry.destroy();
     const posted = fetchMock.mock.calls.map(([, init]) => String((init as RequestInit).body)).join('');
     expect(posted).toContain('billing.paid');
